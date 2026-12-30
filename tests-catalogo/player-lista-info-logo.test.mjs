@@ -20,11 +20,25 @@ test("site manda lista (sem url) + info do canal pro player nativo", () => {
   // lista nao carrega fonte/url: so id/nome/numero/categoria
   assert.doesNotMatch(app, /nativeChannels:[\s\S]{0,600}url:/);
 });
-test("escolher canal na aba volta o id e o site toca (entrega no servidor)", () => {
-  assert.match(player, /data\.putExtra\("channel_id", ch\.id\)/);
-  assert.match(main, /channel_id/);
-  assert.match(app, /window\.MaxFlixNativeResult/);
-  assert.match(app, /playChannelInline\(r\.channel_id\)/);
+test("troca de canal direto: player nao fecha nem volta pra guia", () => {
+  // Player pede o canal novo sem finish(); site busca a fonte atras
+  // do player e devolve pela ponte; player troca por dentro.
+  assert.match(player, /MainActivity\.requestChannel\(ch\.id\)/);
+  assert.match(player, /void applyChannelPayload/);
+  assert.match(player, /void onChannelError/);
+  assert.doesNotMatch(player, /putExtra\("channel_id"/);
+  assert.match(main, /deliverChannel/);
+  assert.match(main, /MaxFlixNativeChannelRequest/);
+  assert.match(main, /if \(!playerOpen\) web\.onPause\(\)/);
+  assert.match(app, /window\.MaxFlixNativeChannelRequest/);
+  assert.match(app, /deliverChannel\?\.?\(JSON\.stringify\(payload\)\)/);
+  assert.match(app, /syncCurrent/);
+});
+test("sem setas no player: marcador, anterior/proximo e dica", () => {
+  assert.doesNotMatch(player, /\\u25b6/);
+  assert.doesNotMatch(player, /\\u25c0/);
+  assert.match(player, /setShowNextButton\(false\)/);
+  assert.match(player, /setShowPreviousButton\(false\)/);
 });
 test("aba esquerda no player: abre junto, busca, CH+/CH-, voltar fecha a aba", () => {
   assert.match(player, /buildChannelPanel/);
@@ -51,7 +65,7 @@ test("logo no meio brilhando enquanto carrega (nativo + web)", () => {
   assert.match(css, /@keyframes logoGlow/);
 });
 test("versao/cache novos", () => {
-  assert.match(manifest, /versionName="1\.2\.1"/);
-  assert.match(manifest, /versionCode="6"/);
-  assert.match(sw, /maxflix-v76-player-lista-info-logo/);
+  assert.match(manifest, /versionName="1\.2\.2"/);
+  assert.match(manifest, /versionCode="7"/);
+  assert.match(sw, /maxflix-v77-troca-canal-direto/);
 });

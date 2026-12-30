@@ -31,12 +31,19 @@ public class MainActivity extends Activity {
     private static final String HOME = "https://maxtyzz.github.io/maxflix-tv/";
     private WebView web;
     private FrameLayout root;
+    // Player aberto por cima: a WebView NAO pausa (o JS do site precisa
+    // responder o pedido de troca de canal atras do player) e a entrega
+    // da fonte nova volta direto pro PlayerActivity, sem fechar nada.
+    private boolean playerOpen;
+    static volatile PlayerActivity currentPlayer;
+    private static volatile MainActivity instance;
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        instance = this;
         // Celular navega em pe (9:16); Smart TV fica deitada (16:9).
         // O PlayerActivity continua sempre deitado para o video.
         setRequestedOrientation(isTelevision()
@@ -60,7 +67,7 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         s.setSupportZoom(false);
-        s.setUserAgentString(s.getUserAgentString() + " MaxFlixTV/1.2.1");
+        s.setUserAgentString(s.getUserAgentString() + " MaxFlixTV/1.2.2");
         web.addJavascriptInterface(new NativeBridge(), "MaxFlixNative");
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
@@ -125,26 +132,56 @@ public class MainActivity extends Activity {
         public boolean isNative() { return true; }
 
         @JavascriptInterface
-        public String version() { return "1.2.1"; }
+        public String version() { return "1.2.2"; }
 
         @JavascriptInterface
         public void play(String payloadJson) {
             runOnUiThread(() -> {
+                playerOpen = true;
                 Intent intent = new Intent(MainActivity.this, PlayerActivity.class);
                 intent.putExtra(PlayerActivity.EXTRA_PAYLOAD, payloadJson);
                 startActivityForResult(intent, 41);
             });
         }
+
+        // Fonte do canal novo (troca direto no player aberto).
+        @JavascriptInterface
+        public void deliverChannel(String payloadJson) {
+            runOnUiThread(() -> {
+                PlayerActivity player = currentPlayer;
+                if (player != null) player.applyChannelPayload(payloadJson);
+            });
+        }
+
+        @JavascriptInterface
+        public void channelError(String errorJson) {
+            runOnUiThread(() -> {
+                PlayerActivity player = currentPlayer;
+                if (player != null) player.onChannelError(errorJson);
+            });
+        }
+    }
+
+    /** Player pediu outro canal: o site (atras do player) busca a fonte
+     *  no servidor e devolve por deliverChannel/channelError. */
+    static void requestChannel(String channelId) {
+        MainActivity main = instance;
+        if (main == null) return;
+        main.runOnUiThread(() -> main.web.evaluateJavascript(
+                "window.MaxFlixNativeChannelRequest&&window.MaxFlixNativeChannelRequest("
+                + org.json.JSONObject.quote(channelId) + ")", null));
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != 41 || data == null) return;
+        if (requestCode != 41) return;
+        playerOpen = false;
+        if (data == null) return;
         long pos = data.getLongExtra("position_ms", 0);
         long dur = data.getLongExtra("duration_ms", 0);
-        // Canal escolhido na aba esquerda do player: o site pede a
-        // fonte ao servidor e reabre o player ja no canal novo.
+        // Compatibilidade com APK antigo: canal escolhido fechava o
+        // player e o site reabria. No 1.2.2 a troca e direto, sem fechar.
         String channelId = data.getStringExtra("channel_id");
         String js = "window.MaxFlixNativeResult&&window.MaxFlixNativeResult("
                 + "{position_ms:" + pos + ",duration_ms:" + dur
@@ -161,7 +198,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onPause() { web.onPause(); super.onPause(); }
+    protected void onPause() {
+        // Com o player aberto a WebView segue viva atras dele, senao o
+        // JS pausa e a troca de canal direto nunca responde.
+        if (!playerOpen) web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
 
     @Override
     protected void onResume() { super.onResume(); web.onResume(); }

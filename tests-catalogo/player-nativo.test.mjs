@@ -37,8 +37,8 @@ test("celular 9:16 em pe, Smart TV/player 16:9 deitados (30/12 19:40)", () => {
   assert.equal((manifest.match(/screenOrientation="sensorLandscape"/g) || []).length, 1);
   assert.match(main, /isTelevision\(\)[\s\S]*SCREEN_ORIENTATION_SENSOR_LANDSCAPE[\s\S]*SCREEN_ORIENTATION_SENSOR_PORTRAIT/);
   assert.match(player, /SCREEN_ORIENTATION_SENSOR_LANDSCAPE/);
-  assert.match(manifest, /versionName="1\.2\.1"/);
+  assert.match(manifest, /versionName="1\.2\.2"/);
 });
 test("cache novo", () => {
-  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo/);
+  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo|77-troca-canal-direto/);
 });

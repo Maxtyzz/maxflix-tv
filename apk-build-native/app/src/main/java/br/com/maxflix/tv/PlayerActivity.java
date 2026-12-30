@@ -66,7 +66,7 @@ public class PlayerActivity extends Activity {
 
     // Canal da aba esquerda do player (so id/nome/numero/categoria:
     // nenhuma url vem pro aparelho; a fonte do canal escolhido e
-    // entregue pelo servidor quando o site recebe o channel_id).
+    // entregue pelo servidor na troca direto, sem fechar o player).
     private static class Chan {
         String id; String name; String category; int number; boolean current;
     }
@@ -84,6 +84,24 @@ public class PlayerActivity extends Activity {
     // igual a referencia: aparece com os controles e some sozinha.
     private LinearLayout infoBox;
     private TextView badgeView;
+    private TextView infoLetterView;
+    private ImageView infoLogoView;
+    private TextView infoNumberView;
+    private TextView infoNameView;
+    private TextView infoProgramView;
+    private TextView infoCategoryView;
+    private TextView loadingLetterView;
+    private ImageView loadingLogoView;
+    private TextView loadingNameView;
+    private int logoSeq;
+    // Troca de canal direto (20:04): player NAO fecha; o canal atual
+    // segue tocando enquanto o site busca a fonte do novo atras dele.
+    private String pendingChannelId;
+    private String prevTitle;
+    private String prevCurrentId;
+    private final Runnable channelTimeoutRunnable = () -> {
+        if (pendingChannelId != null) onChannelError(null);
+    };
     private int infoNumber;
     private String infoCategory = "";
     private String infoLogoUrl = "";
@@ -131,6 +149,7 @@ public class PlayerActivity extends Activity {
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         startedAtMs = System.currentTimeMillis();
+        MainActivity.currentPlayer = this;
         parsePayload(getIntent().getStringExtra(EXTRA_PAYLOAD));
 
         FrameLayout root = new FrameLayout(this);
@@ -140,6 +159,9 @@ public class PlayerActivity extends Activity {
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         playerView.setControllerShowTimeoutMs(4000);
         playerView.setUseController(true);
+        // Sem setas de anterior/proximo no controle (pedido 20:05).
+        playerView.setShowNextButton(false);
+        playerView.setShowPreviousButton(false);
         root.addView(playerView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
@@ -199,6 +221,7 @@ public class PlayerActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         if (!channels.isEmpty()) buildChannelPanel(root);
+        updateChannelUi();
 
         setContentView(root);
         hideSystemUi();
@@ -218,6 +241,10 @@ public class PlayerActivity extends Activity {
     }
 
     private void parsePayload(String payload) {
+        routes.clear();
+        channels.clear();
+        infoNumber = 0; infoCategory = ""; infoLogoUrl = "";
+        infoProgram = ""; infoProgramTime = ""; infoProgramNext = "";
         try {
             JSONObject o = new JSONObject(payload == null ? "{}" : payload);
             title = o.optString("title", o.optString("name", "MaxFlix TV"));
@@ -304,7 +331,7 @@ public class PlayerActivity extends Activity {
 
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(route.userAgent.isEmpty()
-                        ? "MaxFlixTV/1.2.1 (Android) ExoPlayer" : route.userAgent)
+                        ? "MaxFlixTV/1.2.2 (Android) ExoPlayer" : route.userAgent)
                 .setConnectTimeoutMs(12000)
                 .setReadTimeoutMs(20000)
                 .setAllowCrossProtocolRedirects(true);
@@ -397,70 +424,54 @@ public class PlayerActivity extends Activity {
 
         FrameLayout logoBox = new FrameLayout(this);
         logoBox.setBackgroundColor(0xCC23232E);
-        TextView letter = new TextView(this);
-        letter.setText(title == null || title.isEmpty() ? "M"
-                : title.substring(0, 1).toUpperCase());
-        letter.setTextColor(Color.WHITE);
-        letter.setTextSize(22);
-        letter.setTypeface(null, android.graphics.Typeface.BOLD);
-        letter.setGravity(Gravity.CENTER);
-        logoBox.addView(letter, new FrameLayout.LayoutParams(
+        infoLetterView = new TextView(this);
+        infoLetterView.setTextColor(Color.WHITE);
+        infoLetterView.setTextSize(22);
+        infoLetterView.setTypeface(null, android.graphics.Typeface.BOLD);
+        infoLetterView.setGravity(Gravity.CENTER);
+        logoBox.addView(infoLetterView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-        ImageView logo = new ImageView(this);
-        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        logoBox.addView(logo, new FrameLayout.LayoutParams(
+        infoLogoView = new ImageView(this);
+        infoLogoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logoBox.addView(infoLogoView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
         LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(76), dp(54));
         logoLp.setMargins(0, 0, dp(14), 0);
         infoBox.addView(logoBox, logoLp);
-        loadLogo(logo);
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         LinearLayout nameRow = new LinearLayout(this);
         nameRow.setOrientation(LinearLayout.HORIZONTAL);
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
-        if (infoNumber > 0) {
-            TextView num = new TextView(this);
-            num.setText(String.valueOf(infoNumber));
-            num.setTextColor(0xFFFF4D5E);
-            num.setTextSize(21);
-            num.setTypeface(null, android.graphics.Typeface.BOLD);
-            num.setPadding(0, 0, dp(12), 0);
-            nameRow.addView(num);
-        }
-        TextView name = new TextView(this);
-        name.setText(title);
-        name.setTextColor(Color.WHITE);
-        name.setTextSize(22);
-        name.setTypeface(null, android.graphics.Typeface.BOLD);
-        name.setSingleLine(true);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        name.setShadowLayer(6, 0, 2, Color.BLACK);
-        nameRow.addView(name);
+        infoNumberView = new TextView(this);
+        infoNumberView.setTextColor(0xFFFF4D5E);
+        infoNumberView.setTextSize(21);
+        infoNumberView.setTypeface(null, android.graphics.Typeface.BOLD);
+        infoNumberView.setPadding(0, 0, dp(12), 0);
+        nameRow.addView(infoNumberView);
+        infoNameView = new TextView(this);
+        infoNameView.setTextColor(Color.WHITE);
+        infoNameView.setTextSize(22);
+        infoNameView.setTypeface(null, android.graphics.Typeface.BOLD);
+        infoNameView.setSingleLine(true);
+        infoNameView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        infoNameView.setShadowLayer(6, 0, 2, Color.BLACK);
+        nameRow.addView(infoNameView);
         texts.addView(nameRow);
 
-        TextView program = new TextView(this);
-        String prog = infoProgram.isEmpty()
-                ? "Sem programa\u00e7\u00e3o publicada"
-                : "Agora: " + infoProgram
-                    + (infoProgramTime.isEmpty() ? "" : "  \u00b7  " + infoProgramTime);
-        if (!infoProgramNext.isEmpty()) prog += "   A seguir: " + infoProgramNext;
-        program.setText(prog);
-        program.setTextColor(0xFFD8D8E0);
-        program.setTextSize(14);
-        program.setSingleLine(true);
-        program.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(program);
-        if (!infoCategory.isEmpty()) {
-            TextView cat = new TextView(this);
-            cat.setText(infoCategory);
-            cat.setTextColor(0xFF9A9AA5);
-            cat.setTextSize(12);
-            texts.addView(cat);
-        }
+        infoProgramView = new TextView(this);
+        infoProgramView.setTextColor(0xFFD8D8E0);
+        infoProgramView.setTextSize(14);
+        infoProgramView.setSingleLine(true);
+        infoProgramView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(infoProgramView);
+        infoCategoryView = new TextView(this);
+        infoCategoryView.setTextColor(0xFF9A9AA5);
+        infoCategoryView.setTextSize(12);
+        texts.addView(infoCategoryView);
         infoBox.addView(texts);
 
         int screenW = getResources().getDisplayMetrics().widthPixels;
@@ -491,24 +502,65 @@ public class PlayerActivity extends Activity {
         updateBadge();
     }
 
-    private void loadLogo(ImageView logo) {
-        if (infoLogoUrl == null
-                || !(infoLogoUrl.startsWith("http://")
-                     || infoLogoUrl.startsWith("https://"))) return;
+    private void loadLogo(ImageView logo, int seq) {
+        final String url = infoLogoUrl;
+        if (logo == null || url == null
+                || !(url.startsWith("http://") || url.startsWith("https://"))) return;
         new Thread(() -> {
             try {
                 java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
-                        new java.net.URL(infoLogoUrl).openConnection();
+                        new java.net.URL(url).openConnection();
                 conn.setConnectTimeout(6000);
                 conn.setReadTimeout(6000);
-                conn.setRequestProperty("User-Agent", "MaxFlixTV/1.2.1 (Android)");
+                conn.setRequestProperty("User-Agent", "MaxFlixTV/1.2.2 (Android)");
                 java.io.InputStream in = conn.getInputStream();
                 android.graphics.Bitmap bmp =
                         android.graphics.BitmapFactory.decodeStream(in);
                 in.close();
-                if (bmp != null) runOnUiThread(() -> logo.setImageBitmap(bmp));
+                // Logo de canal anterior nao sobrescreve a do novo.
+                if (bmp != null) runOnUiThread(() -> {
+                    if (seq == logoSeq) logo.setImageBitmap(bmp);
+                });
             } catch (Exception ignored) { /* fica a letra do canal */ }
         }).start();
+    }
+
+    /** Atualiza titulo/info/logo p/ o canal atual (troca direto). */
+    private void updateChannelUi() {
+        String letter = title == null || title.isEmpty() ? "M"
+                : title.substring(0, 1).toUpperCase();
+        if (titleView != null) titleView.setText(title);
+        if (infoLetterView != null) infoLetterView.setText(letter);
+        if (loadingLetterView != null) loadingLetterView.setText(letter);
+        if (loadingNameView != null) loadingNameView.setText(title);
+        if (infoNumberView != null) {
+            infoNumberView.setText(infoNumber > 0 ? String.valueOf(infoNumber) : "");
+            infoNumberView.setVisibility(infoNumber > 0 ? View.VISIBLE : View.GONE);
+        }
+        if (infoNameView != null) infoNameView.setText(title);
+        if (infoProgramView != null) {
+            String prog = infoProgram.isEmpty()
+                    ? "Sem programa\u00e7\u00e3o publicada"
+                    : "Agora: " + infoProgram
+                        + (infoProgramTime.isEmpty() ? "" : "  \u00b7  " + infoProgramTime);
+            if (!infoProgramNext.isEmpty()) prog += "   A seguir: " + infoProgramNext;
+            infoProgramView.setText(prog);
+        }
+        if (infoCategoryView != null) {
+            infoCategoryView.setText(infoCategory);
+            infoCategoryView.setVisibility(
+                    infoCategory.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        int seq = ++logoSeq;
+        if (infoLogoView != null) {
+            infoLogoView.setImageBitmap(null);
+            loadLogo(infoLogoView, seq);
+        }
+        if (loadingLogoView != null) {
+            loadingLogoView.setImageBitmap(null);
+            loadLogo(loadingLogoView, seq);
+        }
+        updateBadge();
     }
 
     private void updateBadge() {
@@ -560,35 +612,31 @@ public class PlayerActivity extends Activity {
         boxBg.setStroke(dp(1), 0x66E50914);
         logoBox.setBackground(boxBg);
         logoBox.setPadding(dp(16), dp(12), dp(16), dp(12));
-        TextView letter = new TextView(this);
-        letter.setText(title == null || title.isEmpty() ? "M"
-                : title.substring(0, 1).toUpperCase());
-        letter.setTextColor(Color.WHITE);
-        letter.setTextSize(40);
-        letter.setTypeface(null, android.graphics.Typeface.BOLD);
-        letter.setGravity(Gravity.CENTER);
-        logoBox.addView(letter, new FrameLayout.LayoutParams(
+        loadingLetterView = new TextView(this);
+        loadingLetterView.setTextColor(Color.WHITE);
+        loadingLetterView.setTextSize(40);
+        loadingLetterView.setTypeface(null, android.graphics.Typeface.BOLD);
+        loadingLetterView.setGravity(Gravity.CENTER);
+        logoBox.addView(loadingLetterView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-        ImageView logo = new ImageView(this);
-        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        logoBox.addView(logo, new FrameLayout.LayoutParams(
+        loadingLogoView = new ImageView(this);
+        loadingLogoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logoBox.addView(loadingLogoView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-        loadLogo(logo);
         FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(dp(150), dp(104));
         logoLp.gravity = Gravity.CENTER;
         stage.addView(logoBox, logoLp);
         loadingBox.addView(stage, new LinearLayout.LayoutParams(dp(230), dp(230)));
 
-        TextView name = new TextView(this);
-        name.setText(title);
-        name.setTextColor(Color.WHITE);
-        name.setTextSize(20);
-        name.setTypeface(null, android.graphics.Typeface.BOLD);
-        name.setGravity(Gravity.CENTER);
-        name.setShadowLayer(6, 0, 2, Color.BLACK);
-        loadingBox.addView(name);
+        loadingNameView = new TextView(this);
+        loadingNameView.setTextColor(Color.WHITE);
+        loadingNameView.setTextSize(20);
+        loadingNameView.setTypeface(null, android.graphics.Typeface.BOLD);
+        loadingNameView.setGravity(Gravity.CENTER);
+        loadingNameView.setShadowLayer(6, 0, 2, Color.BLACK);
+        loadingBox.addView(loadingNameView);
         TextView loading = new TextView(this);
         loading.setText("Carregando\u2026");
         loading.setTextColor(0xFFD8D8E0);
@@ -641,8 +689,7 @@ public class PlayerActivity extends Activity {
     }
 
     /** Aba esquerda de canais dentro do player aberto: tocar num canal
-     *  troca sem sair do player (volta o id pro site, que pede a fonte
-     *  ao servidor e reabre o player ja no canal novo). */
+     *  troca direto no mesmo player, sem voltar pra guia inicial. */
     private void buildChannelPanel(FrameLayout root) {
         channelToggle = new Button(this);
         channelToggle.setText("\u2630 Canais");
@@ -713,7 +760,7 @@ public class PlayerActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
         TextView hint = new TextView(this);
-        hint.setText("Toque num canal para trocar \u00b7 \u25c0 abre/fecha \u00b7 CH+/CH- troca");
+        hint.setText("Toque num canal para trocar \u00b7 CH+/CH- troca");
         hint.setTextColor(0xFF9A9AA5);
         hint.setTextSize(12);
         hint.setPadding(0, dp(8), 0, 0);
@@ -754,7 +801,7 @@ public class PlayerActivity extends Activity {
             LinearLayout texts = new LinearLayout(this);
             texts.setOrientation(LinearLayout.VERTICAL);
             TextView name = new TextView(this);
-            name.setText((ch.current ? "\u25b6 " : "") + ch.name);
+            name.setText(ch.name);
             name.setTextColor(Color.WHITE);
             name.setTextSize(16);
             name.setSingleLine(true);
@@ -820,14 +867,75 @@ public class PlayerActivity extends Activity {
         handler.postDelayed(hidePanelRunnable, 9000);
     }
 
+    /** Troca DIRETO (20:04): nao fecha o player nem volta pra guia.
+     *  O canal atual segue tocando; o site busca a fonte do novo atras
+     *  do player e devolve por applyChannelPayload. */
     private void pickChannel(Chan ch) {
         if (ch == null) return;
-        if (ch.current) { setPanelVisible(false); return; }
-        Intent data = new Intent();
-        data.putExtra("channel_id", ch.id);
-        data.putExtra("title", ch.name);
-        setResult(RESULT_OK, data);
-        finish();
+        if (ch.current && pendingChannelId == null) {
+            setPanelVisible(false); return;
+        }
+        if (pendingChannelId == null) {
+            prevTitle = title;
+            prevCurrentId = null;
+            for (Chan c : channels) if (c.current) prevCurrentId = c.id;
+        }
+        pendingChannelId = ch.id;
+        for (Chan c : channels) c.current = c.id.equals(ch.id);
+        title = ch.name;
+        infoNumber = ch.number;
+        infoCategory = ch.category;
+        infoProgram = ""; infoProgramTime = ""; infoProgramNext = "";
+        buildChannelRows(channelSearch == null ? ""
+                : channelSearch.getText().toString());
+        setPanelVisible(false);
+        updateChannelUi();
+        showInfoTemporarily();
+        statusView.setText("Trocando para " + ch.name + "\u2026");
+        statusView.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(channelTimeoutRunnable);
+        handler.postDelayed(channelTimeoutRunnable, 20000);
+        MainActivity.requestChannel(ch.id);
+    }
+
+    /** Fonte do canal novo chegou: troca por dentro do mesmo player. */
+    void applyChannelPayload(String payloadJson) {
+        String id = "";
+        try { id = new JSONObject(payloadJson == null ? "{}" : payloadJson)
+                .optString("current_id", ""); } catch (Exception ignored) { }
+        if (pendingChannelId == null || !pendingChannelId.equals(id)) return;
+        handler.removeCallbacks(channelTimeoutRunnable);
+        pendingChannelId = null;
+        prevTitle = null; prevCurrentId = null;
+        parsePayload(payloadJson);
+        live = true;
+        videoHeight = 0;
+        resumePositionMs = 0;
+        startedAtMs = System.currentTimeMillis();
+        errorBox.setVisibility(View.GONE);
+        buildChannelRows(channelSearch == null ? ""
+                : channelSearch.getText().toString());
+        updateChannelUi();
+        showInfoTemporarily();
+        if (routes.isEmpty()) { showError(); return; }
+        startRoute(0);
+    }
+
+    /** Nao liberou o canal novo: fica no atual, que nunca parou. */
+    void onChannelError(String errorJson) {
+        if (pendingChannelId == null) return;
+        handler.removeCallbacks(channelTimeoutRunnable);
+        pendingChannelId = null;
+        for (Chan c : channels) c.current = c.id.equals(prevCurrentId);
+        if (prevTitle != null) title = prevTitle;
+        prevTitle = null; prevCurrentId = null;
+        buildChannelRows(channelSearch == null ? ""
+                : channelSearch.getText().toString());
+        updateChannelUi();
+        statusView.setText("N\u00e3o consegui trocar de canal agora. "
+                + "Tente outro na lista.");
+        statusView.setVisibility(View.VISIBLE);
+        handler.postDelayed(() -> statusView.setVisibility(View.GONE), 4000);
     }
 
     private void stepChannel(int dir) {
@@ -1001,6 +1109,7 @@ public class PlayerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (MainActivity.currentPlayer == this) MainActivity.currentPlayer = null;
         handler.removeCallbacksAndMessages(null);
         releasePlayer();
         super.onDestroy();

@@ -2,20 +2,20 @@ import test from "node:test"; import assert from "node:assert"; import fs from "
 const app=fs.readFileSync(new URL("../maxflix-publish/assets/app.js",import.meta.url),"utf8");
 const appHtml=fs.readFileSync(new URL("../maxflix-publish/app.html",import.meta.url),"utf8");
 const sw=fs.readFileSync(new URL("../maxflix-publish/sw.js",import.meta.url),"utf8");
-const b64=Array.from({length:16},(_,i)=>fs.readFileSync(new URL(`../maxflix-publish/downloads/MaxFlix-TV-1.2.1.apk.b64.part${String(i+1).padStart(2,"0")}`,import.meta.url),"utf8")).join("");
+const b64=Array.from({length:16},(_,i)=>fs.readFileSync(new URL(`../maxflix-publish/downloads/MaxFlix-TV-1.2.2.apk.b64.part${String(i+1).padStart(2,"0")}`,import.meta.url),"utf8")).join("");
 test("download do APK vinculado no site",()=>{
  assert.match(app,/id="apk-btn"/);
  assert.match(app,/downloads\/" \+ APK_FILE \+ "\.b64\.part/);
  assert.match(app,/application\/vnd\.android\.package-archive/);
  assert.match(appHtml,/id="apk"/);
- assert.match(appHtml,/downloads\/MaxFlix-TV-1\.2\.1\.apk\.b64\.part/);
- assert.match(sw,/maxflix-v76-player-lista-info-logo/);
+ assert.match(appHtml,/downloads\/MaxFlix-TV-1\.2\.2\.apk\.b64\.part/);
+ assert.match(sw,/maxflix-v77-troca-canal-direto/);
  assert.match(sw,/\/downloads\//);
  assert.doesNotMatch(app,/um APK assinado com chave própria entra aqui quando estiver pronto/);
 });
-test("APK publicado decodifica para o 1.2.1 assinado (hash confere)",()=>{
+test("APK publicado decodifica para o 1.2.2 assinado (hash confere)",()=>{
  const bytes=Buffer.from(b64.replace(/\s+/g,""),"base64");
  assert.equal(bytes.subarray(0,2).toString(),"PK"); // APK é zip
  assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"),
-  "8fab4c9b7bc1cc8134229bb8f8797c2b3673b7d4267d2c11b51fc149619afc63");
+  "20260f7e76029890926e6f855cb9141aa787e2b5a72489dce39625d99418c073");
 });
