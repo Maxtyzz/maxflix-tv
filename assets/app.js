@@ -273,8 +273,32 @@ function posterCard(title, sub, cat, locked = true, id = "") {
 }
 async function ensureCatalog() {
   if (catalog.length) return catalog;
-  catalog = (await fn("catalogo")).items || [];
-  return catalog;
+  try { catalog = (await fn("catalogo")).items || []; return catalog; }
+  catch {
+    // Fallback sem Edge Function: lê só nome/grupo/logo (nunca a URL).
+    // RLS libera admin e assinante ativo; visitante não lê nada.
+    const { data, error } = await supa.from("materials")
+      .select("id,name,group_name,logo_url").eq("enabled", true)
+      .order("group_name").order("name").limit(2000);
+    if (error) throw error;
+    catalog = data || []; return catalog;
+  }
+}
+function parseM3U(content) {
+  const items = []; let pending = null;
+  for (const raw of String(content).split(/\r?\n/)) {
+    const line = raw.trim(); if (!line) continue;
+    if (line.startsWith("#EXTINF")) {
+      const name = line.includes(",") ? line.slice(line.lastIndexOf(",") + 1).trim() : "Canal";
+      const group = (line.match(/group-title="([^"]*)"/) || [])[1] || "Geral";
+      const logo = (line.match(/tvg-logo="([^"]*)"/) || [])[1] || null;
+      pending = { name: name || "Canal", group_name: group, logo_url: logo };
+    } else if (!line.startsWith("#") && pending) {
+      if (/^https:\/\//.test(line)) items.push({ ...pending, url: line, enabled: true });
+      pending = null;
+    }
+  }
+  return items.slice(0, 2000);
 }
 function bindCatalog(root = document) {
   root.querySelectorAll("[data-locked]").forEach(b => b.onclick = () => {
@@ -345,9 +369,10 @@ async function mountCatalog(kind) {
       grid.innerHTML = list.map(i => i.logo_url
         ? `<button class="catalog-item" data-cat-id="${esc(i.id)}"><img src="${esc(i.logo_url)}" alt="" loading="lazy"><span>${esc(i.name)}</span><small>${esc(i.group_name)}</small></button>`
         : posterCard(i.name, i.group_name || kind, i.group_name, false, i.id)).join("")
-        || "<p class='muted'>Nada encontrado nesta categoria.</p>";
+        || (items.length ? "<p class='muted'>Nada encontrado nesta categoria.</p>"
+          : `<div class="panel"><h3>Nenhuma lista colocada ainda</h3><p class="muted">${isAdmin() ? "Coloque sua lista M3U no Painel administrativo, no topo da Área do cliente." : "Sua assinatura está ativa; a lista aparece aqui assim que for publicada."}</p>${isAdmin() ? '<a class="btn" href="#/cliente">Abrir painel administrativo</a>' : ""}</div>`);
       bindCatalog();
-    } catch { grid.innerHTML = "<p class='muted'>Lista indisponível para sua assinatura agora.</p>"; }
+    } catch (e) { grid.innerHTML = `<div class="panel"><h3>Não consegui ler a lista agora</h3><p class="muted">${isAdmin() ? "Confira se já colocou a lista M3U no Painel administrativo (Área do cliente, no topo)." : "Tente atualizar a página em instantes."}</p>${isAdmin() ? '<a class="btn" href="#/cliente">Abrir painel administrativo</a>' : ""}</div>`; }
   };
   $("#cat-search").oninput = (e) => { query = e.target.value.toLowerCase(); draw(); };
   document.querySelectorAll("[data-chip]").forEach(ch => ch.onclick = () => {
@@ -468,6 +493,66 @@ function mountCheckout(params) {
   const su = $("#checkout-signup"); if (su) su.onclick = () => openAccount("signup");
   const li = $("#checkout-login"); if (li) li.onclick = () => openAccount("login");
 }
+
+/* ---------- painel administrativo (topo da Área do cliente) ---------- */
+function savedAddons() {
+  try { return JSON.parse(localStorage.getItem("maxflix_addons") || "[]"); } catch { return []; }
+}
+function adminPanelHTML() {
+  const addons = savedAddons();
+  return `<div class="panel admin-panel" id="admin-panel">
+    <div class="eyebrow">Painel administrativo</div>
+    <h3 style="margin:6px 0 4px">Colocar lista, addon e demonstração</h3>
+    <p class="muted">Você é o administrador. Escolha o que quer fazer:</p>
+    <div class="admin-actions">
+      <button class="btn" data-admin-tab="m3u">📺 Colocar lista M3U</button>
+      <button class="btn" data-admin-tab="addon">🧩 Adicionar addon</button>
+      <button class="btn" data-admin-tab="demo">▶ Configurar demo</button>
+      <button class="outline" id="btn-clients-top">Clientes e revendedores</button>
+    </div>
+
+    <div class="admin-tab" id="admin-tab-m3u">
+      <h4>Colocar lista M3U</h4>
+      <p class="muted">Cole a <b>URL da lista</b>, envie o <b>arquivo .m3u</b> ou cole o <b>conteúdo</b>. Quem comprar já vê a lista liberada, sem você mandar nada.</p>
+      <form id="upload-form">
+      <label>URL da lista M3U<input name="list_url" type="url" placeholder="https://.../lista.m3u"></label>
+      <label>Ou arquivo .m3u / .json<input type="file" name="file" accept=".m3u,.m3u8,.json"></label>
+      <label>Ou cole o conteúdo da lista<textarea name="list_text" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1,Canal...&#10;https://..."></textarea></label>
+      <label>Nota de licença<input name="license_note" required maxlength="500" placeholder="Ex.: conteúdo próprio / licença nº ..."></label>
+      <label class="check"><input type="checkbox" name="rights" required> Confirmo que tenho autorização comercial para distribuir esta lista</label>
+      <label class="check"><input type="checkbox" name="replace"> Substituir lista atual</label>
+      <button class="btn" style="margin-top:14px">Importar canais</button>
+      <span class="muted" id="upload-status"></span></form>
+    </div>
+
+    <div class="admin-tab" id="admin-tab-addon" hidden>
+      <h4>Adicionar addon</h4>
+      <p class="muted">Cole a <b>URL do manifest</b> do addon. Ele fica registrado e monitorado; reprodução só entra com autorização comprovada.</p>
+      <form id="addon-form">
+      <label>URL do manifest<input name="manifest_url" type="url" required placeholder="https://.../manifest.json"></label>
+      <label>Nome (opcional)<input name="addon_name" maxlength="80" placeholder="Ex.: FenixFlix"></label>
+      <label class="check"><input type="checkbox" name="addon_rights"> Confirmo autorização para usar este addon comercialmente</label>
+      <button class="btn" style="margin-top:14px">Adicionar addon</button>
+      <span class="muted" id="addon-status"></span></form>
+      <div id="addon-list">${addons.length ? addons.map((a,i)=>`<p><b>${esc(a.name||"Addon")}</b> ${a.version?"v"+esc(a.version):""}<br><small>${esc(a.manifestUrl)}</small> <button class="outline small" data-addon-remove="${i}">Remover</button></p>`).join("") : "<p class='muted'>Nenhum addon adicionado ainda.</p>"}</div>
+    </div>
+
+    <div class="admin-tab" id="admin-tab-demo" hidden>
+      <h4>Configurar demonstração gratuita</h4>
+      <p class="muted">Selecione os canais da demonstração e o tempo. Use somente transmissões devidamente autorizadas. Assinante ativo assiste sem limite.</p>
+      <form id="demo-config-form">
+      <label>Tempo de demonstração (segundos)<input name="seconds" type="number" min="10" max="3600" value="${DEMO_SECONDS}" required></label>
+      ${DEMOS.map(d=>`<label class="check"><input type="checkbox" name="demo-ch" value="${esc(d.id)}" ${demoChannels.some(x=>x.id===d.id)?"checked":""}> ${esc(d.name)} · ${esc(d.cat)}</label>`).join("")}
+      <label>Canal autorizado extra — nome<input name="extra_name" maxlength="80" placeholder="Opcional"></label>
+      <label>Categoria<input name="extra_cat" maxlength="60" placeholder="Ex.: Documentários"></label>
+      <label>URL da transmissão HTTPS autorizada<input name="extra_stream" type="url" placeholder="https://.../playlist.m3u8"></label>
+      <label>Logo (URL HTTPS, opcional)<input name="extra_logo" type="url"></label>
+      <label class="check"><input type="checkbox" name="extra_rights"> Confirmo autorização para demonstração pública deste canal extra</label>
+      <button class="btn" style="margin-top:14px">Salvar demonstração</button></form>
+    </div>
+  </div>`;
+}
+
 async function pageCliente() {
   if (!user) return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Área do cliente</div><h2>Minha conta</h2>
@@ -482,15 +567,16 @@ async function pageCliente() {
     <h2>Olá, ${esc(profile?.name || user.email)}</h2></div>
     <div class="dash">
       <div class="stat"><small>Plano</small><b>${esc(plan?.name || "—")}</b></div>
-      <div class="stat"><small>Status</small><b class="${activeSub() ? "ok" : "bad"}">${activeSub() ? "Ativa" : "Inativa/vencida"}</b></div>
-      <div class="stat"><small>Dias restantes</small><b>${activeSub() ? days : 0}</b></div>
-      <div class="stat"><small>Vencimento</small><b>${dateBR(subscription?.expires_at)}</b></div>
+      <div class="stat"><small>Status</small><b class="${activeSub()||isAdmin() ? "ok" : "bad"}">${isAdmin() ? "Admin · Vitalícia" : activeSub() ? "Ativa" : "Inativa/vencida"}</b></div>
+      <div class="stat"><small>Dias restantes</small><b>${isAdmin() ? "∞" : activeSub() ? days : 0}</b></div>
+      <div class="stat"><small>Vencimento</small><b>${isAdmin() ? "Nunca" : dateBR(subscription?.expires_at)}</b></div>
     </div>
     <p><a class="btn" href="#/planos">${activeSub() ? "Renovar assinatura" : "Assinar agora"}</a>
     <a class="outline" href="#/aplicativos">Aplicativos</a>
     <button class="outline" id="btn-reseller">Revendedor</button>
     ${isAdmin() ? '<button class="outline" id="btn-clients">Clientes e revendedores</button>' : ""}
     <button class="outline" id="logout">Sair</button></p>
+    ${isAdmin() ? adminPanelHTML() : ""}
     ${activeSub() || isAdmin() ? `
       <h3 style="margin-top:34px">Assistir agora</h3>
       <div class="player-wrap"><video id="player" controls playsinline></video>
@@ -501,24 +587,6 @@ async function pageCliente() {
     : `<div class="panel" style="margin-top:26px"><h3>Assine para liberar o catálogo</h3>
        <p class="muted">Planos a partir de R$ 9,99/mês. Enquanto isso, experimente a demonstração gratuita.</p>
        <a class="btn" href="#/planos">Ver planos</a> <a class="outline" href="#/canais">Demonstração grátis</a></div>`}
-    ${isAdmin() ? `<div class="panel" style="margin-top:26px"><h3>Admin — subir lista autorizada</h3>
-      <form id="upload-form">
-      <label>Arquivo .m3u ou .json<input type="file" name="file" accept=".m3u,.json" required></label>
-      <label>Nota de licença<input name="license_note" required maxlength="500" placeholder="Ex.: conteúdo próprio / licença nº ..."></label>
-      <label class="check"><input type="checkbox" name="rights" required> Confirmo que tenho autorização comercial para distribuir esta lista</label>
-      <label class="check"><input type="checkbox" name="replace"> Substituir lista atual</label>
-      <button class="btn" style="margin-top:14px">Enviar lista</button></form></div>` : ""}
-    ${isAdmin() ? `<div class="panel" style="margin-top:26px"><h3>Admin — canais demonstrativos</h3>
-      <p class="muted">Selecione os canais da demonstração gratuita e o tempo. Use somente transmissões devidamente autorizadas. Assinante ativo assiste sem limite.</p>
-      <form id="demo-config-form">
-      <label>Tempo de demonstração (segundos)<input name="seconds" type="number" min="10" max="3600" value="${DEMO_SECONDS}" required></label>
-      ${DEMOS.map(d=>`<label class="check"><input type="checkbox" name="demo-ch" value="${esc(d.id)}" ${demoChannels.some(x=>x.id===d.id)?"checked":""}> ${esc(d.name)} · ${esc(d.cat)}</label>`).join("")}
-      <label>Canal autorizado extra — nome<input name="extra_name" maxlength="80" placeholder="Opcional"></label>
-      <label>Categoria<input name="extra_cat" maxlength="60" placeholder="Ex.: Documentários"></label>
-      <label>URL da transmissão HTTPS autorizada<input name="extra_stream" type="url" placeholder="https://.../playlist.m3u8"></label>
-      <label>Logo (URL HTTPS, opcional)<input name="extra_logo" type="url"></label>
-      <label class="check"><input type="checkbox" name="extra_rights"> Confirmo autorização para demonstração pública deste canal extra</label>
-      <button class="btn" style="margin-top:14px">Salvar demonstração</button></form></div>` : ""}
     <p class="fine" style="margin-top:22px">Suporte: fale com a MAXFLIX TV pelo canal onde você assinou ou com seu revendedor.</p>
   </section>`;
 }
@@ -529,13 +597,74 @@ async function mountCliente() {
     await supa.auth.signOut(); user = profile = subscription = null; catalog = []; render(); };
   const br = $("#btn-reseller"); if (br) br.onclick = openReseller;
   const bc = $("#btn-clients"); if (bc) bc.onclick = openAdminClients;
+  document.querySelectorAll("[data-admin-tab]").forEach(b => b.onclick = () => {
+    document.querySelectorAll(".admin-tab").forEach(t => t.hidden = t.id !== "admin-tab-" + b.dataset.adminTab);
+    $("#admin-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  const bct = $("#btn-clients-top"); if (bct) bct.onclick = openAdminClients;
   const up = $("#upload-form");
   if (up) up.onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(up); const file = f.get("file");
-    try { const r = await fn("subir-lista", { filename: file.name, content: await file.text(),
-        rights_confirmed: true, license_note: f.get("license_note"), replace: f.get("replace") === "on" });
-      toast(`Lista enviada: ${r.inserted} itens.`); catalog = []; mountClienteGrid(); }
-    catch (err) { toast("Falha no envio: " + err.message); } };
+    const status = $("#upload-status");
+    try {
+      let content = String(f.get("list_text") || "").trim(), filename = "lista.m3u";
+      if (!content && file && file.size) { content = await file.text(); filename = file.name; }
+      const url = String(f.get("list_url") || "").trim();
+      if (!content && url) {
+        if (status) status.textContent = " Baixando a lista da URL…";
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error("a URL respondeu " + resp.status);
+        content = await resp.text();
+        filename = (url.split("/").pop() || "lista.m3u").split("?")[0] || "lista.m3u";
+        if (!/\.(m3u8?|json)$/i.test(filename)) filename += ".m3u";
+      }
+      if (!content) return toast("Cole a URL, envie o arquivo ou cole o conteúdo da lista.");
+      const count = (content.match(/#EXTINF/g) || []).length;
+      if (status) status.textContent = count ? ` Importando ${count} canais…` : " Importando…";
+      let r;
+      try { r = await fn("subir-lista", { filename, content,
+        rights_confirmed: true, license_note: f.get("license_note"), replace: f.get("replace") === "on" }); }
+      catch {
+        const items = parseM3U(content).map(i => ({ ...i,
+          rights_verified_at: new Date().toISOString(), license_note: f.get("license_note") }));
+        if (!items.length) throw new Error("nenhum canal HTTPS encontrado na lista");
+        if (f.get("replace") === "on") await supa.from("materials").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+        let inserted = 0;
+        for (let i = 0; i < items.length; i += 200) {
+          const { error } = await supa.from("materials").insert(items.slice(i, i + 200));
+          if (error) throw error; inserted += Math.min(200, items.length - i);
+        }
+        r = { inserted };
+      }
+      toast(`Lista importada: ${r.inserted} itens. Quem comprar já vê liberado.`);
+      if (status) status.textContent = ` Pronto: ${r.inserted} itens importados.`;
+      catalog = []; mountClienteGrid(); }
+    catch (err) { toast("Falha no envio: " + err.message + " Se foi pela URL, tente enviar o arquivo .m3u.");
+      if (status) status.textContent = " Falhou: " + err.message; } };
+  const af = $("#addon-form");
+  if (af) af.onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(af);
+    const manifestUrl = String(f.get("manifest_url") || "").trim();
+    const status = $("#addon-status");
+    if (!/^https:\/\//.test(manifestUrl)) return toast("Cole a URL HTTPS do manifest.");
+    let name = String(f.get("addon_name") || "").trim(), version = "", validated = false;
+    try { const resp = await fetch(manifestUrl); const m = await resp.json();
+      name = name || m.name || m.id || "Addon"; version = m.version || ""; validated = true; }
+    catch { name = name || "Addon"; }
+    const list = savedAddons().filter(a => a.manifestUrl !== manifestUrl);
+    list.push({ name, version, manifestUrl, rightsConfirmed: f.get("addon_rights") === "on",
+      addedAt: new Date().toISOString() });
+    localStorage.setItem("maxflix_addons", JSON.stringify(list));
+    const { error } = await supa.from("settings")
+      .upsert({ key: "addons_config", value: JSON.stringify(list) }, { onConflict: "key" });
+    toast(validated ? `Addon ${name} ${version ? "v"+version+" " : ""}adicionado.`
+                    : "Addon registrado (não consegui validar o manifest daqui).");
+    if (status) status.textContent = error ? " Salvo neste navegador." : " Salvo para o site.";
+    render(); };
+  document.querySelectorAll("[data-addon-remove]").forEach(b => b.onclick = async () => {
+    const list = savedAddons(); list.splice(Number(b.dataset.addonRemove), 1);
+    localStorage.setItem("maxflix_addons", JSON.stringify(list));
+    await supa.from("settings").upsert({ key: "addons_config", value: JSON.stringify(list) }, { onConflict: "key" });
+    render(); });
   const dc = $("#demo-config-form");
   if (dc) dc.onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(dc);
@@ -577,7 +706,14 @@ async function mountClienteGrid() {
       $("#now-playing").textContent = b.dataset.name;
       const video = $("#player");
       try {
-        const { url, type } = await fn("entregar-material", { material_id: b.dataset.id });
+        let url, type;
+        try { ({ url, type } = await fn("entregar-material", { material_id: b.dataset.id })); }
+        catch {
+          if (!isAdmin()) throw new Error("liberação indisponível");
+          const { data } = await supa.rpc("admin_material_url", { p_id: b.dataset.id });
+          url = data; type = /\.m3u8(\?|$)/.test(url || "") ? "hls" : "mp4";
+          if (!url) throw new Error("item sem URL");
+        }
         if (hls) { hls.destroy(); hls = null; }
         if (type === "hls" && window.Hls?.isSupported()) {
           hls = new window.Hls(); hls.loadSource(url); hls.attachMedia(video);
@@ -739,7 +875,9 @@ if (refParam && /^[a-z0-9-]{3,30}$/i.test(refParam))
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 document.querySelectorAll("[data-open]").forEach(b => b.onclick = async () => {
   await loadMe().catch(() => {});
-  if (isAdmin()) openAdminClients(); else openAccount("login");
+  if (isAdmin()) { location.hash = "#/cliente";
+    setTimeout(() => $("#admin-panel")?.scrollIntoView({ behavior: "smooth" }), 350); }
+  else openAccount("login");
 });
 $(".close").onclick = () => $("#modal").close();
 $("#year").textContent = new Date().getFullYear();
