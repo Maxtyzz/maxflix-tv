@@ -850,7 +850,8 @@ function deliverMaterial(id) {
       if (!isAdmin()) throw e;
       const { data } = await supa.rpc("admin_material_url", { p_id: id });
       if (!data) throw e;
-      return { url: data, type: /\.m3u8(\?|$)/.test(data) ? "hls" : "mp4" };
+      return { url: data, type: /\.(m3u8|ts)(\?|$)/i.test(data) ? "hls"
+        : /\.(mp4|webm|mov|m4v)(\?|$)/i.test(data) ? "file" : "stream" };
     }
   })();
   deliveryCache.set(key, { promise, exp: Date.now() + 180000 });
@@ -963,6 +964,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
   // cai para a URL do proxy assinado (fallbackUrl) uma vez.
   return new Promise((resolve, reject) => {
     let settled = false, netRetries = 0, mediaRetries = 0, usedFallback = false;
+    let nativeTried = false;
     let currentSrc = url;
     const ok = () => { if (!settled) { settled = true;
       opts.onRoute?.(/\/stream-proxy\?/.test(currentSrc || "")
@@ -980,7 +982,15 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
     };
     video.onplaying = ok;
     video.oncanplay = ok; // primeira imagem legível já tira o "Carregando…"
-    video.onerror = () => { if (!hls) fail(); };
+    video.onerror = () => {
+      if (hls) return;
+      // Player nativo errou (ex.: arquivo sem CORS): ainda tenta a
+      // outra rota antes de declarar a fonte morta.
+      if (!settled && fallbackUrl && !usedFallback &&
+          currentSrc !== fallbackUrl) {
+        usedFallback = true; load(fallbackUrl);
+      } else fail();
+    };
     const tryPlay = () => video.play().then(ok).catch(err => {
       if (err?.name === "NotAllowedError") ok(); // autoplay barrado: usuário aperta play
     });
@@ -989,8 +999,12 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
       deadline = setTimeout(() => {
         if (!settled && video.readyState < 2) fail();
       }, opts.timeoutMs || 30000); };
-    const load = (src) => { currentSrc = src; armDeadline();
-      if ((type === "hls" || isHlsUrl(src)) && window.Hls?.isSupported()) {
+    const load = (src, forceNative = false) => { currentSrc = src; armDeadline();
+      // "stream" = .ts ou URL sem extensao: o proxy devolve playlist
+      // HLS e o Chrome nao toca isso nativo -- tem que ir de Hls.js.
+      const wantHls = !forceNative &&
+        (type === "hls" || type === "stream" || isHlsUrl(src));
+      if (wantHls && window.Hls?.isSupported()) {
         if (hls) hls.destroy();
         hls = new window.Hls({ capLevelToPlayerSize: true,
           capLevelOnFPSDrop: true, enableWorker: true,
@@ -1001,9 +1015,11 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
           maxLiveSyncPlaybackRate: 1.5, maxBufferLength: 20,
           maxMaxBufferLength: 40, backBufferLength: 30,
           maxBufferHole: 0.5, abrEwmaDefaultEstimate: 2500000,
-          manifestLoadingTimeOut: 6000, manifestLoadingMaxRetry: 0,
-          levelLoadingTimeOut: 6000, levelLoadingMaxRetry: 1,
-          fragLoadingTimeOut: 10000, fragLoadingMaxRetry: 2,
+          // Prazo maior que o do proxy (playlist ate 12s no servidor):
+          // com 6s o player desistia antes de a entrega responder.
+          manifestLoadingTimeOut: 12000, manifestLoadingMaxRetry: 0,
+          levelLoadingTimeOut: 12000, levelLoadingMaxRetry: 1,
+          fragLoadingTimeOut: 15000, fragLoadingMaxRetry: 1,
           fragLoadingRetryDelay: 500 });
         hls.loadSource(src); hls.attachMedia(video);
         hls.on(window.Hls.Events.MANIFEST_PARSED, (e, d) => {
@@ -1037,13 +1053,21 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
           } else if (fallbackUrl && !usedFallback && src !== fallbackUrl) {
             usedFallback = true; netRetries = 0; mediaRetries = 0;
             load(fallbackUrl);
+          } else if (type === "stream" && !nativeTried && !settled) {
+            // Nao era HLS de verdade (ex.: .ogg): ultima tentativa nativa.
+            nativeTried = true;
+            if (hls) { hls.destroy(); hls = null; }
+            load(src, true);
           } else fail();
         });
-      } else { video.src = src; tryPlay(); }
+      } else {
+        if (hls) { hls.destroy(); hls = null; }
+        video.src = src; tryPlay();
+      }
     };
     // Sem Hls.js ainda (lazy): baixa agora, só no play. Safari toca
     // HLS nativo e nem baixa a biblioteca.
-    if ((type === "hls" || isHlsUrl(url)) && !window.Hls &&
+    if ((type === "hls" || type === "stream" || isHlsUrl(url)) && !window.Hls &&
         !video.canPlayType("application/vnd.apple.mpegurl"))
       ensureHls().then(() => load(url), () => fail());
     else load(url);
@@ -1061,6 +1085,44 @@ function saveRoutePref(id, route) {
     pref[id] = route;
     safeSetLocal("maxflix_route_pref", JSON.stringify(pref));
   } catch { /* preferência é só otimização */ }
+}
+// Corrida curta direto x proxy (so HTTPS): quem responder a playlist
+// primeiro toca. Canal HTTPS com CORS toca direto do navegador dele
+// (no Brasil, perto do fornecedor); sem CORS, o proxy ganha a corrida.
+// Antes era sempre proxy primeiro: se o servidor do proxy nao alcancava
+// o fornecedor, a transmissao morria mesmo com o direto funcionando.
+async function probeManifest(url, ms) {
+  try {
+    const r = await fetch(url, { cache: "no-store",
+      signal: AbortSignal.timeout(ms) });
+    const ok = r.ok;
+    try { await r.body?.cancel(); } catch { /* so o status importa */ }
+    return ok;
+  } catch { return false; }
+}
+function raceRoute(d) {
+  return new Promise((resolve) => {
+    let done = false, fails = 0;
+    const finish = (order) => { if (!done) { done = true; resolve(order); } };
+    const timer = setTimeout(() => finish([d.proxy_url, d.url]), 4500);
+    const wrap = (probe, order) => probe.then((ok) => {
+      if (ok) { clearTimeout(timer); finish(order); }
+      else if (++fails === 2) { clearTimeout(timer);
+        finish([d.proxy_url, d.url]); }
+    });
+    wrap(probeManifest(d.url, 4500), [d.url, d.proxy_url]);
+    wrap(probeManifest(d.proxy_url, 4500), [d.proxy_url, d.url]);
+  });
+}
+async function routeOrder(d, srcId) {
+  if (!d.proxy_url || d.proxy_url === d.url) return [d.url, null];
+  // HTTP direto em site HTTPS e mixed content: so o proxy entrega.
+  if (!/^https:/i.test(d.url || "")) return [d.proxy_url, null];
+  const pref = routePref(srcId);
+  if (pref === "direct") return [d.url, d.proxy_url];
+  if (pref === "proxy") return [d.proxy_url, d.url];
+  if (d.type === "file") return [d.url, d.proxy_url];
+  return raceRoute(d);
 }
 // Troca automática de fonte: tenta cada fonte vinculada ao canal
 // (direto -> proxy -> próxima fonte) até uma tocar, sem o usuário
@@ -1088,16 +1150,14 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
     try {
       const d = await deliverMaterial(src.id);
       if (!isCurrent()) return null;
-      // IPTV direto quase nunca manda CORS: proxy primeiro, salvo se
-      // neste aparelho o direto já provou que toca (economiza banda).
-      const proxyFirst = d.proxy_url && d.proxy_url !== d.url &&
-        routePref(src.id) !== "direct";
-      await attachPlayer(video, proxyFirst ? d.proxy_url : d.url, d.type,
-        proxyFirst ? d.url : d.proxy_url, {
-        // Com reserva esperando, não fica preso numa fonte morta.
-        // Por rota (proxy e direto têm prazo próprio): o teto antigo de
-        // 7s matava a fonte antes do proxy responder (playlist até 8s).
-        timeoutMs: sources.length > 1 ? 12000 : 20000,
+      const [firstUrl, fallbackUrl] = await routeOrder(d, src.id);
+      if (!isCurrent()) return null;
+      await attachPlayer(video, firstUrl, d.type, fallbackUrl, {
+        // Com reserva esperando, não fica preso numa fonte morta, mas o
+        // prazo tem que caber a entrega do proxy (playlist até 12s no
+        // servidor + primeiro fragmento): teto curto = fonte viva
+        // declarada morta ("transmissão indisponível" com canal no ar).
+        timeoutMs: sources.length > 1 ? 20000 : 30000,
         onRoute: (route) => saveRoutePref(src.id, route),
         onFatal: () => { if (isCurrent()) onSwitch?.(src.id); },
       });
