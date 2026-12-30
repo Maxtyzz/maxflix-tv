@@ -240,3 +240,12 @@ export function normalizeMpOrder(body: any): PayLike {
 export function isMpOrderId(id: unknown): boolean {
   return /^ORD/i.test(String(id ?? ""));
 }
+
+export function buildCardOrderPayload(opts:{orderId:string;amountCents:number;payerEmail?:string;description?:string;cardToken:string;paymentMethodId:string;installments?:number}) {
+  const amount=centsToAmount(opts.amountCents);
+  return {type:"online",processing_mode:"automatic",external_reference:opts.orderId,total_amount:amount,
+    ...(opts.description?{description:opts.description}:{}),
+    payer:opts.payerEmail?{email:opts.payerEmail}:{},
+    transactions:{payments:[{amount,payment_method:{id:opts.paymentMethodId,type:"credit_card",token:opts.cardToken,installments:Math.min(12,Math.max(1,Number(opts.installments)||1))}}]}};
+}
+export function extractCardOrder(body:any){const pay=body?.transactions?.payments?.[0]??{};return{providerOrderId:String(body?.id??""),status:String(body?.status??pay?.status??""),statusDetail:String(body?.status_detail??pay?.status_detail??"")};}

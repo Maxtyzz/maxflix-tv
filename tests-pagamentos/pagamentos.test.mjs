@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PLANS } from "../supabase/functions/_shared/plans.ts";
 import { mapStatus, decideTransition, computeFees, renewalExpiry,
-  paymentsMode, signatureManifest, mpErrorInfo, cleanMpToken, payerEmailForMode } from "../supabase/functions/_shared/payments.ts";
+  paymentsMode, buildCardOrderPayload, extractCardOrder, signatureManifest, mpErrorInfo, cleanMpToken, payerEmailForMode } from "../supabase/functions/_shared/payments.ts";
 
 const order = (state = "pending", extra = {}) => ({
   id: "ord-1", user_id: "u1", plan_id: "mensal", expected_cents: 999,
@@ -187,4 +187,11 @@ test("Orders API: failed/cancelled/expired não liberam", () => {
   assert.equal(normalizeMpOrder(mpOrder("failed", "rejected")).status, "rejected");
   assert.equal(decideTransition(order(),
     normalizeMpOrder(mpOrder("cancelled", "expired"))).state, "expired");
+});
+
+test("cartão Orders API payload e extração", () => {
+  const b=buildCardOrderPayload({orderId:"ord-1",amountCents:999,payerEmail:"buyer@test.com",cardToken:"x".repeat(32),paymentMethodId:"visa",installments:1});
+  assert.equal(b.processing_mode,"automatic"); assert.equal(b.total_amount,"9.99");
+  assert.deepEqual(b.transactions.payments[0].payment_method,{id:"visa",type:"credit_card",token:"x".repeat(32),installments:1});
+  assert.equal(extractCardOrder({id:"ORD1",status:"processed",status_detail:"accredited"}).providerOrderId,"ORD1");
 });

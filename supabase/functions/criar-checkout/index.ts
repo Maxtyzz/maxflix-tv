@@ -1,10 +1,9 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { PLANS, cors, json } from "../_shared/plans.ts";
 import { paymentsMode, mpErrorInfo, cleanMpToken, payerEmailForMode,
-  buildPixOrderPayload, extractPixOrder } from "../_shared/payments.ts";
+  buildPixOrderPayload, extractPixOrder, buildCardOrderPayload, extractCardOrder } from "../_shared/payments.ts";
 
-// Checkout premium: Pix no próprio site (QR + copia e cola) ou cartão via
-// página segura do Mercado Pago. Preço vem do mapa travado, nunca do navegador.
+// Checkout premium: Pix no próprio site (QR + copia e cola) ou cartão tokenizado no navegador via SDK MP. Preço vem do mapa travado, nunca do navegador.
 // Cobrança real bloqueada até sandbox validado + MP_LIVE_APPROVED=true.
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -20,7 +19,12 @@ Deno.serve(async (req) => {
   if (!user) return json({ error: "unauthorized" }, 401);
   const payerEmail = payerEmailForMode(gate.mode, user.email,
     Deno.env.get("MP_TEST_PAYER_EMAIL"));
-  const { plan_id, ref_code, method } = await req.json().catch(() => ({}));
+  const { plan_id, ref_code, method, card_token, payment_method_id, installments } = await req.json().catch(() => ({}));
+  if (method === "card_config") {
+    const publicKey = cleanMpToken(Deno.env.get("MP_PUBLIC_KEY"));
+    if (!publicKey) return json({ error: "mp_public_key_missing" }, 503);
+    return json({ public_key: publicKey, mode: gate.mode });
+  }
   const plan = PLANS[String(plan_id)];
   if (!plan) return json({ error: "invalid_plan" }, 400);
   const payMethod = method === "pix" ? "pix" : "card";
@@ -78,37 +82,31 @@ Deno.serve(async (req) => {
       amount_cents: plan.price_cents, mode: gate.mode });
   }
 
-  const publicUrl = Deno.env.get("PUBLIC_URL")!;
-  const r = await fetch("https://api.mercadopago.com/checkout/preferences", {
+  const cardToken = String(card_token ?? "").trim();
+  const paymentMethodId = String(payment_method_id ?? "").trim().toLowerCase();
+  if (!/^[A-Za-z0-9_-]{20,80}$/.test(cardToken) || !/^[a-z0-9_-]{2,30}$/.test(paymentMethodId)) {
+    await admin.from("orders").update({ state: "rejected", status_detail: "card_token_missing" }).eq("id", order.id);
+    return json({ error: "card_token_missing" }, 400);
+  }
+  const r = await fetch("https://api.mercadopago.com/v1/orders", {
     method: "POST", headers,
-    body: JSON.stringify({
-      items: [{ title: `MaxFlix TV ${plan.name}`, quantity: 1,
-        unit_price: plan.price_cents / 100, currency_id: "BRL" }],
-      payer: { email: payerEmail },
-      external_reference: order.id,
-      notification_url: notificationUrl,
-      back_urls: { success: `${publicUrl}#/cliente?pagamento=retorno`,
-        pending: `${publicUrl}#/cliente?pagamento=pendente`,
-        failure: `${publicUrl}#/checkout?plano=${plan_id}&pagamento=falhou` },
-      auto_return: "approved",
-      expires: true, expiration_date_to: expiresAt.toISOString(),
-      payment_methods: { excluded_payment_types: [{ id: "ticket" }, { id: "atm" }] },
-    }),
+    body: JSON.stringify(buildCardOrderPayload({ orderId: order.id,
+      amountCents: plan.price_cents, payerEmail, description: `MaxFlix TV ${plan.name}`,
+      cardToken, paymentMethodId, installments })),
   });
-  const pref = await r.json().catch(() => ({}));
-  const init = gate.mode === "sandbox" && pref.sandbox_init_point
-    ? String(pref.sandbox_init_point) : String(pref.init_point ?? "");
-  let ok = false; try { const u = new URL(init);
-    ok = u.protocol === "https:" && /(^|\.)mercadopago\.com(\.br)?$/i.test(u.hostname); } catch { /* */ }
-  if (!r.ok || !ok) {
-    const e = mpErrorInfo(pref, r.status);
+  const pay = await r.json().catch(() => ({}));
+  const tx = extractCardOrder(pay);
+  if (!r.ok || !tx.providerOrderId) {
+    const e = mpErrorInfo(pay, r.status);
     console.error("mp cartao falhou", JSON.stringify({ order_id: order.id, ...e }));
     await admin.from("orders").update({ state: "rejected",
-      provider_status: String(e.status || "error"),
-      status_detail: e.detail || "preference_create_failed" }).eq("id", order.id);
+      provider_status: String(e.status || pay?.status || "error"),
+      status_detail: e.detail || "card_create_failed" }).eq("id", order.id);
     return json({ error: "mercado_pago_error", mp_status: e.status,
       mp_code: e.code, mp_message: e.message }, 502);
   }
-  await admin.from("orders").update({ provider_preference_id: pref.id }).eq("id", order.id);
-  return json({ method: "card", checkout_url: init, order_id: order.id, mode: gate.mode });
+  await admin.from("orders").update({ provider_payment_id: tx.providerOrderId,
+    provider_status: tx.status, status_detail: tx.statusDetail }).eq("id", order.id);
+  return json({ method: "card", order_id: order.id, status: tx.status,
+    status_detail: tx.statusDetail, mode: gate.mode });
 });

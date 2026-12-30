@@ -27,7 +27,7 @@ onde ela é obrigatória (monta as URLs de retorno do Mercado Pago).
 | `admin-financeiro` | ON | `PUBLIC_URL` (recomendado) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
 | `area-adulta` | ON ⚠️ | `PUBLIC_URL` (recomendado) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
 | `catalogo` | ON | `PUBLIC_URL` (recomendado) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
-| `criar-checkout` | ON | `MP_ACCESS_TOKEN`, `MP_MODE`, `MP_LIVE_APPROVED`, `MP_TEST_PAYER_EMAIL` (sandbox: e-mail do comprador de teste), `PUBLIC_URL` (obrigatória) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
+| `criar-checkout` | ON | `MP_ACCESS_TOKEN`, `MP_MODE`, `MP_LIVE_APPROVED`, `MP_TEST_PAYER_EMAIL` (sandbox), `MP_PUBLIC_KEY` (Public Key da mesma app, cartão SDK), `PUBLIC_URL` (obrigatória) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
 | `demo-material` | **OFF** | `PUBLIC_URL` (recomendado) | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` |
 | `entregar-material` | ON | `PUBLIC_URL` (recomendado) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
 | `mp-webhook` | **OFF** | `MP_WEBHOOK_SECRET`, `MP_ACCESS_TOKEN`, `MP_COLLECTOR_ID` (opcional), `PUBLIC_URL` (recomendado) | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` |
@@ -56,8 +56,7 @@ Notas:
   em `/v1/payments` esse token dá 401 live credentials). Sandbox manda
   `payer.first_name="APRO"` (aprova sozinho). Webhook da aplicação nova:
   tópico **Order (Mercado Pago)** → `.../functions/v1/mp-webhook`; se a
-  assinatura dela for outra, trocar `MP_WEBHOOK_SECRET`. Cartão segue
-  preference. ⚠️ Token `APP_USR` da conta real move dinheiro real mesmo com
+  assinatura dela for outra, trocar `MP_WEBHOOK_SECRET`. Cartão também Orders API com token do SDK (MP_PUBLIC_KEY). ⚠️ Token `APP_USR` da conta real move dinheiro real mesmo com
   `MP_MODE=sandbox` — sandbox exige token da seller de teste.
 - Valor esperado de `PUBLIC_URL`: `https://maxtyzz.github.io/maxflix-tv/`.
 
