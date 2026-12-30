@@ -1021,7 +1021,7 @@ async function mountShowcase(kind) {
     clearTimeout(addonDebounce);
     addonDebounce = setTimeout(() =>
       mountAddonCatalog(type === "movie" ? "movie" : "series", query).catch(() => {}),
-      query ? 450 : 0);
+      query ? 300 : 0);
     clearTimeout(debounce);
     if (query.length >= 2 && tmdbKey() && tmdbLicensed()) {
       debounce = setTimeout(async () => {
@@ -1759,9 +1759,13 @@ function addonBlockReason(a) {
   return "";
 }
 async function addonFetch(a, path) {
-  const r = await fetch(addonBase(a) + path);
-  if (!r.ok) throw new Error("addon respondeu " + r.status);
-  return r.json();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(addonBase(a) + path, { signal: ctl.signal });
+    if (!r.ok) throw new Error("addon respondeu " + r.status);
+    return await r.json();
+  } finally { clearTimeout(timer); }
 }
 /* Player de transmissão de addon autorizado. O addon costuma devolver VÁRIAS
    fontes e a primeira pode estar fora do ar, bloquear o site (hotlink) ou
@@ -1895,28 +1899,48 @@ async function addonMetas(a, c, query) {
   }
   return metas;
 }
+const CINEMETA_SEARCH = { name: "Busca de títulos", searchOnly: true, enabled: true,
+  rightsConfirmed: true, plans: [],
+  manifestUrl: "https://v3-cinemeta.strem.io/manifest.json" };
 async function mountAddonCatalog(type, query = "") {
   const slot = $("#addon-catalog"); if (!slot) return;
   const seq = ++addonCatalogSeq;
   const searching = String(query || "").trim().length >= 2;
   const q = searching ? String(query).trim() : "";
-  const addons = (await loadAddons()).filter(a => a.enabled);
+  let addons = (await loadAddons()).filter(a => a.enabled);
   if (seq !== addonCatalogSeq || !slot.isConnected) return;
+  // Pesquisando, entra a busca de títulos do Cinemeta (catálogo oficial
+  // de metadados do Stremio, com busca própria): é ela que acha qualquer
+  // filme/série pelo nome. Reprodução continua só nos addons autorizados.
+  if (searching && !addons.some(a => a.manifestUrl === CINEMETA_SEARCH.manifestUrl))
+    addons = [CINEMETA_SEARCH, ...addons];
   if (!addons.length) { slot.innerHTML = ""; return; }
   slot.innerHTML = searching
-    ? `<h3 style="margin-top:24px">Resultados nos addons para “${esc(q)}”</h3>
-      <div id="addon-rails"><p class="muted">Pesquisando nos catálogos…</p></div>`
+    ? `<h3 style="margin-top:24px">Resultados para “${esc(q)}”</h3>
+      <div id="addon-rails"><p class="muted">Pesquisando…</p></div>`
     : `<h3 style="margin-top:36px">Catálogos dos addons</h3>
       <p class="muted">Capas e sinopses dos addons ativados. Assistir só com autorização, plano permitido e assinatura ativa.</p>
       <div id="addon-rails"><p class="muted">Carregando catálogos…</p></div>`;
-  const rails = $("#addon-rails"); let html = "", found = 0;
-  for (const a of addons) {
+  const rails = $("#addon-rails");
+  const parts = new Array(addons.length).fill("");
+  let done = 0;
+  const render = () => {
+    if (seq !== addonCatalogSeq || !rails.isConnected) return;
+    const html = parts.join("");
+    rails.innerHTML = html || (done < addons.length
+      ? `<p class="muted">${searching ? "Pesquisando…" : "Carregando catálogos…"}</p>`
+      : searching
+        ? `<p class="muted">Nenhum título com “${esc(q)}” nesta guia. Se for filme, tente na guia Filmes; se for série, na guia Séries.</p>`
+        : "<p class='muted'>Nenhum catálogo de addon para esta guia.</p>");
+    bindAddonMetaButtons(rails, addons);
+  };
+  // Todos os addons ao mesmo tempo, resultado aparece conforme chega:
+  // antes era um por vez e um addon lento/morto travava a busca inteira.
+  await Promise.all(addons.map(async (a, ai) => {
     try {
       const manifest = await addonManifest(a);
-      if (seq !== addonCatalogSeq) return;
       const cats = (manifest.catalogs || []).filter(c =>
         (type === "movie" ? c.type === "movie" : c.type === "series"))
-        // Pesquisando, catálogo com busca própria vem primeiro.
         .sort((x, y) => searching
           ? Number((y.extra || []).some(e => e && e.name === "search"))
             - Number((x.extra || []).some(e => e && e.name === "search")) : 0)
@@ -1925,27 +1949,25 @@ async function mountAddonCatalog(type, query = "") {
       for (const c of cats) {
         let metas = [];
         try { metas = await addonMetas(a, c, q); } catch { continue; }
-        if (seq !== addonCatalogSeq) return;
-        metas = metas.filter(m => {
+        metas = metas.filter(m => m.name && String(m.name).trim()).filter(m => {
           const k = String(m.id || m.name || "").toLowerCase();
           if (!k || seenMeta.has(k)) return false; seenMeta.add(k); return true;
         }).slice(0, searching ? 60 : 30);
         if (!metas.length) continue;
-        found += metas.length;
-        html += `<h4>${esc(a.name)}${searching ? "" : " · " + esc(c.name || c.id)}</h4><div class="${searching ? "show-grid" : "rail"}">` +
+        parts[ai] += `<h4>${esc(a.name)}${searching ? "" : " · " + esc(c.name || c.id)}</h4><div class="${searching ? "show-grid" : "rail"}">` +
           metas.map(m => `<button class="poster" data-addon-meta="${esc(a.manifestUrl)}|${esc(c.type)}|${esc(m.id)}">
             <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}" loading="lazy" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
             <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
             <small>${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}</small></div>
-            ${addonBlockReason(a) ? '<span class="lock">🔒</span>' : ""}</button>`).join("") + "</div>";
-        if (searching) break; // um resultado por addon, sem repetir o mesmo título
+            ${!a.searchOnly && addonBlockReason(a) ? '<span class="lock">🔒</span>' : ""}</button>`).join("") + "</div>";
+        render();
       }
-    } catch { if (!searching) html += `<p class="muted">${esc(a.name)}: catálogo indisponível agora.</p>`; }
-  }
-  if (seq !== addonCatalogSeq || !rails.isConnected) return;
-  rails.innerHTML = html || (searching
-    ? `<p class="muted">Nenhum título com “${esc(q)}” nos catálogos dos addons desta guia. Se for filme, tente na guia Filmes; se for série, na guia Séries.</p>`
-    : "<p class='muted'>Nenhum catálogo de addon para esta guia.</p>");
+    } catch { if (!searching) parts[ai] += `<p class="muted">${esc(a.name)}: catálogo indisponível agora.</p>`; }
+    done++; render();
+  }));
+  render();
+}
+function bindAddonMetaButtons(rails, addons) {
   rails.querySelectorAll("[data-addon-meta]").forEach(b => b.onclick = async () => {
     const [manifestUrl, mtype, id] = b.dataset.addonMeta.split("|");
     const a = addons.find(x => x.manifestUrl === manifestUrl); if (!a) return;
@@ -1955,7 +1977,7 @@ async function mountAddonCatalog(type, query = "") {
       const m = data.meta || {};
       const videos = m.videos || [];
       const seasons = [...new Set(videos.map(v => v.season).filter(Boolean))].sort((x, y) => x - y);
-      const reason = addonBlockReason(a);
+      const reason = a.searchOnly ? "" : addonBlockReason(a);
       openModal(`<div class="show-detail show-detail-modal">
         ${m.poster ? `<img class="show-detail-poster" src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}">` : ""}
         <div class="show-detail-body">${!reason && !videos.length
@@ -2001,8 +2023,20 @@ async function mountAddonCatalog(type, query = "") {
         const box = $("#addon-player");
         box.innerHTML = "<p class='muted'>Buscando transmissão autorizada…</p>";
         try {
-          const sd = await addonFetch(a, `/stream/${mtype}/${encodeURIComponent(btn.dataset.addonStream)}.json`);
-          playStreamCandidates(box, sd.streams || []);
+          if (a.searchOnly) {
+            // Título achado na busca: transmissão só de addon autorizado
+            // e liberado para a conta, procurada pelo id do título.
+            const liberados = addons.filter(x => !x.searchOnly && !addonBlockReason(x));
+            const achadas = await Promise.all(liberados.map(x =>
+              addonFetch(x, `/stream/${mtype}/${encodeURIComponent(btn.dataset.addonStream)}.json`)
+                .then(sd => sd.streams || []).catch(() => [])));
+            const streams = achadas.flat();
+            if (streams.length) playStreamCandidates(box, streams);
+            else box.innerHTML = `<p class="muted">Este título ainda não está nos addons autorizados da MAXFLIX TV.</p>`;
+          } else {
+            const sd = await addonFetch(a, `/stream/${mtype}/${encodeURIComponent(btn.dataset.addonStream)}.json`);
+            playStreamCandidates(box, sd.streams || []);
+          }
         } catch (e) { box.innerHTML = `<p class="muted">Falha: ${esc(e.message)}</p>`; }
       });
     } catch (e) { openModal(`<div class="panel"><h3>Detalhes indisponíveis</h3><p class="muted">${esc(e.message)}</p></div>`); }
