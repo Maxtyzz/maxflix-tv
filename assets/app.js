@@ -2595,7 +2595,7 @@ function pageCheckout(params) {
           <button class="pay-method" data-method="card">💳 Cartão<br><small>Sem sair do site</small></button>
         </div>
         <button class="btn" id="pay-btn" style="width:100%">Gerar Pix · ${money(price)}</button>
-        <form id="card-form" hidden>
+        <form id="card-form" hidden style="display:none">
           <label>Número do cartão<div id="card-number" class="card-field"></div></label>
           <label>Validade<div id="card-expiration" class="card-field"></div></label>
           <label>Código de segurança<div id="card-security" class="card-field"></div></label>
@@ -2640,7 +2640,7 @@ function mountCheckout(params) {
   let cardForm = null;
   document.querySelectorAll("[data-method]").forEach(b => b.addEventListener("click", async () => {
     const isCard = b.dataset.method === "card";
-    $("#card-form").hidden = !isCard; if (pay) pay.hidden = isCard;
+    const cf=$("#card-form"); cf.hidden=!isCard; cf.style.display=isCard?"grid":"none"; if (pay) pay.hidden = isCard;
     if (!isCard || cardForm) return;
     try {
       setPayStatus("Carregando pagamento seguro…", "wait");

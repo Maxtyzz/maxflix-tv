@@ -342,7 +342,7 @@ dialog:has(.show-detail-modal){width:min(860px,calc(100% - 32px));padding:18px}
 .show-detail-modal .show-detail-poster{width:112px}.show-watch-top .btn{padding:10px 14px}
 .show-detail-modal .show-overview{font-size:16px}}
 [data-stream-fs].fs-fallback{background:var(--red,#ef233c);color:#fff;border-color:transparent;font-weight:700}
-#card-form{display:grid;gap:10px;margin-top:14px}.card-field{min-height:42px;border:1px solid #444;border-radius:10px;padding:10px;background:#111}
+#card-form{display:grid;gap:10px;margin-top:14px}#card-form[hidden]{display:none!important}.card-field{min-height:42px;border:1px solid #444;border-radius:10px;padding:10px;background:#111}
 
 /* suporte (Muse) */
 .support-box{max-width:760px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
