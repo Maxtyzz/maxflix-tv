@@ -152,9 +152,10 @@ function openDemo(demo) {
         <span class="quality">HD · Demonstração</span></div>
       <div class="demo-count" id="demo-count" hidden>${DEMO_SECONDS}s restantes</div>
       <div class="demo-warn" id="demo-warn" hidden>Continue assistindo com a MAXFLIX TV.</div>
+      <div class="demo-loading" id="demo-loading" hidden>Carregando…</div>
       <div class="player-state" id="player-state">${used
         ? convertHTML("Sua demonstração deste canal já foi usada.")
-        : `<div><div class="spinner" id="demo-spinner" hidden></div>
+        : `<div>
            <h2>${esc(demo.name)}</h2><p class="muted">${esc(demo.cat)} · demonstração gratuita de ${DEMO_SECONDS} segundos, sem cadastro.</p>
            <button class="btn" id="demo-start">▶ Assistir demonstração</button></div>`}</div>
       <div class="player-bar">
@@ -177,6 +178,7 @@ function openDemo(demo) {
   }
   function streamError() {
     if (playing) return;
+    hideLoading();
     stateEl.hidden = false;
     stateEl.innerHTML = `<div><h2>Canal indisponível agora</h2>
       <p class="muted">A transmissão pública deste canal não respondeu. Tente outro canal demonstrativo ou conheça os planos.</p>
@@ -184,9 +186,21 @@ function openDemo(demo) {
   }
   let playing = false, startedAt = 0, elapsedBefore = 0, remaining = DEMO_SECONDS;
   const countEl = $("#demo-count"), warnEl = $("#demo-warn"), stateEl = $("#player-state");
+  const loadingEl = $("#demo-loading");
+  let loadingTimer = null;
+  // Sem spinner sobre o vídeo: aviso discreto no canto, só se demorar/travar.
+  function showLoadingSoon() {
+    clearTimeout(loadingTimer);
+    // só aparece se passar de 2,5s sem reproduzir (início lento ou travada)
+    const t0 = video.currentTime;
+    loadingTimer = setTimeout(() => {
+      if (video.currentTime === t0 && !video.paused) loadingEl.hidden = false;
+    }, 2500);
+  }
+  function hideLoading() { clearTimeout(loadingTimer); loadingEl.hidden = true; }
   function frame() {}
   function finish() {
-    stopDemo(); playing = false;
+    stopDemo(); playing = false; hideLoading();
     localStorage.setItem("maxflix_demo_" + demo.id, "used");
     sessionStorage.setItem("maxflix_demo_" + demo.id, "used");
     $("#player-wrap")?.classList.add("demo-ended");
@@ -205,24 +219,28 @@ function openDemo(demo) {
   }
   function play() {
     if (!demoUnlimited() && demoUsed(demo.id)) return;
+    stateEl.hidden = true; // overlay some já no clique, vídeo carrega limpo atrás
+    showLoadingSoon();
     if (!video.src && !demoHls) attachStream();
     video.muted = $("#p-vol").value == 0;
     video.play().catch(streamError);
   }
   video.addEventListener("playing", () => {
+    hideLoading(); stateEl.hidden = true;
     if (playing) return;
-    stateEl.hidden = true; countEl.hidden = demoUnlimited(); playing = true;
+    countEl.hidden = demoUnlimited(); playing = true;
     startedAt = Date.now(); $("#p-play").textContent = "⏸";
     clearInterval(demoTimer); demoTimer = setInterval(tick, 250); tick();
   });
+  video.addEventListener("waiting", () => { if (playing) showLoadingSoon(); });
+  video.addEventListener("canplay", hideLoading);
   function pause() {
     if (!playing) return;
     elapsedBefore += (Date.now() - startedAt) / 1000; playing = false;
-    stopDemo(); video.pause(); $("#p-play").textContent = "▶";
+    stopDemo(); hideLoading(); video.pause(); $("#p-play").textContent = "▶";
   }
   const startBtn = $("#demo-start");
   if (startBtn) startBtn.onclick = () => {
-    $("#demo-spinner").hidden = false; startBtn.disabled = true;
     play(); // contador só começa no evento playing, quando reproduz de verdade
   };
   $("#p-play").onclick = () => playing ? pause() : play();
