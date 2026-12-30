@@ -9,7 +9,7 @@ test("download do APK vinculado no site",()=>{
  assert.match(app,/application\/vnd\.android\.package-archive/);
  assert.match(appHtml,/id="apk"/);
  assert.match(appHtml,/downloads\/MaxFlix-TV-1\.2\.2\.apk\.b64\.part/);
- assert.match(sw,/maxflix-v(81-extensao-chrome|82-admin-canais-timeout)|82-admin-canais-timeout/);
+ assert.match(sw,/maxflix-v(81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout)|82-admin-canais-timeout|83-admin-canais-timeout/);
  assert.match(sw,/\/downloads\//);
  assert.doesNotMatch(app,/um APK assinado com chave própria entra aqui quando estiver pronto/);
 });

@@ -23,12 +23,15 @@ test("admin: colunas mínimas com grant, sem license_note/check_error", () => {
   assert.doesNotMatch(load, /legacy: true/);
 });
 
-test("light: ordem por id, sem count exact, lotes paralelos com retry", () => {
+test("light: ordem por id, sem count exact, paginas em sequencia com retry", () => {
   const fn = app.slice(app.indexOf("async function fetchAllMaterials"),
     app.indexOf("async function fetchGradeDirect"));
   assert.match(fn, /q = light \? q\.order\("id"\)/);
-  assert.match(fn, /base \+= 4000/);
-  assert.match(fn, /Promise\.all\(starts\.map\(fetchPage\)\)/);
+  assert.match(fn, /from \+= 1000/);
+  // sequencial de propósito: paralelo se atropelava no banco pequeno
+  assert.doesNotMatch(
+    fn.slice(fn.indexOf("if (light)"), fn.indexOf("const first")),
+    /Promise\.all/);
   assert.match(fn, /setTimeout\(ok, 800\)/);
   // count exact só no caminho normal da grade, nunca no light
   assert.ok(fn.indexOf("if (light)") < fn.indexOf('count: "exact"') ||
@@ -45,5 +48,5 @@ test("migração: índice kind+id e RLS initplan sem mudar a regra", () => {
   assert.match(migration, /materials_kind_id_idx/);
   assert.match(migration, /\(select public\.is_admin\(\)\)/);
   assert.match(migration, /import_status <> 'pending_authorization'/);
-  assert.match(sw, /maxflix-v82-admin-canais-timeout/);
+  assert.match(sw, /maxflix-v82-admin-canais-timeout|83-admin-canais-timeout/);
 });

@@ -27,7 +27,7 @@ test("site usa a extensão primeiro e mantém o proxy de reserva", () => {
   assert.match(app, /d\.original_url \|\| d\.url/);
   assert.match(app, /fallbackUrl = d\.proxy_url/);
   assert.match(app, /maxflixHeaders/);
-  assert.match(sw, /maxflix-v(81-extensao-chrome|82-admin-canais-timeout)|82-admin-canais-timeout/);
+  assert.match(sw, /maxflix-v(81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout)|82-admin-canais-timeout|83-admin-canais-timeout/);
 });
 
 test("download da extensão vinculado no site e hash confere", () => {
