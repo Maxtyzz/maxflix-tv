@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#101014"><title>Baixar o app MaxFlix TV</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="assets/icon-192.png">
+<link rel="stylesheet" href="assets/style.css"></head>
+<body><main class="wrap section">
+<div class="section-head"><div class="eyebrow">App MaxFlix TV</div>
+<h2>Instale no celular.</h2>
+<p>O app é o próprio site instalado (PWA): abre em tela cheia, com ícone na tela inicial,
+sem loja e sem arquivo duvidoso. Sua conta e assinatura são as mesmas do site.</p></div>
+<p class="center"><button class="btn" id="install" hidden>Instalar o app</button>
+<a class="outline" href="index.html">Abrir o site</a></p>
+<div class="faq">
+<details open><summary>Android (Chrome)</summary><p>Toque em <b>Instalar o app</b> acima. Se o botão não aparecer,
+abra o menu ⋮ do Chrome e toque em <b>Instalar aplicativo</b> / <b>Adicionar à tela inicial</b>.</p></details>
+<details><summary>iPhone (Safari)</summary><p>Toque em <b>Compartilhar</b> e depois em
+<b>Adicionar à Tela de Início</b>.</p></details>
+<details><summary>E o APK?</summary><p>APK fora da Play Store pede permissão de
+“instalar apps desconhecidos” e o Android mostra aviso — isso é normal, mas assusta cliente.
+Por isso o caminho confiável hoje é este app instalável. Quando houver APK assinado
+com a chave própria da MaxFlix, o botão de download entra nesta página com a
+impressão digital (SHA-256) publicada para conferência.</p></details>
+</div></main>
+<script>
+let deferred = null;
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferred = e;
+  document.querySelector("#install").hidden = false; });
+document.querySelector("#install").onclick = async () => {
+  if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; };
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script></body></html>
