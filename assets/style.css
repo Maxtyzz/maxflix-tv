@@ -141,3 +141,10 @@ dialog::backdrop{background:#000c;backdrop-filter:blur(4px)}
  .hero-copy p{font-size:16px;margin:0}.hero-actions{margin-top:14px}.hero-price{margin-top:10px}
  .demo-grid{gap:14px}
 }
+
+/* logos demo: nunca vazar do card arredondado */
+.demo-card{overflow:hidden}
+.demo-logo{overflow:hidden;padding:6px}
+.demo-logo img{width:100%!important;height:100%!important;max-width:100%;max-height:100%;object-fit:contain;display:block;border-radius:10px}
+.catalog-item{overflow:hidden}
+.catalog-item img{object-fit:contain}
