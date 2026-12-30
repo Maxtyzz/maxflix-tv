@@ -65,3 +65,5 @@ dialog h2{font-family:Outfit,sans-serif;font-size:30px;text-align:center;margin:
 .check input{width:19px;height:19px;accent-color:#EF233C;flex:none;margin:0}
 .auth-submit{width:100%;padding:16px;font-size:16px;font-weight:900;background:linear-gradient(180deg,#FF5263,#EF233C);border-radius:11px;box-shadow:0 10px 34px #ef233c55;margin-top:4px}
 #auth-toggle,#auth-reset{display:block;margin:14px auto 0;text-align:center}
+
+.plan-clickable{cursor:pointer}.plan-clickable:hover{transform:translateY(-4px);border-color:#EF233C}.plan-clickable:focus-visible{outline:2px solid #FF5263;outline-offset:3px}

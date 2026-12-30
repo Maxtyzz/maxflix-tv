@@ -23,12 +23,16 @@ const FALLBACK_PLANS = [
 function renderPlans(plans) {
   const grid = $("#plan-grid"); if (!grid) return;
   grid.innerHTML = plans.map((p) => `
-    <article class="plan ${p.duration_months===12?"featured":""}">${p.duration_months===12?'<span class="ribbon">★ Melhor economia</span>':p.duration_months>1?'<span class="ribbon soft">Economize</span>':""}<h3>${esc(p.name)}</h3>
+    <article class="plan plan-clickable ${p.duration_months===12?"featured":""}" data-plan-card="${esc(p.id)}" role="button" tabindex="0" aria-label="Assinar plano ${esc(p.name)}">${p.duration_months===12?'<span class="ribbon">★ Melhor economia</span>':p.duration_months>1?'<span class="ribbon soft">Economize</span>':""}<h3>${esc(p.name)}</h3>
     <div class="price">${money(p.price_cents)}</div>
     <p>${p.duration_months} ${p.duration_months > 1 ? "meses" : "mês"} de acesso</p>
     <button class="btn" data-plan="${esc(p.id)}">QUERO ASSINAR</button></article>`).join("");
   grid.querySelectorAll("[data-plan]").forEach((b) =>
-    b.onclick = () => checkout(b.dataset.plan));
+    b.onclick = (e) => { e.stopPropagation(); checkout(b.dataset.plan); });
+  grid.querySelectorAll("[data-plan-card]").forEach((card) => {
+    card.onclick = () => checkout(card.dataset.planCard);
+    card.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); checkout(card.dataset.planCard); } };
+  });
   const loading = $("#plans-loading"); if (loading) loading.remove();
 }
 async function loadPlans() {
@@ -41,7 +45,7 @@ async function loadPlans() {
   } catch { /* mantém fallback local; checkout continua com ids travados */ }
 }
 async function checkout(planId) {
-  if (!user) { openAccount("login"); toast("Entre ou cadastre-se para assinar."); return; }
+  if (!user) { openAccount("signup"); toast("Crie sua conta para assinar este plano."); return; }
   try { const { checkout_url } = await fn("criar-checkout", { plan_id: planId, ref_code: localStorage.getItem("maxflix_ref") || "" });
     location.href = checkout_url; }
   catch { toast("Não foi possível abrir o pagamento agora."); }
