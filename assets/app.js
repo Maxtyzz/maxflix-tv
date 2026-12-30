@@ -534,7 +534,8 @@ async function ensureCatalog() {
   // grade do cliente. Registro continua no banco/painel admin p/ reverificar
   // e voltar sozinho quando ficar online — nada é apagado.
   catalog = dedupeChannels(await fetchGrade())
-    .filter(i => i.availability !== "offline");
+    .filter(i => i.availability !== "offline" &&
+      i.import_status !== "pending_authorization" && i.enabled !== false);
   return catalog;
 }
 function parseM3U(content) {
@@ -594,7 +595,7 @@ function parseM3UReport(content, rightsConfirmed, existingUrls = new Set()) {
       reason: "Canal duplicado (mesmo nome/tvg-id ou URL já na lista/grade); mantida só a melhor ocorrência." };
     seen.add(u.href); seen.add(dupKey);
     if (!rightsConfirmed) return { ...base, url: u.href, status: "pending_authorization",
-      reason: "Pendente de autorização: direitos de distribuição não confirmados. Sem reprodução pública até regularizar." };
+      reason: "Pendente de autorização: cadastrado tecnicamente, invisível ao cliente até aprovar a licença do fornecedor." };
     return { ...base, url: u.href, status: "imported",
       reason: "Importado: HTTPS válido e autorização confirmada pelo admin." };
   };
@@ -634,7 +635,7 @@ function importReportHTML(r) {
       <div class="stat"><small>Indisponíveis</small><b>${r.unavailable || 0}</b></div>
       <div class="stat"><small>Pendentes autorização</small><b>${r.pending_authorization || 0}</b></div>
     </div>
-    <p class="muted">${r.found} encontrados · ${r.added ?? r.imported} adicionados · ${r.updated || 0} atualizados (já existiam, sem duplicar) · ${r.ignored ?? r.excluded} ignorados com motivo individual abaixo. Pendentes não reproduzem publicamente até regularizar.</p>
+    <p class="muted">${r.found} encontrados · ${r.added ?? r.imported} publicados · ${r.updated || 0} atualizados (já existiam, sem duplicar) · ${r.pending_authorization || 0} cadastrados pendentes de autorização (invisíveis ao cliente até aprovar a licença do fornecedor) · ${r.ignored ?? r.excluded} ignorados com motivo individual abaixo.</p>
     <div class="searchbar"><input id="import-report-search" placeholder="Buscar no relatório...">
       <select id="import-report-filter" style="width:auto">
         <option value="">Todos os status</option>
@@ -1821,7 +1822,7 @@ function mountCheckout(params) {
 let adminChannels = [], adminPlansByChannel = {}, adminPermsByChannel = {};
 async function loadAdminChannels() {
   let { data, error } = await fetchAllMaterials(
-    GRADE_COLS + ",license_note,provider,check_error");
+    GRADE_COLS + ",license_note,provider,check_error,import_status,block_reason,rights_verified_at");
   if (error) ({ data, error } = await fetchAllMaterials(
     "id,name,group_name,logo_url,enabled", { legacy: true }));
   if (error) throw error;
@@ -1887,8 +1888,19 @@ async function mountImportAdmin(container) {
   }
   if (!report) { container.innerHTML = `<h4>Relatório de importação</h4>
     <p class="muted">Nenhuma importação registrada ainda. Importe uma lista M3U/M3U8 e o relatório completo aparece aqui: encontrados, importados, excluídos, duplicados, incompatíveis, indisponíveis e pendentes de autorização, cada um com motivo.</p>`; return; }
+  const pendingItems = items.filter(i => i.status === "pending_authorization");
   container.innerHTML = `<h4>Relatório de importação — transparência total</h4>
     <p class="muted">${esc(report.filename || "lista")} ${report.provider ? "· " + esc(report.provider) : ""}</p>
+    ${pendingItems.length ? `<div class="panel" style="margin:12px 0">
+      <h4>Direitos de distribuição — ${pendingItems.length} pendente(s)${report.provider ? " de " + esc(report.provider) : ""}</h4>
+      <p class="muted">Os canais já estão cadastrados tecnicamente (categorias, EPG e verificação andam), mas invisíveis ao cliente. Uma licença por fornecedor libera todos os pendentes dele de uma vez — sem pedir canal por canal.</p>
+      <label>Licença já cadastrada (reutilizar)<select id="imp-license-reuse">
+        <option value="">Nova nota de licença…</option></select></label>
+      <label>Nota de licença do fornecedor<input id="imp-license-note" maxlength="500"
+        placeholder="Ex.: licença comercial nº ... (obrigatória p/ publicar)"></label>
+      <p class="channel-actions"><button class="btn small" id="imp-approve-all">
+        Aprovar licença e publicar pendentes do fornecedor</button></p>
+    </div>` : ""}
     <div class="dash" style="margin:12px 0">
       <div class="stat"><small>Encontrados</small><b>${report.found}</b></div>
       <div class="stat"><small>Adicionados</small><b class="ok">${report.added ?? report.imported}</b></div>
@@ -1932,24 +1944,74 @@ async function mountImportAdmin(container) {
       mountAdminChannels(); });
     listEl.querySelectorAll("[data-imp-approve]").forEach(b => b.onclick = async () => {
       const item = items.find(x => x.id === b.dataset.impApprove); if (!item) return;
-      const note = prompt("Nota de licença/autorização deste canal (obrigatória):", "");
-      if (!note?.trim()) return toast("Sem nota de licença, continua pendente e sem reprodução.");
-      // insert, não upsert: authenticated não tem SELECT em url (grade
-      // protegida) e ON CONFLICT(url) daria "permission denied".
-      const { data: mat, error } = await supa.from("materials").insert({
-        name: item.name, group_name: item.group_name, logo_url: item.logo_url,
-        url: item.url, tvg_id: item.tvg_id, epg_id: item.epg_id,
-        category: item.category, kind: item.kind, enabled: true,
-        access_level: "subscriber", import_status: "imported", block_reason: null,
-        rights_verified_at: new Date().toISOString(), license_note: note.trim() })
-        .select("id").single();
+      const note = prompt("Nota de licença do fornecedor (obrigatória; a mesma vale p/ todos os canais dele):", "");
+      if (!note?.trim()) return toast("Sem nota de licença, continua pendente e invisível ao cliente.");
+      // Pendente já está cadastrado em materials: regularizar é UPDATE
+      // pelo id (insert novo bateria em materials_url_unique). Insert só
+      // p/ item legado, de relatório antigo sem material_id.
+      const patch = { enabled: true, access_level: "subscriber",
+        import_status: "imported", block_reason: null,
+        rights_verified_at: new Date().toISOString(), license_note: note.trim() };
+      let matId = item.material_id || null, error = null;
+      if (matId) ({ error } = await supa.from("materials").update(patch).eq("id", matId));
+      else {
+        const r = await supa.from("materials").insert({
+          name: item.name, group_name: item.group_name, logo_url: item.logo_url,
+          url: item.url, tvg_id: item.tvg_id, epg_id: item.epg_id,
+          category: item.category, kind: item.kind,
+          provider: report.provider || "", ...patch }).select("id").single();
+        error = r.error; matId = r.data?.id || null;
+      }
       if (error) return toast("Falha ao liberar: " + error.message);
-      await supa.from("import_items").update({ status: "imported", material_id: mat.id,
+      await supa.from("import_items").update({ status: "imported", material_id: matId,
         reason: "Autorização regularizada pelo admin: " + note.trim(),
         updated_at: new Date().toISOString() }).eq("id", item.id);
       catalog = []; toast("Canal regularizado e liberado para assinantes.");
       mountAdminChannels(); });
   };
+  const reuseSel = container.querySelector("#imp-license-reuse");
+  if (reuseSel) {
+    reuseSel.onchange = () => {
+      const opt = reuseSel.selectedOptions[0];
+      if (opt?.value) container.querySelector("#imp-license-note").value = opt.dataset.note || "";
+    };
+    supa.rpc("admin_license_notes").then(({ data, error }) => {
+      if (error || !Array.isArray(data)) return;
+      data.forEach(r => {
+        const note = String(r.license_note || "").trim(); if (!note) return;
+        const provider = String(r.provider || "").trim();
+        const opt = document.createElement("option");
+        opt.value = provider + "\u0000" + note;
+        opt.dataset.provider = provider; opt.dataset.note = note;
+        opt.textContent = `${provider || "Sem fornecedor"} — ${note}` +
+          (r.channels ? ` (${r.channels} ${r.channels === 1 ? "canal" : "canais"})` : "");
+        reuseSel.appendChild(opt);
+        // Licença do mesmo fornecedor do relatório já vem sugerida.
+        if (report.provider && provider.toLowerCase() ===
+            String(report.provider).trim().toLowerCase() && !reuseSel.value) {
+          reuseSel.value = opt.value; reuseSel.onchange();
+        }
+      });
+    }).catch(() => {});
+    container.querySelector("#imp-approve-all").onclick = async (ev) => {
+      const note = container.querySelector("#imp-license-note").value.trim();
+      if (!note) return toast("Sem nota de licença, seguem pendentes e invisíveis ao cliente.");
+      const opt = reuseSel.selectedOptions[0];
+      if (opt?.value && opt.dataset.provider && report.provider &&
+          opt.dataset.provider.trim().toLowerCase() !==
+            String(report.provider).trim().toLowerCase())
+        return toast("A licença reutilizada é de outro fornecedor. Use a licença deste fornecedor ou uma nova nota.");
+      ev.target.disabled = true;
+      const { data: n, error } = await supa.rpc("admin_approve_pending",
+        { p_provider: report.provider || "", p_license_note: note });
+      if (error) { ev.target.disabled = false;
+        return toast("Falha ao aprovar (rode a migração pendentes_autorizacao): " + error.message); }
+      catalog = [];
+      toast(n ? `${n} canal(is) publicado(s) com a licença do fornecedor.`
+        : "Nenhum pendente deste fornecedor foi publicado — confira o fornecedor cadastrado na importação.");
+      mountAdminChannels();
+    };
+  }
   container.querySelector("#imp-admin-search").oninput = draw;
   container.querySelector("#imp-admin-filter").onchange = draw;
   draw();
@@ -1974,6 +2036,7 @@ async function mountAdminChannels() {
     online: adminChannels.filter(i => i.availability === "online").length,
     offline: adminChannels.filter(i => i.availability === "offline").length,
     demo: adminChannels.filter(i => i.demo_enabled).length,
+    pending: adminChannels.filter(i => i.import_status === "pending_authorization").length,
     cats: new Set(adminChannels.map(i => i.category)).size,
   };
   box.innerHTML = `
@@ -1983,6 +2046,7 @@ async function mountAdminChannels() {
       <div class="stat"><small>Offline</small><b class="bad">${stats.offline}</b></div>
       <div class="stat"><small>Categorias</small><b>${stats.cats}</b></div>
       <div class="stat"><small>Com demo</small><b>${stats.demo}</b></div>
+      <div class="stat"><small>Pendentes autorização</small><b>${stats.pending}</b></div>
     </div>
     <p><button class="btn small" id="channels-verify">Verificar transmissões agora</button>
     <span class="muted">Verificação automática a cada ${intervalMin} min ao abrir o painel (cron opcional no servidor).</span></p>
@@ -2001,14 +2065,17 @@ async function mountAdminChannels() {
       <select id="admin-channel-filter" style="width:auto">
         <option value="">Todos</option><option value="online">Online</option>
         <option value="offline">Offline</option><option value="demo">Com demo</option>
-        <option value="disabled">Desativados</option></select></div>
+        <option value="disabled">Desativados</option>
+        <option value="pending">Pendentes de autorização</option></select></div>
     <div id="admin-channel-list"></div><div id="import-admin" style="margin-top:28px"></div>`;
   const listEl = $("#admin-channel-list");
   const draw = () => {
     const q = ($("#admin-channel-search").value || "").toLowerCase();
     const f = $("#admin-channel-filter").value;
     const list = adminChannels.filter(i =>
-      (!f || (f === "demo" ? i.demo_enabled : f === "disabled" ? !i.enabled : i.availability === f)) &&
+      (!f || (f === "demo" ? i.demo_enabled : f === "disabled" ? !i.enabled
+        : f === "pending" ? i.import_status === "pending_authorization"
+        : i.availability === f)) &&
       (i.name + " " + i.category + " " + (i.provider || "")).toLowerCase().includes(q))
       .slice(0, 160);
     listEl.innerHTML = list.map(i => {
@@ -2020,6 +2087,8 @@ async function mountAdminChannels() {
         : `<span>${esc((i.name || "C")[0])}</span>`}</div>
       <div class="admin-channel-main">
         <div class="admin-channel-head"><b>${esc(i.name)}</b> ${availBadge(i)}
+          ${i.import_status === "pending_authorization"
+            ? `<span class="status-tag st-pending_authorization">Pendente de autorização — invisível ao cliente</span>` : ""}
           <small class="muted">${i.last_checked_at ? "verificado " + new Date(i.last_checked_at).toLocaleString("pt-BR") : "nunca verificado"}</small></div>
         <div class="admin-channel-fields">
           <label>Nome<input data-f="name" value="${esc(i.name)}"></label>
@@ -2055,6 +2124,9 @@ async function mountAdminChannels() {
       const id = row.dataset.row;
       row.querySelector("[data-save]").onclick = async () => {
         const get = (f) => row.querySelector(`[data-f="${f}"]`);
+        const chan = adminChannels.find(x => x.id === id);
+        if (chan?.import_status === "pending_authorization" && get("enabled").checked)
+          return toast("Canal pendente de autorização não publica na mão: aprove a licença do fornecedor no relatório de importação (libera todos dele de uma vez).");
         const patch = { name: get("name").value.trim(), category: get("category").value.trim(),
           group_name: get("category").value.trim(), logo_url: get("logo_url").value.trim() || null,
           epg_id: get("epg_id").value.trim() || null, access_level: get("access_level").value,
@@ -2691,11 +2763,11 @@ function adminPanelHTML() {
         <summary>Configurações avançadas</summary>
         <details class="admin-advanced" id="distribution-rights">
           <summary>Direitos de distribuição</summary>
-          <p class="muted">Só o administrador vê esta seção. Reutilize a licença já cadastrada do mesmo fornecedor autorizado ou informe uma nova para todos os canais desta importação.</p>
+          <p class="muted">Só o administrador vê esta seção. Importação técnica é separada da aprovação de direitos: sem confirmar, os canais são cadastrados pendentes (invisíveis ao cliente) e interface/categorias/EPG/verificação andam. Uma licença por fornecedor, reutilizável, publica todos os canais dele.</p>
           <label>Licença já cadastrada (reutilizar)<select name="license_reuse" id="license-reuse">
             <option value="">Nova nota de licença…</option></select></label>
           <label>Nota de licença<input name="license_note" maxlength="500" placeholder="Ex.: conteúdo próprio / licença nº ... (obrigatória se confirmar direitos)"></label>
-          <label class="check"><input type="checkbox" name="rights"> Confirmo autorização comercial para distribuir. Sem marcar, HTTPS entra como <b>pendente de autorização</b>, sem reprodução pública.</label>
+          <label class="check"><input type="checkbox" name="rights"> Confirmo autorização comercial para distribuir e publicar agora. Sem marcar, entra cadastrado como <b>pendente de autorização</b>, invisível ao cliente até aprovar a licença do fornecedor.</label>
         </details>
       </details>
       <label class="check"><input type="checkbox" name="verify_after"> Verificar transmissões após importar (marca indisponíveis)</label>
@@ -3031,9 +3103,9 @@ async function mountCliente() {
         saveImportReport(report); // enxuto e sem throw: quota não derruba a importação
         const slot = $("#import-report-slot");
         if (slot) { slot.innerHTML = importReportHTML(report); mountImportReport(report); }
-        toast(`Importação: ${report.added ?? report.imported} adicionados, ${report.updated || 0} atualizados, ${report.ignored ?? report.excluded} ignorados.`);
+        toast(`Importação: ${report.added ?? report.imported} publicados, ${report.updated || 0} atualizados, ${report.pending_authorization || 0} pendentes de autorização (invisíveis ao cliente), ${report.ignored ?? report.excluded} ignorados.`);
         if (status) status.textContent = ` Relatório${report.lists ? ` (${report.lists} listas)` : ""}: ${report.found} encontrados · ${report.added ?? report.imported} adicionados · ${report.updated || 0} atualizados · ${report.ignored ?? report.excluded} ignorados.`;
-        if (f.get("verify_after") === "on" && report.imported)
+        if (f.get("verify_after") === "on" && (report.imported || report.pending_authorization))
           verifyChannels().catch(() => {});
       } else {
         toast(`Lista importada: ${r.inserted} itens.`);
