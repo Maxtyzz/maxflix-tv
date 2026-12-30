@@ -14,17 +14,31 @@ async function fn(name, body = {}) {
   if (error) throw new Error(error.message || name);
   return data;
 }
-async function loadPlans() {
-  const { data } = await supa.from("plans").select("*").eq("enabled", true)
-    .order("duration_months");
-  const grid = $("#plan-grid");
-  grid.innerHTML = (data || []).map((p) => `
+const FALLBACK_PLANS = [
+  { id: "mensal", name: "Mensal", price_cents: 999, duration_months: 1 },
+  { id: "trimestral", name: "Trimestral", price_cents: 2690, duration_months: 3 },
+  { id: "semestral", name: "Semestral", price_cents: 4990, duration_months: 6 },
+  { id: "anual", name: "Anual", price_cents: 8990, duration_months: 12 },
+];
+function renderPlans(plans) {
+  const grid = $("#plan-grid"); if (!grid) return;
+  grid.innerHTML = plans.map((p) => `
     <article class="plan ${p.duration_months===12?"featured":""}">${p.duration_months===12?'<span class="ribbon">★ Melhor economia</span>':p.duration_months>1?'<span class="ribbon soft">Economize</span>':""}<h3>${esc(p.name)}</h3>
     <div class="price">${money(p.price_cents)}</div>
     <p>${p.duration_months} ${p.duration_months > 1 ? "meses" : "mês"} de acesso</p>
     <button class="btn" data-plan="${esc(p.id)}">QUERO ASSINAR</button></article>`).join("");
   grid.querySelectorAll("[data-plan]").forEach((b) =>
     b.onclick = () => checkout(b.dataset.plan));
+  const loading = $("#plans-loading"); if (loading) loading.remove();
+}
+async function loadPlans() {
+  renderPlans(FALLBACK_PLANS); // aparece sempre, mesmo sem Supabase
+  try {
+    const query = supa.from("plans").select("*").eq("enabled", true).order("duration_months");
+    const { data, error } = await Promise.race([query,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 4000))]);
+    if (!error && Array.isArray(data) && data.length) renderPlans(data);
+  } catch { /* mantém fallback local; checkout continua com ids travados */ }
 }
 async function checkout(planId) {
   if (!user) { openAccount("login"); toast("Entre ou cadastre-se para assinar."); return; }
@@ -138,7 +152,7 @@ document.querySelectorAll("[data-open]").forEach((b) =>
   b.onclick = () => openAccount("login"));
 $(".close").onclick = () => $("#modal").close();
 $("#year").textContent = new Date().getFullYear();
-loadMe().then(loadPlans);
+loadPlans(); loadMe().catch(()=>{});
 
 // ---- ref de revendedor, PWA, clientes e revendedores ----
 const refParam = new URLSearchParams(location.search).get("ref");
