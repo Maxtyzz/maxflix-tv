@@ -23,5 +23,5 @@ test("todo video sem opcao de baixar", () => {
 test("player de filme/addon e catalogo incluidos", () => {
   assert.match(app, /<video controlsList="nodownload"[^>]*controls playsinline preload="auto">/);
   assert.match(app, /<video controlsList="nodownload"[^>]*id="player" controls/);
-  assert.match(sw, /maxflix-v(6[4-9]|7[0-9]|8[01])-/);
+  assert.match(sw, /maxflix-v(6[4-9]|7[0-9]|8[0-2])-/);
 });
