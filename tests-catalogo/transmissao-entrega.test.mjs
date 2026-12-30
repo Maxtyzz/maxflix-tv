@@ -20,7 +20,7 @@ test("sem sondagem: uma conexao por vez, proxy primeiro, direto reserva", () => 
   assert.doesNotMatch(app, /probeManifest|raceRoute/);
   assert.match(app, /return \[d\.proxy_url, d\.url\];\n\}/);
   assert.match(app, /if \(!\/\^https:\/i\.test\(d\.url \|\| ""\)\) return \[d\.proxy_url, null\]/);
-  assert.match(app, /const \[firstUrl, fallbackUrl\] = await routeOrder\(d, src\.id\)/);
+  assert.match(app, /let \[firstUrl, fallbackUrl\] = await routeOrder\(d, src\.id\)/);
 });
 test("prazo estourado troca de rota em vez de declarar morto", () => {
   assert.match(app, /armDeadline = \(ms\)/);
@@ -57,5 +57,5 @@ test("proxy pede como navegador/player e nao corta o corpo", () => {
   }
 });
 test("cache novo p/ entrega atualizar", () => {
-  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo|77-troca-canal-direto|79-imagens-nomes/);
+  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo|77-troca-canal-direto|79-imagens-nomes|80-inicio-site|81-extensao-chrome/);
 });

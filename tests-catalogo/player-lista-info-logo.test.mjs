@@ -67,5 +67,5 @@ test("logo no meio brilhando enquanto carrega (nativo + web)", () => {
 test("versao/cache novos", () => {
   assert.match(manifest, /versionName="1\.2\.2"/);
   assert.match(manifest, /versionCode="7"/);
-  assert.match(sw, /maxflix-v80-inicio-site/);
+  assert.match(sw, /maxflix-v81-extensao-chrome/);
 });

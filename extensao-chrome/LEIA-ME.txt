@@ -1,0 +1,29 @@
+MAXFLIX TV — EXTENSÃO DO CHROME (PLAYER DO PC) v1.0.0
+=====================================================
+
+Para que serve: no PC, o navegador bloqueia muitos canais (CORS e
+canal HTTP em site HTTPS) e aparece "Transmissão indisponível agora"
+mesmo com o canal no ar. No APK isso não acontece porque o player
+busca o canal direto do aparelho. Esta extensão faz o mesmo no
+computador: o site busca o canal direto do seu PC, igual ao APK.
+
+COMO INSTALAR (1 minuto, uma vez só)
+------------------------------------
+1. Extraia este ZIP numa pasta (botão direito > Extrair tudo).
+   Guarde a pasta num lugar fixo — não apague depois de instalar.
+2. No Chrome, abra:  chrome://extensions
+3. Ligue o "Modo do desenvolvedor" (canto superior direito).
+4. Clique em "Carregar sem compactação" e escolha a pasta extraída
+   (a pasta que tem o arquivo manifest.json dentro).
+5. Abra https://maxtyzz.github.io/maxflix-tv/ , entre na sua conta
+   e assista. Na guia Download do site aparece "Extensão ativa".
+
+O Chrome pode mostrar um aviso de que a extensão pode ler dados dos
+sites: é a permissão que ela usa para buscar o canal direto do seu
+computador. Ela só conversa com o site oficial da MaxFlix e só busca
+a fonte que o servidor liberou para a sua assinatura.
+
+Limites honestos: canal em formato que o Chrome não decodifica
+(ex.: alguns H265/4K) continua só no APK/TV; canal fora do ar na
+fonte não toca em lugar nenhum. Sem a extensão, o site continua
+funcionando do jeito de antes (proxy).
