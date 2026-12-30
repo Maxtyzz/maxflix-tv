@@ -237,3 +237,25 @@ test("licença simplificada: uma autorização por fornecedor, nota opcional", (
   assert.match(app, /adminChannels = \(data \|\| \[\]\)\.map\(normalizeChannel\)/);
   assert.doesNotMatch(app, /provider \|\| ""\)\)\.toLowerCase\(\)\.includes\(q\)\)\s*\.slice/);
 });
+
+test("admin: tirar do invisível e ativar todos/por fornecedor/canal", () => {
+  const mig = readFileSync(new URL(
+    "../supabase/migrations/20261230_admin_ativar_invisiveis.sql",
+    import.meta.url), "utf8");
+  // RPC admin-only, ativa todos os pendentes (ou só um fornecedor),
+  // cadastra a autorização do fornecedor e registra em audit_log
+  assert.match(mig, /admin_activate_all_pending/);
+  assert.match(mig, /if not public\.is_admin\(\) then raise exception 'forbidden'/);
+  assert.match(mig, /enabled = true, import_status = 'imported'/);
+  assert.match(mig, /insert into public\.provider_licenses/);
+  assert.match(mig, /insert into public\.audit_log/);
+  assert.match(mig, /revoke all on function public\.admin_activate_all_pending\(text,text\) from public, anon/);
+  // painel Canais premium: opção visível no topo, não só no relatório
+  assert.match(app, /activate-pending-panel/);
+  assert.match(app, /Tirar do invisível e ativar TODOS/);
+  assert.match(app, /data-activate-provider/);
+  assert.match(app, /data-activate-one/);
+  assert.match(app, /supa\.rpc\("admin_activate_all_pending"/);
+  // ativação exige o admin confirmar a autorização comercial
+  assert.match(app, /você declara que tem autorização comercial/);
+});
