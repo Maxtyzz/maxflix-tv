@@ -488,10 +488,11 @@ async function fetchGrade() {
         .select("material_id,epg_id,title,starts_at,ends_at")
         .gte("ends_at", new Date().toISOString()).order("starts_at").limit(4000);
       const by = new Map();
-      (epg || []).forEach(p => { [p.material_id, p.epg_id].forEach(k => {
+      (epg || []).forEach(p => { [p.material_id, p.epg_id, normEpgKey(p.epg_id)].forEach(k => {
         if (!k) return; if (!by.has(k)) by.set(k, []);
         if (by.get(k).length < 2) by.get(k).push(p); }); });
-      items.forEach(i => i.epg = by.get(i.id) || by.get(i.epg_id) || []);
+      items.forEach(i => i.epg = by.get(i.id) || by.get(i.epg_id)
+        || by.get(normEpgKey(i.tvg_id)) || by.get(normEpgKey(i.name)) || []);
     } catch { /* EPG é opcional */ }
     return items;
   }
@@ -1394,6 +1395,9 @@ async function verifyChannels(ids) {
     throw e;
   }
 }
+const EPG_BRASIL_URL = "https://raw.githubusercontent.com/globetvapp/epg/refs/heads/main/Brazil/brazil1.xml";
+const normEpgKey = (v) => String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+  .replace(/\.br$/,"").replace(/\b(hd|fhd|uhd|4k|sd)\b/g,"").replace(/[^a-z0-9]+/g," ").trim();
 function parseXmltv(text) {
   const doc = new DOMParser().parseFromString(text, "text/xml");
   const parseDate = (v) => {
@@ -1409,8 +1413,9 @@ function parseXmltv(text) {
     description: (p.querySelector("desc")?.textContent || "").trim().slice(0, 500),
     starts_at: parseDate(p.getAttribute("start")),
     ends_at: parseDate(p.getAttribute("stop")),
-  })).filter(p => p.epg_id && p.starts_at && p.ends_at && p.ends_at > p.starts_at)
-    .slice(0, 10000);
+  })).filter(p => p.epg_id && p.starts_at && p.ends_at && p.ends_at > p.starts_at
+      && new Date(p.ends_at) > new Date(Date.now() - 2*3600e3))
+    .sort((a,b) => a.starts_at.localeCompare(b.starts_at)).slice(0, 30000);
 }
 async function mountImportAdmin(container) {
   let report = null, items = [];
@@ -1535,7 +1540,7 @@ async function mountAdminChannels() {
       <button class="outline small">Salvar tempos</button></form>
     <h4>Guia de programação (EPG XMLTV)</h4>
     <form id="epg-form">
-      <label>URL do EPG XMLTV do fornecedor<input name="epg_url" type="url" placeholder="https://.../epg.xml"></label>
+      <label>URL do EPG XMLTV (padrão: Brasil)<input name="epg_url" type="url" value="https://raw.githubusercontent.com/globetvapp/epg/refs/heads/main/Brazil/brazil1.xml"></label>
       <label>Ou arquivo .xml<input type="file" name="epg_file" accept=".xml"></label>
       <button class="btn small" style="margin-top:10px">Importar EPG</button>
       <span class="muted" id="epg-status"></span></form>
@@ -1672,11 +1677,14 @@ async function mountAdminChannels() {
       if (!text) return toast("Cole a URL do EPG ou envie o arquivo XMLTV.");
       const programs = parseXmltv(text);
       if (!programs.length) throw new Error("nenhum programa válido no XMLTV");
-      const byEpg = new Map(adminChannels.map(i => [i.epg_id || i.tvg_id, i.id]));
-      const rows = programs.map(p => ({ ...p, material_id: byEpg.get(p.epg_id) || null,
-        source: "xmltv-admin" }));
+      const byEpg = new Map();
+      adminChannels.forEach(i => [i.epg_id, i.tvg_id, i.name].forEach(k => {
+        const n = normEpgKey(k); if (n && !byEpg.has(n)) byEpg.set(n, i.id); }));
+      const rows = programs.map(p => ({ ...p,
+        material_id: byEpg.get(normEpgKey(p.epg_id)) || null,
+        source: "globetv-brazil1" }));
       status.textContent = ` Importando ${rows.length} programas…`;
-      await supa.from("epg_programs").delete().eq("source", "xmltv-admin");
+      await supa.from("epg_programs").delete().eq("source", "globetv-brazil1");
       let inserted = 0;
       for (let i = 0; i < rows.length; i += 500) {
         const { error } = await supa.from("epg_programs").insert(rows.slice(i, i + 500));
@@ -1993,7 +2001,7 @@ function adminPanelHTML() {
       <label>E/ou arquivos .m3u / .json (pode selecionar vários)<input type="file" name="file" accept=".m3u,.m3u8,.json" multiple></label>
       <label>E/ou cole o conteúdo de uma lista<textarea name="list_text" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1,Canal...&#10;https://..."></textarea></label>
       <label>Fornecedor licenciado<input name="provider" maxlength="120" placeholder="Ex.: nome do fornecedor autorizado"></label>
-      <label>URL do EPG XMLTV (opcional)<input name="epg_url" type="url" placeholder="https://.../epg.xml"></label>
+      <label>URL do EPG XMLTV (opcional, padrão Brasil)<input name="epg_url" type="url" value="https://raw.githubusercontent.com/globetvapp/epg/refs/heads/main/Brazil/brazil1.xml"></label>
       <label>Acesso padrão dos canais<select name="access_level">
         <option value="subscriber">Assinante (cadeado para visitante)</option>
         <option value="free">Grátis para todos</option>
