@@ -781,6 +781,9 @@ function catalogSection(kind) {
   return `<section class="page tv-page">
     <div class="tv-layout" id="tv-layout">
       <aside class="tv-guide" id="tv-guide" aria-label="Guia de canais">
+        <button class="tv-guide-arrow tv-guide-close" id="tv-guide-close" type="button"
+          aria-label="Fechar guia de canais" aria-controls="tv-guide" aria-expanded="true"
+          title="Fechar guia">‹</button>
         <div class="tv-guide-head"><h2>Canais</h2>
           <p class="tv-count"><b id="tv-count">0</b> <span id="tv-total"></span></p></div>
         <label class="tv-search"><span aria-hidden="true">⌕</span>
@@ -801,6 +804,9 @@ function catalogSection(kind) {
         <p class="tv-keys">Enter assiste · ↑ ↓ navega · S favorita · G busca · L esconde a lista</p>
       </aside>
       <main class="tv-stage" id="channel-player">
+        <button class="tv-guide-arrow tv-guide-open" id="tv-guide-open" type="button"
+          aria-label="Abrir guia de canais" aria-controls="tv-guide" aria-expanded="false"
+          title="Abrir guia" hidden>›</button>
         <div class="player-wrap tv-player-wrap" id="tv-player-wrap">
           <video id="channel-video" playsinline preload="metadata"></video>
           <div class="player-top"><span class="live-tag">AO VIVO</span>
@@ -856,6 +862,14 @@ async function openChannelDemo(item) {
 function mountCatalog(kind) {
   const grid = $("#cat-grid"), video = $("#channel-video");
   if (!grid || !video) return;
+  const setGuideHidden = (hidden) => {
+    $("#tv-layout")?.classList.toggle("guide-hidden", hidden);
+    const open = $("#tv-guide-open"), close = $("#tv-guide-close");
+    if (open) { open.hidden = !hidden; open.setAttribute("aria-expanded", String(!hidden)); }
+    if (close) close.setAttribute("aria-expanded", String(!hidden));
+  };
+  const toggleGuide = () =>
+    setGuideHidden(!$("#tv-layout")?.classList.contains("guide-hidden"));
   const favorites = tvFavorites();
   const demoEntries = demoChannels.map((d) => ({
     uid: "demo:" + d.id, demo: true, id: d.id, name: d.name,
@@ -1074,8 +1088,9 @@ function mountCatalog(kind) {
   $("#tv-prev").onclick = () => step(-1);
   $("#tv-next").onclick = () => step(1);
   $("#tv-fav").onclick = () => toggleFav(current);
-  $("#tv-toggle-guide").onclick = () =>
-    $("#tv-layout").classList.toggle("guide-hidden");
+  $("#tv-toggle-guide").onclick = toggleGuide;
+  $("#tv-guide-close").onclick = () => setGuideHidden(true);
+  $("#tv-guide-open").onclick = () => setGuideHidden(false);
   $("#tv-play").onclick = () => {
     if (!video.src && !hls) return current && playEntry(current);
     video.paused ? video.play().catch(() => {}) : video.pause();
@@ -1112,8 +1127,8 @@ function mountCatalog(kind) {
       const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "");
       if (typing) return;
       const k = ev.key.toLowerCase();
-      if (k === "l") $("#tv-layout").classList.toggle("guide-hidden");
-      else if (k === "g") { $("#tv-layout").classList.remove("guide-hidden"); $("#cat-search").focus(); }
+      if (k === "l") toggleGuide();
+      else if (k === "g") { setGuideHidden(false); $("#cat-search").focus(); }
       else if (k === "s") toggleFav(current);
     },
   };
