@@ -23,12 +23,23 @@ Deno.serve(async (req) => {
   }
   const cols = "id,name,group_name,logo_url,enabled,tvg_id,epg_id,category,kind,provider," +
     "availability,last_checked_at,demo_enabled,demo_seconds,access_level,sort_order";
-  let { data: items, error } = await admin.from("materials").select(cols)
-    .eq("enabled", true).order("sort_order").order("category").order("name").limit(2000);
+  // Paginado 1000/lote: sem isso o PostgREST corta a grade em 1000 canais.
+  const fetchAll = async (select: string, legacy: boolean) => {
+    const all: Record<string, unknown>[] = [];
+    for (let from = 0; ; from += 1000) {
+      let q = admin.from("materials").select(select).eq("enabled", true);
+      q = legacy ? q.order("group_name").order("name")
+        : q.order("sort_order").order("category").order("name");
+      const { data, error } = await q.range(from, from + 999);
+      if (error) return { data: null, error };
+      all.push(...((data ?? []) as Record<string, unknown>[]));
+      if (!data || data.length < 1000) break;
+    }
+    return { data: all, error: null };
+  };
+  let { data: items, error } = await fetchAll(cols, false);
   if (error) { // banco ainda sem a migração canais premium
-    const legacy = await admin.from("materials")
-      .select("id,name,group_name,logo_url").eq("enabled", true)
-      .order("group_name").order("name").limit(2000);
+    const legacy = await fetchAll("id,name,group_name,logo_url", true);
     items = legacy.data as typeof items; error = legacy.error;
   }
   if (error) return json({ error: "catalog_failed" }, 500);

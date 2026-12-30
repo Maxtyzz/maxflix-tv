@@ -63,7 +63,7 @@ function addMonths(date: Date, months: number): Date {
 
 // ---- embutido: _shared/catalog.ts ----
 // Parser de catálogo autorizado .m3u/.m3u8/.json (fornecedor licenciado):
-// só stream HTTPS sem credencial na URL, teto de 2000 itens, categoria
+// só stream HTTP/HTTPS sem credencial na URL (HTTP toca via proxy), teto de 10000 itens, categoria
 // automática, tipo (canal/filme/série), tvg-id para EPG e logo.
 type Entry = {
   name: string; group_name: string; logo_url: string | null; url: string;
@@ -121,7 +121,7 @@ function parseM3u(text: string): Entry[] {
     }
     if (line.startsWith("#")) continue;
     const e = entry({ ...(pending ?? {}), url: line }); pending = null;
-    if (e && !seen.has(e.url) && out.length < 2000) { seen.add(e.url); out.push(e); }
+    if (e && !seen.has(e.url) && out.length < 10000) { seen.add(e.url); out.push(e); }
   }
   return out;
 }
@@ -139,7 +139,7 @@ function parseJsonCatalog(text: string): Entry[] {
       logo: it.logo ?? it.image ?? it.poster ?? it.thumbnail,
       tvg_id: it.tvg_id ?? it.tvgId ?? it.epg_id ?? it.id,
       url: it.url ?? it.stream ?? it.link ?? it.src ?? it.file });
-    if (e && !seen.has(e.url) && out.length < 2000) { seen.add(e.url); out.push(e); }
+    if (e && !seen.has(e.url) && out.length < 10000) { seen.add(e.url); out.push(e); }
   }
   return out;
 }
@@ -214,9 +214,9 @@ function parseM3uReport(text: string, rightsConfirmed: boolean,
     if (line.startsWith("#")) continue;
     out.push(classifyRaw({ ...(pending ?? {}), url: line }, seen, rightsConfirmed, existing));
     pending = null;
-    if (out.length >= 2000) break;
+    if (out.length >= 10000) break;
   }
-  if (pending && out.length < 2000)
+  if (pending && out.length < 10000)
     out.push(classifyRaw({ ...pending, url: "" }, seen, rightsConfirmed, existing));
   return out;
 }
@@ -229,7 +229,7 @@ function parseJsonReport(text: string, rightsConfirmed: boolean,
   if (!Array.isArray(list)) return [];
   const seen = new Set<string>();
   const existing = new Set([...existingUrls].map(normalizeUrl));
-  return list.slice(0, 2000).map((item) => {
+  return list.slice(0, 10000).map((item) => {
     const it = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
     return classifyRaw({ name: it.name ?? it.title,
       group: it.group ?? it.category ?? it.genre,

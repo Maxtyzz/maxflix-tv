@@ -12,10 +12,10 @@ test("lista só HTTP: nada incompatível", () => {
     `#EXTINF:-1 group-title="G",Canal ${i}\nhttp://host${i % 7}.exemplo.com:8080/live/u/p/${i}.ts`
   ).join("\n");
   const items = parseM3uReport(m3u, true, new Set());
-  // teto de 2000 por lista continua; o resto entra nas outras listas
-  assert.equal(items.length, 2000);
+  // teto de 10000 por lista: os 2861 entram inteiros, sem corte silencioso
+  assert.equal(items.length, 2861);
   assert.equal(summarize(items).incompatible, 0);
-  assert.equal(summarize(items).added, 2000);
+  assert.equal(summarize(items).added, 2861);
 });
 
 test("playlist: segmentos/variantes/chave viram URL do proxy", () => {
