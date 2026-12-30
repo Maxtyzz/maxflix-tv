@@ -253,10 +253,16 @@ Deno.serve(async (req) => {
     try {
       const data = await (await fetch(
         `${base(a)}/stream/${type}/${encodeURIComponent(String(body.meta_id ?? ""))}.json`)).json();
-      const stream = (data.streams || []).find((st: Record<string, unknown>) =>
-        /^https:\/\//.test(String(st.url ?? "")) && !st.drm && !st.infoHash);
-      if (!stream) return json({ error: "no_authorized_stream" }, 404);
-      return json({ url: stream.url, title: stream.title || stream.name || a.name });
+      // Devolve TODAS as fontes HTTPS diretas (sem DRM/torrent): o player
+      // ordena e tenta uma a uma — a primeira pode estar fora do ar.
+      const streams = (data.streams || [])
+        .filter((st: Record<string, unknown>) =>
+          /^https:\/\//.test(String(st.url ?? "")) && !st.drm && !st.infoHash)
+        .slice(0, 20)
+        .map((st: Record<string, unknown>) => ({ url: st.url,
+          title: st.title || st.name || a.name, behaviorHints: st.behaviorHints ?? null }));
+      if (!streams.length) return json({ error: "no_authorized_stream" }, 404);
+      return json({ url: streams[0].url, title: streams[0].title, streams });
     } catch { return json({ error: "addon_unavailable" }, 502); }
   }
   return json({ error: "unknown_action" }, 400);
