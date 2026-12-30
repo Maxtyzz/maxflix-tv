@@ -738,14 +738,33 @@ function mountImportReport(r) {
   if (filter) filter.onchange = draw;
   draw();
 }
-async function deliverMaterial(id) {
-  try { return await fn("entregar-material", { material_id: id }); }
-  catch (e) {
-    if (!isAdmin()) throw e;
-    const { data } = await supa.rpc("admin_material_url", { p_id: id });
-    if (!data) throw e;
-    return { url: data, type: /\.m3u8(\?|$)/.test(data) ? "hls" : "mp4" };
-  }
+// Entrega em cache curto + dedupe: clicar no canal não espera a Edge
+// Function de novo se a guia já pré-buscou ao passar o mouse/focar.
+const deliveryCache = new Map();
+function deliverMaterial(id) {
+  const key = String(id), hit = deliveryCache.get(key);
+  if (hit && hit.exp > Date.now()) return hit.promise;
+  const promise = (async () => {
+    try { return await fn("entregar-material", { material_id: id }); }
+    catch (e) {
+      if (!isAdmin()) throw e;
+      const { data } = await supa.rpc("admin_material_url", { p_id: id });
+      if (!data) throw e;
+      return { url: data, type: /\.m3u8(\?|$)/.test(data) ? "hls" : "mp4" };
+    }
+  })();
+  deliveryCache.set(key, { promise, exp: Date.now() + 180000 });
+  promise.catch(() => deliveryCache.delete(key));
+  return promise;
+}
+let prefetchTimer = null;
+function prefetchChannel(item) {
+  if (!item || item.demo || item.accessible === false) return;
+  clearTimeout(prefetchTimer);
+  prefetchTimer = setTimeout(() => {
+    const src = orderedSources(item.raw || item)[0];
+    if (src?.id) deliverMaterial(src.id).catch(() => {});
+  }, 180);
 }
 function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
   if (hls) { hls.destroy(); hls = null; }
@@ -755,7 +774,10 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
   // cai para a URL do proxy assinado (fallbackUrl) uma vez.
   return new Promise((resolve, reject) => {
     let settled = false, netRetries = 0, mediaRetries = 0, usedFallback = false;
-    const ok = () => { if (!settled) { settled = true; resolve(); } };
+    let currentSrc = url;
+    const ok = () => { if (!settled) { settled = true;
+      opts.onRoute?.(currentSrc === fallbackUrl && fallbackUrl !== url
+        ? "proxy" : "direct"); resolve(); } };
     let fatalNotified = false;
     const fail = () => {
       if (settled) { // já tocava e caiu: troca de fonte sozinho, sem toast
@@ -768,23 +790,52 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
       reject(new Error("transmissao_indisponivel"));
     };
     video.onplaying = ok;
+    video.oncanplay = ok; // primeira imagem legível já tira o "Carregando…"
     video.onerror = () => { if (!hls) fail(); };
     const tryPlay = () => video.play().then(ok).catch(err => {
       if (err?.name === "NotAllowedError") ok(); // autoplay barrado: usuário aperta play
     });
-    const load = (src) => {
+    const load = (src) => { currentSrc = src;
       if ((type === "hls" || isHlsUrl(src)) && window.Hls?.isSupported()) {
         if (hls) hls.destroy();
         hls = new window.Hls({ capLevelToPlayerSize: true,
-          maxBufferLength: 30, manifestLoadingMaxRetry: 2,
-          levelLoadingMaxRetry: 3, fragLoadingMaxRetry: 3 });
+          capLevelOnFPSDrop: true, enableWorker: true,
+          lowLatencyMode: false, startFragPrefetch: true,
+          // Começa perto do ao vivo e com buffer enxuto: primeira imagem
+          // rápido, depois o ABR sobe a qualidade sozinho (liso).
+          liveSyncDurationCount: 2, liveMaxLatencyDurationCount: 5,
+          maxLiveSyncPlaybackRate: 1.5, maxBufferLength: 20,
+          maxMaxBufferLength: 40, backBufferLength: 30,
+          maxBufferHole: 0.5, abrEwmaDefaultEstimate: 2500000,
+          manifestLoadingTimeOut: 6000, manifestLoadingMaxRetry: 0,
+          levelLoadingTimeOut: 6000, levelLoadingMaxRetry: 1,
+          fragLoadingTimeOut: 10000, fragLoadingMaxRetry: 2,
+          fragLoadingRetryDelay: 500 });
         hls.loadSource(src); hls.attachMedia(video);
-        hls.on(window.Hls.Events.MANIFEST_PARSED, tryPlay);
+        hls.on(window.Hls.Events.MANIFEST_PARSED, (e, d) => {
+          // Primeiro fragmento no máximo ~720p/3,5 Mbps: abre rápido e
+          // legível; os próximos já sobem pelo ABR conforme a fibra.
+          const levels = d?.levels || hls.levels || [];
+          let start = -1;
+          levels.forEach((l, i) => {
+            if ((l.height || 0) <= 720 && (l.bitrate || 0) <= 3500000 &&
+                (start < 0 || (l.bitrate || 0) > (levels[start].bitrate || 0)))
+              start = i;
+          });
+          if (start >= 0 && levels.length > 1) hls.nextLevel = start;
+          tryPlay();
+        });
         hls.on(window.Hls.Events.ERROR, (e, d) => {
           if (!d.fatal) return;
           const H = window.Hls;
-          if (d.type === H.ErrorTypes.NETWORK_ERROR && netRetries < 2) {
-            netRetries++; setTimeout(() => hls?.startLoad(), 1000 * netRetries);
+          // Sem ficar insistindo na rota morta: erro de rede antes de
+          // tocar (CORS/host lento) cai já para o proxy/próxima fonte.
+          if (d.type === H.ErrorTypes.NETWORK_ERROR && !settled &&
+              fallbackUrl && !usedFallback && src !== fallbackUrl) {
+            usedFallback = true; netRetries = 0; mediaRetries = 0;
+            load(fallbackUrl);
+          } else if (d.type === H.ErrorTypes.NETWORK_ERROR && netRetries < 1) {
+            netRetries++; setTimeout(() => hls?.startLoad(), 500);
           } else if (d.type === H.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
             mediaRetries++;
             if (mediaRetries === 2) hls.swapAudioCodec();
@@ -799,6 +850,19 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
     load(url);
     setTimeout(() => { if (!settled && video.readyState < 2) fail(); }, opts.timeoutMs || 30000);
   });
+}
+// Rota que funcionou neste aparelho (direto x proxy) entra primeiro:
+// HTTPS sem CORS não fica falhando de novo a cada clique no canal.
+function routePref(id) {
+  try { return JSON.parse(localStorage.getItem("maxflix_route_pref") || "{}")[id]; }
+  catch { return null; }
+}
+function saveRoutePref(id, route) {
+  try {
+    const pref = JSON.parse(localStorage.getItem("maxflix_route_pref") || "{}");
+    pref[id] = route;
+    safeSetLocal("maxflix_route_pref", JSON.stringify(pref));
+  } catch { /* preferência é só otimização */ }
 }
 // Troca automática de fonte: tenta cada fonte vinculada ao canal
 // (direto -> proxy -> próxima fonte) até uma tocar, sem o usuário
@@ -826,9 +890,15 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
     try {
       const d = await deliverMaterial(src.id);
       if (!isCurrent()) return null;
-      await attachPlayer(video, d.url, d.type, d.proxy_url, {
-        // Com reserva esperando, não fica 30s preso numa fonte morta.
-        timeoutMs: sources.length > 1 ? 12000 : 30000,
+      // Se neste aparelho a fonte só pegou pelo proxy, já começa por ele.
+      const proxyFirst = d.proxy_url && d.proxy_url !== d.url &&
+        routePref(src.id) === "proxy";
+      await attachPlayer(video, proxyFirst ? d.proxy_url : d.url, d.type,
+        proxyFirst ? d.url : d.proxy_url, {
+        // Com reserva esperando, não fica preso numa fonte morta.
+        timeoutMs: sources.length > 1 ? 7000 : 15000,
+        onRoute: (route) => saveRoutePref(src.id,
+          proxyFirst ? (route === "proxy" ? "direct" : "proxy") : route),
         onFatal: () => { if (isCurrent()) onSwitch?.(src.id); },
       });
       if (!isCurrent()) return null;
@@ -1067,8 +1137,11 @@ function mountCatalog(kind) {
           <p>${guide === "Favoritos"
             ? "Toque na ☆ de um canal para ele ficar aqui."
             : "Tente outro nome, número ou guia ao lado."}</p></div>`;
-    grid.querySelectorAll("[data-tv-uid]").forEach((b) =>
-      b.onclick = () => select(entryOf(b.dataset.tvUid), true));
+    grid.querySelectorAll("[data-tv-uid]").forEach((b) => {
+      b.onclick = () => select(entryOf(b.dataset.tvUid), true);
+      b.onpointerenter = b.onfocus = () =>
+        prefetchChannel(entryOf(b.dataset.tvUid));
+    });
     grid.querySelectorAll("[data-tv-fav]").forEach((b) =>
       b.onclick = () => toggleFav(entryOf(b.dataset.tvFav)));
   }
