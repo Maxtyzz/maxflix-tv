@@ -274,6 +274,20 @@ function posterCard(title, sub, cat, locked = true, id = "") {
 }
 const GRADE_COLS = "id,name,group_name,logo_url,enabled,tvg_id,epg_id,category,kind,provider," +
   "availability,last_checked_at,demo_enabled,demo_seconds,access_level,sort_order";
+const CAT_NORMALIZE = { animation:"Animação", animacao:"Animação", kids:"Infantil",
+  children:"Infantil", infantil:"Infantil", sports:"Esportes", esporte:"Esportes",
+  esportes:"Esportes", news:"Notícias", noticias:"Notícias", movies:"Filmes",
+  movie:"Filmes", filmes:"Filmes", series:"Séries", serie:"Séries",
+  documentary:"Documentários", documentarios:"Documentários", music:"Música",
+  musica:"Música", entertainment:"Entretenimento", entretenimento:"Entretenimento",
+  general:"Entretenimento", geral:"Entretenimento", undefined:"Entretenimento" };
+function normalizeCategory(cat, name, group) {
+  const raw = String(cat || "").trim();
+  const key = raw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (CAT_NORMALIZE[key]) return CAT_NORMALIZE[key];
+  if (raw && raw !== "Geral") return raw;
+  return autoCategory(name, group || "");
+}
 function autoCategory(name, group) {
   const t = (group + " " + name).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (/infantil|kids|crianca|desenho|cartoon|baby/.test(t)) return "Infantil";
@@ -296,7 +310,7 @@ function inferKind(i) {
   return i.kind || "channel";
 }
 function normalizeChannel(i) {
-  return { ...i, category: i.category || autoCategory(i.name, i.group_name || ""),
+  return { ...i, category: normalizeCategory(i.category, i.name, i.group_name || ""),
     kind: inferKind(i), availability: i.availability || "unknown",
     access_level: i.access_level || "subscriber",
     demo_enabled: !!i.demo_enabled, demo_seconds: Number(i.demo_seconds) || DEMO_SECONDS,
@@ -326,14 +340,38 @@ async function fetchGrade() {
     return items;
   }
 }
+function channelDedupeKey(i) {
+  const id = String(i.tvg_id || i.epg_id || "").toLowerCase().trim();
+  if (id) return "id|" + id;
+  const name = String(i.name || "").toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\b(hd|fhd|full hd|4k|uhd|sd|720p|1080p|2160p|h265|hevc|backup|alternativo|alt)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+  return "name|" + name;
+}
+function channelQuality(i) {
+  let q = 0;
+  if (i.availability === "online") q += 100;
+  if (i.logo_url) q += 20;
+  if (i.tvg_id || i.epg_id) q += 10;
+  if (/4k|uhd|2160/i.test(i.name || "")) q += 8;
+  else if (/fhd|1080/i.test(i.name || "")) q += 6;
+  else if (/\bhd\b|720/i.test(i.name || "")) q += 4;
+  if (i.demo_enabled) q += 2;
+  if (i.accessible) q += 1;
+  return q;
+}
+function dedupeChannels(list) {
+  const best = new Map();
+  for (const i of list || []) {
+    const k = channelDedupeKey(i);
+    if (!best.has(k) || channelQuality(i) > channelQuality(best.get(k))) best.set(k, i);
+  }
+  return [...best.values()];
+}
 async function ensureCatalog() {
   if (catalog.length) return catalog;
-  const raw = await fetchGrade();
-  const seen = new Set();
-  catalog = raw.filter(i => {
-    const k = i.kind + "|" + String(i.name||"").toLowerCase().trim() + "|" + (i.group_name || "");
-    if (seen.has(k)) return false; seen.add(k); return true;
-  });
+  catalog = dedupeChannels(await fetchGrade());
   return catalog;
 }
 function parseM3U(content) {
@@ -389,9 +427,10 @@ function parseM3UReport(content, rightsConfirmed, existingUrls = new Set()) {
       reason: "Transmissão HTTP insegura: o navegador bloqueia (mixed content) em site HTTPS. Peça a mesma transmissão em HTTPS ao fornecedor." };
     if (u.protocol !== "https:") return { ...base, status: "incompatible",
       reason: "Protocolo incompatível (" + u.protocol + "); só HTTPS é aceito." };
-    if (seen.has(u.href)) return { ...base, url: u.href, status: "duplicate",
-      reason: "URL duplicada na lista ou já existente na grade; mantida só a primeira ocorrência." };
-    seen.add(u.href);
+    const dupKey = channelDedupeKey(base);
+    if (seen.has(u.href) || seen.has(dupKey)) return { ...base, url: u.href, status: "duplicate",
+      reason: "Canal duplicado (mesmo nome/tvg-id ou URL já na lista/grade); mantida só a melhor ocorrência." };
+    seen.add(u.href); seen.add(dupKey);
     if (!rightsConfirmed) return { ...base, url: u.href, status: "pending_authorization",
       reason: "Pendente de autorização: direitos de distribuição não confirmados. Sem reprodução pública até regularizar." };
     return { ...base, url: u.href, status: "imported",
@@ -980,7 +1019,7 @@ async function loadAdminChannels() {
   if (error) ({ data, error } = await supa.from("materials")
     .select("id,name,group_name,logo_url,enabled").order("group_name").order("name").limit(2000));
   if (error) throw error;
-  adminChannels = (data || []).map(normalizeChannel);
+  adminChannels = dedupeChannels((data || []).map(normalizeChannel));
   adminPlansByChannel = {}; adminPermsByChannel = {};
   try {
     const { data: mp } = await supa.from("material_plans").select("*");
