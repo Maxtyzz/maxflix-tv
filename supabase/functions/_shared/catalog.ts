@@ -210,16 +210,22 @@ export function mergeReports(reports: Classified[][]): Classified[] {
   for (const items of reports) for (const item of items) {
     const trackable = ["imported", "updated", "pending_authorization"]
       .includes(item.status);
-    const pos = trackable ? posByUrl.get(item.url) : undefined;
+    const pos = posByUrl.get(item.url);
     if (pos === undefined) {
       if (trackable) posByUrl.set(item.url, out.length);
       out.push(item); continue;
     }
     const prev = out[pos];
     const dup = (i: Classified): Classified => ({ ...i, status: "duplicate",
-      reason: "Mesma URL já veio em outra lista desta importação; mantida só a melhor ocorrência, sem duplicar." });
-    if (quality(item) > quality(prev)) { out[pos] = item; out.push(dup(prev)); }
-    else out.push(dup(item));
+      reason: "URL repetida nesta importação; mantida só a melhor ocorrência (logo/tvg-id/qualidade), sem duplicar." });
+    if (!trackable && item.status !== "duplicate") { out.push(item); continue; }
+    // Repetido dentro da MESMA lista também pode trazer logo/tvg-id/HD
+    // melhores que a primeira ocorrência: fica a melhor, a outra segue
+    // contada como duplicada/ignorada no relatório.
+    if (quality(item) > quality(prev)) {
+      out[pos] = { ...item, status: prev.status, reason: prev.reason };
+      out.push(dup(prev));
+    } else out.push(dup(item));
   }
   return out;
 }

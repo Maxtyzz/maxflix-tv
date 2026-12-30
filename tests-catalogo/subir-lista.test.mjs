@@ -116,6 +116,33 @@ test("várias listas ao mesmo tempo somam, sem duplicar URL entre listas", () =>
   assert.equal(novo.logo_url, "https://x.com/c.png"); // melhor ocorrência
 });
 
+test("repetido na mesma lista: fica a melhor ocorrência, outra é duplicada", () => {
+  const lista = `#EXTM3U
+#EXTINF:-1 group-title="Geral",Canal
+http://cdn.exemplo.com/canal.m3u8
+#EXTINF:-1 tvg-id="canal.br" tvg-logo="https://x.com/canal.png" group-title="Geral",Canal HD
+http://cdn.exemplo.com/canal.m3u8
+`;
+  const items = mergeReports([parseM3uReport(lista, false, new Set())]);
+  const s = summarize(items);
+  assert.equal(s.found, 2);
+  assert.equal(s.pending_authorization, 1); // cadastrado invisível, não ignorado
+  assert.equal(s.duplicates, 1);
+  assert.equal(s.ignored, 1);
+  const kept = items.find((i) => i.status === "pending_authorization");
+  assert.equal(kept.name, "Canal HD");
+  assert.equal(kept.logo_url, "https://x.com/canal.png");
+  assert.equal(kept.tvg_id, "canal.br");
+});
+
+test("relatório antigo HTTP não confunde: aviso + pendente fora dos ignorados", () => {
+  assert.match(app, /outdatedHttpBanner/);
+  assert.match(app, /Relatório antigo:/);
+  assert.match(app, /Reimporte a mesma lista \(uma por vez\)/);
+  assert.match(app, /pendentes de autorização \(cadastrados, invisíveis ao cliente\)/);
+  assert.match(app, /summary\.ignored = summary\.found - summary\.imported/);
+});
+
 test("backend aceita lists[] e frontend manda várias de uma vez", () => {
   for (const src of [fn, bundle]) {
     assert.match(src, /body\.lists/);
