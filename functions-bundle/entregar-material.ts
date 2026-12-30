@@ -340,20 +340,40 @@ async function validProxyToken(id: string, exp: string,
     diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);
   return diff === 0;
 }
+// Assinatura por segmento: a playlist do fornecedor costuma apontar para
+// CDN de outro host; em vez de liberar host qualquer (proxy aberto), cada
+// URL reescrita sai assinada (HMAC de id.exp.url) e o proxy só busca URL
+// que ele mesmo assinou — ou do mesmo host do canal (compatibilidade).
+const signSegment = (secret: string, id: string, exp: string,
+  u: string) => hmacHex(secret, id + "." + exp + "." + u);
+async function validSegment(secret: string, id: string, exp: string,
+  u: string, usig: string): Promise<boolean> {
+  if (!usig) return false;
+  const expected = await signSegment(secret, id, exp, u);
+  if (expected.length !== usig.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++)
+    diff |= expected.charCodeAt(i) ^ usig.charCodeAt(i);
+  return diff === 0;
+}
 // Reescreve playlist HLS: toda URI (segmento, variante, chave, mapa) vira
-// URL do proxy com o mesmo token; makeUrl recebe a URL absoluta do fornecedor.
-function rewritePlaylist(text: string, upstream: string,
-  makeUrl: (absolute: string) => string): string {
-  const abs = (v: string) => {
-    try { return makeUrl(new URL(v, upstream).href); } catch { return v; }
+// URL do proxy assinada; makeUrl recebe a URL absoluta do fornecedor.
+async function rewritePlaylist(text: string, upstream: string,
+  makeUrl: (absolute: string) => Promise<string>): Promise<string> {
+  const abs = async (v: string) => {
+    try { return await makeUrl(new URL(v, upstream).href); }
+    catch { return v; }
   };
-  return text.split(/\r?\n/).map((line) => {
+  const lines = await Promise.all(text.split(/\r?\n/).map(async (line) => {
     const t = line.trim();
     if (!t) return line;
-    if (t.startsWith("#"))
-      return line.replace(/URI="([^"]+)"/g, (_m, uri) => `URI="${abs(uri)}"`);
+    if (t.startsWith("#")) {
+      const m = line.match(/URI="([^"]+)"/);
+      return m ? line.replace(m[0], `URI="${await abs(m[1])}"`) : line;
+    }
     return abs(t);
-  }).join("\n");
+  }));
+  return lines.join("\n");
 }
 const isPlaylist = (url: string, contentType: string) =>
   /\.m3u8($|\?)/i.test(url) ||
@@ -425,9 +445,13 @@ Deno.serve(async (req) => {
   // HTTP não toca em site HTTPS (mixed content): sai pelo proxy assinado.
   // .ts vira HLS (proxy tenta a variante .m3u8 do fornecedor).
   const viaProxy = /^http:\/\//i.test(mat.url);
-  const url = viaProxy ? await signedProxyUrl(String(material_id)) : mat.url;
+  const proxyUrl = await signedProxyUrl(String(material_id));
+  const url = viaProxy ? proxyUrl : mat.url;
   const type = viaProxy && /\.ts($|\?)/i.test(mat.url)
     ? "hls" : streamType(mat.url);
-  return json({ name: mat.name, url, type, proxied: viaProxy,
+  // proxy_url vai sempre: HTTPS direto costuma falhar por CORS no
+  // navegador; o player tenta direto e cai para o proxy se der erro.
+  return json({ name: mat.name, url, proxy_url: proxyUrl, type,
+    proxied: viaProxy,
     availability: (mat as Record<string, unknown>).availability ?? "unknown" });
 });

@@ -1,6 +1,5 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { isPlaylist, proxyServiceKey, rewritePlaylist, validProxyToken }
-  from "../_shared/stream-proxy.ts";
+import { isPlaylist, proxyServiceKey, rewritePlaylist, signSegment, validProxyToken, validSegment } from "../_shared/stream-proxy.ts";
 
 // Proxy HTTPS das transmissões HTTP importadas (Verify JWT OFF: quem chama é
 // a tag <video>/hls.js, que não manda JWT; a proteção é o token HMAC que
@@ -20,7 +19,8 @@ Deno.serve(async (req) => {
     return new Response("method", { status: 405, headers: cors });
   const q = new URL(req.url).searchParams;
   const id = q.get("id") ?? "", exp = q.get("exp") ?? "",
-    sig = q.get("sig") ?? "", u = q.get("u") ?? "";
+    sig = q.get("sig") ?? "", u = q.get("u") ?? "",
+    usig = q.get("usig") ?? "";
   if (!(await validProxyToken(id, exp, sig)))
     return new Response("token inválido ou expirado",
       { status: 403, headers: cors });
@@ -35,7 +35,12 @@ Deno.serve(async (req) => {
     return new Response("url inválida", { status: 400, headers: cors });
   }
   const channelHost = new URL(mat.url).host;
-  if (target.host !== channelHost || target.username || target.password ||
+  // Segmento de outro host (CDN) só com a assinatura que o próprio proxy
+  // pôs ao reescrever a playlist; sem ela, só o host do canal.
+  const signed = u
+    ? await validSegment(proxyServiceKey(), id, exp, u, usig) : false;
+  if ((target.host !== channelHost && !signed) || target.username ||
+      target.password ||
       (target.protocol !== "http:" && target.protocol !== "https:"))
     return new Response("host não permitido", { status: 403, headers: cors });
 
@@ -65,11 +70,15 @@ Deno.serve(async (req) => {
     const text = await upstream.text();
     if (text.includes("#EXTM3U")) {
       const self = new URL(req.url);
-      const makeUrl = (absolute: string) => {
-        const p = new URLSearchParams({ id, exp, sig, u: absolute });
+      const makeUrl = async (absolute: string) => {
+        const p = new URLSearchParams({ id, exp, sig, u: absolute,
+          usig: await signSegment(proxyServiceKey(), id, exp, absolute) });
         return self.origin + self.pathname + "?" + p.toString();
       };
-      return new Response(rewritePlaylist(text, target.href, makeUrl), {
+      // Base = URL final após redirect do fornecedor (CDN), senão os
+      // segmentos relativos resolvem para o host/caminho errado.
+      const base = upstream.url || target.href;
+      return new Response(await rewritePlaylist(text, base, makeUrl), {
         headers: { ...cors,
           "Content-Type": "application/vnd.apple.mpegurl",
           "Cache-Control": "no-store" },

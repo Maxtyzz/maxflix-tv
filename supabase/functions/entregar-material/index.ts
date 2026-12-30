@@ -68,9 +68,13 @@ Deno.serve(async (req) => {
   // HTTP não toca em site HTTPS (mixed content): sai pelo proxy assinado.
   // .ts vira HLS (proxy tenta a variante .m3u8 do fornecedor).
   const viaProxy = /^http:\/\//i.test(mat.url);
-  const url = viaProxy ? await signedProxyUrl(String(material_id)) : mat.url;
+  const proxyUrl = await signedProxyUrl(String(material_id));
+  const url = viaProxy ? proxyUrl : mat.url;
   const type = viaProxy && /\.ts($|\?)/i.test(mat.url)
     ? "hls" : streamType(mat.url);
-  return json({ name: mat.name, url, type, proxied: viaProxy,
+  // proxy_url vai sempre: HTTPS direto costuma falhar por CORS no
+  // navegador; o player tenta direto e cai para o proxy se der erro.
+  return json({ name: mat.name, url, proxy_url: proxyUrl, type,
+    proxied: viaProxy,
     availability: (mat as Record<string, unknown>).availability ?? "unknown" });
 });

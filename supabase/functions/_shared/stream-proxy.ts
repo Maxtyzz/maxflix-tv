@@ -43,20 +43,40 @@ export async function validProxyToken(id: string, exp: string,
     diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);
   return diff === 0;
 }
+// Assinatura por segmento: a playlist do fornecedor costuma apontar para
+// CDN de outro host; em vez de liberar host qualquer (proxy aberto), cada
+// URL reescrita sai assinada (HMAC de id.exp.url) e o proxy só busca URL
+// que ele mesmo assinou — ou do mesmo host do canal (compatibilidade).
+export const signSegment = (secret: string, id: string, exp: string,
+  u: string) => hmacHex(secret, id + "." + exp + "." + u);
+export async function validSegment(secret: string, id: string, exp: string,
+  u: string, usig: string): Promise<boolean> {
+  if (!usig) return false;
+  const expected = await signSegment(secret, id, exp, u);
+  if (expected.length !== usig.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++)
+    diff |= expected.charCodeAt(i) ^ usig.charCodeAt(i);
+  return diff === 0;
+}
 // Reescreve playlist HLS: toda URI (segmento, variante, chave, mapa) vira
-// URL do proxy com o mesmo token; makeUrl recebe a URL absoluta do fornecedor.
-export function rewritePlaylist(text: string, upstream: string,
-  makeUrl: (absolute: string) => string): string {
-  const abs = (v: string) => {
-    try { return makeUrl(new URL(v, upstream).href); } catch { return v; }
+// URL do proxy assinada; makeUrl recebe a URL absoluta do fornecedor.
+export async function rewritePlaylist(text: string, upstream: string,
+  makeUrl: (absolute: string) => Promise<string>): Promise<string> {
+  const abs = async (v: string) => {
+    try { return await makeUrl(new URL(v, upstream).href); }
+    catch { return v; }
   };
-  return text.split(/\r?\n/).map((line) => {
+  const lines = await Promise.all(text.split(/\r?\n/).map(async (line) => {
     const t = line.trim();
     if (!t) return line;
-    if (t.startsWith("#"))
-      return line.replace(/URI="([^"]+)"/g, (_m, uri) => `URI="${abs(uri)}"`);
+    if (t.startsWith("#")) {
+      const m = line.match(/URI="([^"]+)"/);
+      return m ? line.replace(m[0], `URI="${await abs(m[1])}"`) : line;
+    }
     return abs(t);
-  }).join("\n");
+  }));
+  return lines.join("\n");
 }
 export const isPlaylist = (url: string, contentType: string) =>
   /\.m3u8($|\?)/i.test(url) ||

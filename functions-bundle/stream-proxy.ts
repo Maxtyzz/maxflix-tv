@@ -50,20 +50,40 @@ async function validProxyToken(id: string, exp: string,
     diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);
   return diff === 0;
 }
+// Assinatura por segmento: a playlist do fornecedor costuma apontar para
+// CDN de outro host; em vez de liberar host qualquer (proxy aberto), cada
+// URL reescrita sai assinada (HMAC de id.exp.url) e o proxy só busca URL
+// que ele mesmo assinou — ou do mesmo host do canal (compatibilidade).
+const signSegment = (secret: string, id: string, exp: string,
+  u: string) => hmacHex(secret, id + "." + exp + "." + u);
+async function validSegment(secret: string, id: string, exp: string,
+  u: string, usig: string): Promise<boolean> {
+  if (!usig) return false;
+  const expected = await signSegment(secret, id, exp, u);
+  if (expected.length !== usig.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++)
+    diff |= expected.charCodeAt(i) ^ usig.charCodeAt(i);
+  return diff === 0;
+}
 // Reescreve playlist HLS: toda URI (segmento, variante, chave, mapa) vira
-// URL do proxy com o mesmo token; makeUrl recebe a URL absoluta do fornecedor.
-function rewritePlaylist(text: string, upstream: string,
-  makeUrl: (absolute: string) => string): string {
-  const abs = (v: string) => {
-    try { return makeUrl(new URL(v, upstream).href); } catch { return v; }
+// URL do proxy assinada; makeUrl recebe a URL absoluta do fornecedor.
+async function rewritePlaylist(text: string, upstream: string,
+  makeUrl: (absolute: string) => Promise<string>): Promise<string> {
+  const abs = async (v: string) => {
+    try { return await makeUrl(new URL(v, upstream).href); }
+    catch { return v; }
   };
-  return text.split(/\r?\n/).map((line) => {
+  const lines = await Promise.all(text.split(/\r?\n/).map(async (line) => {
     const t = line.trim();
     if (!t) return line;
-    if (t.startsWith("#"))
-      return line.replace(/URI="([^"]+)"/g, (_m, uri) => `URI="${abs(uri)}"`);
+    if (t.startsWith("#")) {
+      const m = line.match(/URI="([^"]+)"/);
+      return m ? line.replace(m[0], `URI="${await abs(m[1])}"`) : line;
+    }
     return abs(t);
-  }).join("\n");
+  }));
+  return lines.join("\n");
 }
 const isPlaylist = (url: string, contentType: string) =>
   /\.m3u8($|\?)/i.test(url) ||
@@ -88,7 +108,8 @@ Deno.serve(async (req) => {
     return new Response("method", { status: 405, headers: cors });
   const q = new URL(req.url).searchParams;
   const id = q.get("id") ?? "", exp = q.get("exp") ?? "",
-    sig = q.get("sig") ?? "", u = q.get("u") ?? "";
+    sig = q.get("sig") ?? "", u = q.get("u") ?? "",
+    usig = q.get("usig") ?? "";
   if (!(await validProxyToken(id, exp, sig)))
     return new Response("token inválido ou expirado",
       { status: 403, headers: cors });
@@ -103,7 +124,12 @@ Deno.serve(async (req) => {
     return new Response("url inválida", { status: 400, headers: cors });
   }
   const channelHost = new URL(mat.url).host;
-  if (target.host !== channelHost || target.username || target.password ||
+  // Segmento de outro host (CDN) só com a assinatura que o próprio proxy
+  // pôs ao reescrever a playlist; sem ela, só o host do canal.
+  const signed = u
+    ? await validSegment(proxyServiceKey(), id, exp, u, usig) : false;
+  if ((target.host !== channelHost && !signed) || target.username ||
+      target.password ||
       (target.protocol !== "http:" && target.protocol !== "https:"))
     return new Response("host não permitido", { status: 403, headers: cors });
 
@@ -133,11 +159,15 @@ Deno.serve(async (req) => {
     const text = await upstream.text();
     if (text.includes("#EXTM3U")) {
       const self = new URL(req.url);
-      const makeUrl = (absolute: string) => {
-        const p = new URLSearchParams({ id, exp, sig, u: absolute });
+      const makeUrl = async (absolute: string) => {
+        const p = new URLSearchParams({ id, exp, sig, u: absolute,
+          usig: await signSegment(proxyServiceKey(), id, exp, absolute) });
         return self.origin + self.pathname + "?" + p.toString();
       };
-      return new Response(rewritePlaylist(text, target.href, makeUrl), {
+      // Base = URL final após redirect do fornecedor (CDN), senão os
+      // segmentos relativos resolvem para o host/caminho errado.
+      const base = upstream.url || target.href;
+      return new Response(await rewritePlaylist(text, base, makeUrl), {
         headers: { ...cors,
           "Content-Type": "application/vnd.apple.mpegurl",
           "Cache-Control": "no-store" },

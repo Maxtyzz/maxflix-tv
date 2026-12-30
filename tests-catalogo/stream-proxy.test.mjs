@@ -4,8 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseM3uReport, summarize }
   from "../supabase/functions/_shared/catalog.ts";
-import { rewritePlaylist, isPlaylist }
+import { rewritePlaylist, isPlaylist, signSegment, validSegment }
   from "../supabase/functions/_shared/stream-proxy.ts";
+import { readFileSync } from "node:fs";
 
 test("lista só HTTP: nada incompatível", () => {
   const m3u = "#EXTM3U\n" + Array.from({ length: 2861 }, (_, i) =>
@@ -18,7 +19,7 @@ test("lista só HTTP: nada incompatível", () => {
   assert.equal(summarize(items).added, 2861);
 });
 
-test("playlist: segmentos/variantes/chave viram URL do proxy", () => {
+test("playlist: segmentos/variantes/chave viram URL do proxy", async () => {
   const pl = [
     "#EXTM3U", "#EXT-X-VERSION:3",
     '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"',
@@ -26,8 +27,8 @@ test("playlist: segmentos/variantes/chave viram URL do proxy", () => {
     "#EXTINF:6.0,", "seg1.ts",
     "#EXTINF:6.0,", "http://cdn.exemplo.com/abs/seg2.ts?tok=1",
   ].join("\n");
-  const out = rewritePlaylist(pl, "http://host.exemplo.com/live/ch.m3u8",
-    (a) => "https://proxy.test/?u=" + encodeURIComponent(a));
+  const out = await rewritePlaylist(pl, "http://host.exemplo.com/live/ch.m3u8",
+    async (a) => "https://proxy.test/?u=" + encodeURIComponent(a));
   assert.match(out, /URI="https:\/\/proxy\.test\/\?u=http%3A%2F%2Fhost\.exemplo\.com%2Flive%2Fkey\.bin"/);
   assert.match(out, /u=http%3A%2F%2Fhost\.exemplo\.com%2Flive%2Flow%2Findex\.m3u8/);
   assert.match(out, /u=http%3A%2F%2Fhost\.exemplo\.com%2Flive%2Fseg1\.ts/);
@@ -35,4 +36,26 @@ test("playlist: segmentos/variantes/chave viram URL do proxy", () => {
   assert.doesNotMatch(out, /^http:\/\//m);
   assert.equal(isPlaylist("http://x/ch.m3u8", ""), true);
   assert.equal(isPlaylist("http://x/ch.ts", "video/mp2t"), false);
+});
+
+test("segmento de CDN: só toca com assinatura do próprio proxy", async () => {
+  const u = "http://cdn.outro-host.com/seg1.ts?tok=1";
+  const sig = await signSegment("segredo", "mat1", "9999999999", u);
+  assert.equal(await validSegment("segredo", "mat1", "9999999999", u, sig), true);
+  // URL trocada ou assinatura de outro canal não passa (sem proxy aberto)
+  assert.equal(await validSegment("segredo", "mat1", "9999999999",
+    "http://cdn.outro-host.com/seg2.ts", sig), false);
+  assert.equal(await validSegment("segredo", "mat2", "9999999999", u, sig), false);
+  assert.equal(await validSegment("segredo", "mat1", "9999999999", u, ""), false);
+});
+
+test("entregar-material manda proxy_url de fallback e player usa", () => {
+  const entregar = readFileSync(new URL(
+    "../supabase/functions/entregar-material/index.ts", import.meta.url), "utf8");
+  assert.match(entregar, /proxy_url: proxyUrl/);
+  const app = readFileSync(new URL(
+    "../maxflix-publish/assets/app.js", import.meta.url), "utf8");
+  assert.match(app, /attachPlayer\(video, url, type, proxy_url\)/);
+  assert.match(app, /recoverMediaError/);
+  assert.match(app, /usedFallback/);
 });
