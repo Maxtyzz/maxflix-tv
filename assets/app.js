@@ -1,14 +1,27 @@
 "use strict";
+/* MAXFLIX TV SPA — rotas hash, demo própria 60s, player, catálogo, checkout MP.
+   Backend: Supabase (Auth/RLS/Edge Functions). Preço travado no servidor. */
 const cfg = window.MAXFLIX_CONFIG || {};
-const supa = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+const supa = window.supabase?.createClient
+  ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey)
+  : { auth: { getUser: async () => ({ data: { user: null } }),
+        signInWithPassword: async () => ({ error: { message: "Serviço indisponível agora." } }),
+        signUp: async () => ({ error: { message: "Serviço indisponível agora." } }),
+        signOut: async () => {}, resetPasswordForEmail: async () => {} },
+      from: () => { const q = { select: () => q, eq: () => q, order: () => q,
+        single: async () => ({ data: null }), insert: async () => ({ error: { message: "indisponível" } }),
+        update: () => ({ eq: async () => ({}) }),
+        then: (res) => res({ data: null, error: { message: "indisponível" } }) }; return q; },
+      functions: { invoke: async () => ({ data: null, error: { message: "indisponível" } }) } };
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-let user = null, profile = null, subscription = null, catalog = [], hls = null;
+const dateBR = (d) => d ? new Date(d).toLocaleDateString("pt-BR") : "—";
+let user = null, profile = null, subscription = null, catalog = [], hls = null, plans = [];
 
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show");
-  setTimeout(() => t.classList.remove("show"), 3500); }
+  setTimeout(() => t.classList.remove("show"), 3800); }
 async function fn(name, body = {}) {
   const { data, error } = await supa.functions.invoke(name, { body });
   if (error) throw new Error(error.message || name);
@@ -20,35 +33,44 @@ const FALLBACK_PLANS = [
   { id: "semestral", name: "Semestral", price_cents: 4990, duration_months: 6 },
   { id: "anual", name: "Anual", price_cents: 8990, duration_months: 12 },
 ];
-function renderPlans(plans) {
-  const grid = $("#plan-grid"); if (!grid) return;
-  grid.innerHTML = plans.map((p) => `
-    <article class="plan plan-clickable ${p.duration_months===12?"featured":""}" data-plan-card="${esc(p.id)}" role="button" tabindex="0" aria-label="Assinar plano ${esc(p.name)}">${p.duration_months===12?'<span class="ribbon">★ Melhor economia</span>':p.duration_months>1?'<span class="ribbon soft">Economize</span>':""}<h3>${esc(p.name)}</h3>
-    <div class="price">${money(p.price_cents)}</div>
-    <p>${p.duration_months} ${p.duration_months > 1 ? "meses" : "mês"} de acesso</p>
-    <button class="btn" data-plan="${esc(p.id)}">QUERO ASSINAR</button></article>`).join("");
-  grid.querySelectorAll("[data-plan]").forEach((b) =>
-    b.onclick = (e) => { e.stopPropagation(); checkout(b.dataset.plan); });
-  grid.querySelectorAll("[data-plan-card]").forEach((card) => {
-    card.onclick = () => checkout(card.dataset.planCard);
-    card.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); checkout(card.dataset.planCard); } };
-  });
-  const loading = $("#plans-loading"); if (loading) loading.remove();
-}
+plans = FALLBACK_PLANS;
 async function loadPlans() {
-  renderPlans(FALLBACK_PLANS); // aparece sempre, mesmo sem Supabase
   try {
-    const query = supa.from("plans").select("*").eq("enabled", true).order("duration_months");
-    const { data, error } = await Promise.race([query,
-      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 4000))]);
-    if (!error && Array.isArray(data) && data.length) renderPlans(data);
-  } catch { /* mantém fallback local; checkout continua com ids travados */ }
+    const q = supa.from("plans").select("*").eq("enabled", true).order("duration_months");
+    const { data, error } = await Promise.race([q,
+      new Promise((_, r) => setTimeout(() => r(new Error("timeout")), 4000))]);
+    if (!error && Array.isArray(data) && data.length) plans = data;
+  } catch { /* fallback local: planos aparecem sempre */ }
+  if (route() === "planos" || route() === "inicio") render();
 }
+const planById = (id) => plans.find(p => p.id === id) || FALLBACK_PLANS.find(p => p.id === id);
+function planCard(p) {
+  const per = Math.round(p.price_cents / p.duration_months);
+  const save = 999 * p.duration_months - p.price_cents;
+  return `<article class="plan ${p.duration_months === 12 ? "featured" : ""}" data-plan-card="${esc(p.id)}" role="button" tabindex="0" aria-label="Assinar plano ${esc(p.name)}">
+    ${p.duration_months === 12 ? '<span class="ribbon">Melhor custo-benefício</span>' : save > 0 ? `<span class="ribbon soft">Economize ${money(save)}</span>` : ""}
+    <h3>${esc(p.name)}</h3><div class="price">${money(p.price_cents)}</div>
+    <p>${p.duration_months} ${p.duration_months > 1 ? "meses" : "mês"} de acesso</p>
+    <p class="per">Equivalente a ${money(per)} por mês</p>
+    ${save > 0 ? `<p class="save">Economia de ${money(save)}</p>` : ""}
+    <button class="btn" data-plan="${esc(p.id)}">QUERO ASSINAR</button></article>`;
+}
+function bindPlans(root = document) {
+  root.querySelectorAll("[data-plan]").forEach(b =>
+    b.onclick = (e) => { e.stopPropagation(); goCheckout(b.dataset.plan); });
+  root.querySelectorAll("[data-plan-card]").forEach(card => {
+    card.onclick = () => goCheckout(card.dataset.planCard);
+    card.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goCheckout(card.dataset.planCard); } };
+  });
+}
+function goCheckout(planId) { location.hash = "#/checkout?plano=" + encodeURIComponent(planId); }
 async function checkout(planId) {
   if (!user) { openAccount("signup"); toast("Crie sua conta para assinar este plano."); return; }
-  try { const { checkout_url } = await fn("criar-checkout", { plan_id: planId, ref_code: localStorage.getItem("maxflix_ref") || "" });
-    location.href = checkout_url; }
-  catch { toast("Não foi possível abrir o pagamento agora."); }
+  try {
+    const { checkout_url } = await fn("criar-checkout",
+      { plan_id: planId, ref_code: localStorage.getItem("maxflix_ref") || "" });
+    location.href = checkout_url;
+  } catch { toast("Não foi possível abrir o pagamento agora. Tente de novo em instantes."); }
 }
 async function loadMe() {
   const { data: { user: u } } = await supa.auth.getUser(); user = u;
@@ -58,11 +80,431 @@ async function loadMe() {
     subscription = (await supa.from("subscriptions").select("*").eq("user_id", user.id).single()).data;
   }
 }
-const activeSub = () => subscription?.status === "active"
-  && new Date(subscription.expires_at) > new Date();
-function openModal(html) { $("#modal-body").innerHTML = html; $("#modal").showModal(); }
+const activeSub = () => subscription?.status === "active" && new Date(subscription.expires_at) > new Date();
+const isAdmin = () => profile?.role === "admin";
+
+/* ---------- demo própria (conteúdo gerado, sem canal de terceiros) ---------- */
+const DEMOS = [
+  { id: "demo-cinema", name: "MAXFLIX Cinema", cat: "Filmes e séries", hue: 348, label: "CINEMA" },
+  { id: "demo-natureza", name: "MAXFLIX Natureza", cat: "Documentários", hue: 150, label: "NATUREZA" },
+  { id: "demo-musica", name: "MAXFLIX Música", cat: "Música e shows", hue: 262, label: "MÚSICA" },
+];
+const DEMO_SECONDS = 60;
+const demoUsed = (id) => localStorage.getItem("maxflix_demo_" + id) === "used";
+let demoTimer = null, demoAnim = null;
+function stopDemo() { clearInterval(demoTimer); cancelAnimationFrame(demoAnim); demoTimer = demoAnim = null; }
+function drawDemoScene(ctx, w, h, demo, t) {
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, `hsl(${demo.hue} 70% 12%)`); g.addColorStop(.55, `hsl(${demo.hue} 85% 30%)`);
+  g.addColorStop(1, "#09090B"); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 5; i++) { // faixas diagonais animadas estilo pôster
+    const x = ((t * (28 + i * 9) + i * w / 4) % (w * 1.5)) - w * .25;
+    ctx.save(); ctx.translate(x, 0); ctx.rotate(.32);
+    ctx.fillStyle = `hsla(${(demo.hue + i * 38) % 360} 85% ${34 + i * 6}% / .55)`;
+    ctx.fillRect(0, -h * .3, w * .13, h * 1.7); ctx.restore();
+  }
+  const cx = w / 2, cy = h / 2, r = h * (.26 + Math.sin(t * 1.6) * .02);
+  const rg = ctx.createRadialGradient(cx - r * .3, cy - r * .3, r * .1, cx, cy, r);
+  rg.addColorStop(0, "#fff"); rg.addColorStop(.35, `hsl(${demo.hue} 90% 62%)`); rg.addColorStop(1, `hsl(${demo.hue} 85% 26%)`);
+  ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+  ctx.font = `900 ${Math.round(h * .11)}px Outfit, sans-serif`;
+  ctx.fillText(demo.label, cx, cy + h * .04);
+  ctx.font = `700 ${Math.round(h * .045)}px Inter, sans-serif`; ctx.globalAlpha = .9;
+  ctx.fillText("Demonstração MAXFLIX TV", cx, cy + h * .15); ctx.globalAlpha = 1;
+}
+function openDemo(demo) {
+  stopDemo();
+  const used = demoUsed(demo.id);
+  $("#app").innerHTML = `<section class="page wrap section">
+    <p><a href="#/canais" class="muted">← Voltar aos canais</a></p>
+    <div class="player-wrap" id="player-wrap">
+      <canvas id="demo-canvas" width="1280" height="720"></canvas>
+      <div class="player-top"><span class="live-tag">AO VIVO</span><span>${esc(demo.name)}</span>
+        <span class="quality">HD · Demonstração</span></div>
+      <div class="demo-count" id="demo-count" hidden>60s restantes</div>
+      <div class="demo-warn" id="demo-warn" hidden>Continue assistindo com a MAXFLIX TV.</div>
+      <div class="player-state" id="player-state">${used
+        ? convertHTML("Sua demonstração deste canal já foi usada.")
+        : `<div><div class="spinner" id="demo-spinner" hidden></div>
+           <h2>${esc(demo.name)}</h2><p class="muted">${esc(demo.cat)} · demonstração gratuita de 60 segundos, sem cadastro.</p>
+           <button class="btn" id="demo-start">▶ Assistir demonstração</button></div>`}</div>
+      <div class="player-bar">
+        <button id="p-play" aria-label="Play/Pause">▶</button>
+        <button id="p-mute" aria-label="Volume">🔊</button>
+        <input type="range" id="p-vol" min="0" max="100" value="80" aria-label="Volume">
+        <span class="muted" style="font-size:13px">${esc(demo.name)}</span>
+        <button id="p-full" aria-label="Tela cheia" style="margin-left:auto">⛶</button>
+      </div>
+    </div>
+    <p class="fine" style="margin-top:14px">Demonstração com conteúdo próprio da MAXFLIX TV. Canais de terceiros só entram com autorização de retransmissão.</p>
+  </section>`;
+  const canvas = $("#demo-canvas"), ctx = canvas.getContext("2d");
+  drawDemoScene(ctx, 1280, 720, demo, 0);
+  let playing = false, startedAt = 0, elapsedBefore = 0, remaining = DEMO_SECONDS;
+  const countEl = $("#demo-count"), warnEl = $("#demo-warn"), stateEl = $("#player-state");
+  function frame(now) {
+    if (!playing) return;
+    drawDemoScene(ctx, 1280, 720, demo, (now - startedAt) / 1000 + elapsedBefore);
+    demoAnim = requestAnimationFrame(frame);
+  }
+  function finish() {
+    stopDemo(); playing = false;
+    localStorage.setItem("maxflix_demo_" + demo.id, "used");
+    countEl.hidden = warnEl.hidden = true;
+    ctx.fillStyle = "#000c"; ctx.fillRect(0, 0, 1280, 720);
+    stateEl.hidden = false; stateEl.innerHTML = convertHTML("");
+    $("#p-play").textContent = "▶";
+  }
+  function tick() {
+    remaining = DEMO_SECONDS - Math.floor(elapsedBefore + (Date.now() - startedAt) / 1000);
+    countEl.textContent = Math.max(0, remaining) + "s restantes";
+    warnEl.hidden = remaining > 10 || remaining <= 0;
+    if (remaining <= 0) finish();
+  }
+  function play() {
+    if (demoUsed(demo.id)) return;
+    stateEl.hidden = true; countEl.hidden = false; playing = true;
+    startedAt = Date.now(); $("#p-play").textContent = "⏸";
+    demoAnim = requestAnimationFrame(frame);
+    clearInterval(demoTimer); demoTimer = setInterval(tick, 250); tick();
+  }
+  function pause() {
+    if (!playing) return;
+    elapsedBefore += (Date.now() - startedAt) / 1000; playing = false;
+    stopDemo(); $("#p-play").textContent = "▶";
+  }
+  const startBtn = $("#demo-start");
+  if (startBtn) startBtn.onclick = () => {
+    $("#demo-spinner").hidden = false; startBtn.disabled = true;
+    setTimeout(play, 600); // contador só começa quando a reprodução inicia
+  };
+  $("#p-play").onclick = () => playing ? pause() : play();
+  $("#p-mute").onclick = (e) => { const v = $("#p-vol"); v.value = v.value > 0 ? 0 : 80;
+    e.target.textContent = v.value > 0 ? "🔊" : "🔇"; };
+  $("#p-full").onclick = () => { const w = $("#player-wrap");
+    document.fullscreenElement ? document.exitFullscreen() : w.requestFullscreen?.(); };
+}
+function convertHTML(note) {
+  return `<div class="convert"><div class="lock-big">🔒</div>
+    <h2>Gostou do que viu?</h2>
+    <p class="muted">${esc(note)} Assine agora e desbloqueie todos os canais disponíveis no seu plano.</p>
+    <p>A partir de <strong style="font-size:26px">R$ 9,99</strong> por mês.</p>
+    <a class="btn" href="#/planos">QUERO LIBERAR MEU ACESSO</a>
+    <a class="outline" href="#/planos">CONHECER TODOS OS PLANOS</a></div>`;
+}
+
+/* ---------- catálogo (só assinante ativo/admin; URL via Edge Function) ---------- */
+const CATEGORIES = ["Infantil","Esportes","Documentários","Notícias","Entretenimento","Música","Internacional"];
+const CAT_ART = { Infantil:["#f59e0b","#ef233c"], Esportes:["#16a34a","#065f46"],
+  "Documentários":["#0ea5e9","#1e3a8a"], "Notícias":["#334155","#0f172a"],
+  Entretenimento:["#EF233C","#7f1d2d"], "Música":["#8b5cf6","#4c1d95"],
+  Internacional:["#0891b2","#164e63"], Filmes:["#EF233C","#450a0a"], "Séries":["#db2777","#500724"] };
+function posterCard(title, sub, cat, locked = true, id = "") {
+  const [a, b] = CAT_ART[cat] || CAT_ART.Entretenimento;
+  return `<button class="poster" ${id ? `data-cat-id="${esc(id)}"` : `data-locked="1"`}>
+    <span class="lock ${locked ? "" : "free-badge"}">${locked ? "🔒 Assinante" : "Grátis"}</span>
+    <span class="poster-art" style="background:linear-gradient(155deg,${a},${b})"><span>${esc(title)}</span></span>
+    <span class="poster-meta"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button>`;
+}
+async function ensureCatalog() {
+  if (catalog.length) return catalog;
+  catalog = (await fn("catalogo")).items || [];
+  return catalog;
+}
+function bindCatalog(root = document) {
+  root.querySelectorAll("[data-locked]").forEach(b => b.onclick = () => {
+    if (activeSub() || isAdmin()) { location.hash = "#/cliente"; return; }
+    toast("Conteúdo exclusivo para assinantes."); location.hash = "#/planos";
+  });
+  root.querySelectorAll("[data-cat-id]").forEach(b => b.onclick = () => playItem(b.dataset.catId));
+}
+async function playItem(id) {
+  location.hash = "#/cliente";
+  setTimeout(async () => {
+    const video = $("#player"); if (!video) return;
+    try {
+      const { url, type } = await fn("entregar-material", { material_id: id });
+      if (hls) { hls.destroy(); hls = null; }
+      if (type === "hls" && window.Hls?.isSupported()) {
+        hls = new window.Hls(); hls.loadSource(url); hls.attachMedia(video);
+      } else video.src = url;
+      video.play().catch(() => {});
+      video.scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch { toast("Não foi possível liberar este item."); }
+  }, 350);
+}
+function catalogSection(kind) {
+  const isSub = activeSub() || isAdmin();
+  const demoCards = DEMOS.map(d => posterCard(d.name, d.cat + " · demo 60s grátis", d.cat, false, ""))
+    .join("");
+  return `<section class="page wrap section">
+    <div class="section-head"><div class="eyebrow">${kind}</div>
+    <h2>${kind === "Canais" ? "Canais ao vivo" : kind}</h2>
+    <p>${isSub ? "Sua lista autorizada, liberada pela sua assinatura." :
+      "Explore o catálogo. Itens com cadeado são exclusivos para assinantes; a demonstração é grátis."}</p></div>
+    <div class="searchbar"><input id="cat-search" placeholder="Buscar ${kind.toLowerCase()}..." aria-label="Buscar"></div>
+    <div class="chips" id="cat-chips">${["Todos", ...CATEGORIES].map((c, i) =>
+      `<button class="chip ${i === 0 ? "on" : ""}" data-chip="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+    ${kind === "Canais" ? `<h3>Destaque: experimente antes de assinar</h3>
+      <div class="rail" id="demo-rail">${DEMOS.map(d =>
+        `<article class="demo-card" style="width:300px"><div class="demo-logo" style="background:linear-gradient(140deg,hsl(${d.hue} 85% 45%),hsl(${d.hue} 85% 22%))">${esc(d.label[0])}</div>
+        <b>${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
+        <p class="avail">● Disponível · demonstração gratuita de 60 segundos</p>
+        <button class="btn" data-demo="${d.id}" ${demoUsed(d.id) ? "disabled style='opacity:.5'" : ""}>${demoUsed(d.id) ? "Demonstração usada" : "▶ Assistir"}</button></article>`).join("")}</div>` : ""}
+    <div id="cat-grid" class="grid">${isSub
+      ? '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>'
+      : CATEGORIES.map(c => posterCard(c, kind + " · " + c, c)).join("")}</div>
+    <p class="fine" style="margin-top:16px">Somente canais e conteúdos realmente existentes na lista autorizada aparecem para assinantes.</p>
+  </section>`;
+}
+async function mountCatalog(kind) {
+  document.querySelectorAll("[data-demo]").forEach(b =>
+    b.onclick = () => openDemo(DEMOS.find(d => d.id === b.dataset.demo)));
+  bindCatalog();
+  let filter = "Todos", query = "";
+  const draw = async () => {
+    const grid = $("#cat-grid"); if (!grid) return;
+    if (!(activeSub() || isAdmin())) {
+      const cats = CATEGORIES.filter(c => (filter === "Todos" || c === filter) &&
+        c.toLowerCase().includes(query));
+      grid.innerHTML = cats.map(c => posterCard(c, kind + " · " + c, c)).join("") || "<p class='muted'>Nada encontrado.</p>";
+      bindCatalog(); return;
+    }
+    try {
+      const items = await ensureCatalog();
+      const kw = kind === "Filmes" ? /filme|movie|cinema/i : kind === "Séries" ? /s[ée]rie|serie|show/i : null;
+      const list = items.filter(i =>
+        (!kw || kw.test(i.group_name + " " + i.name)) &&
+        (filter === "Todos" || (i.group_name || "").toLowerCase().includes(filter.toLowerCase())) &&
+        (i.name + " " + i.group_name).toLowerCase().includes(query)).slice(0, 300);
+      grid.innerHTML = list.map(i => i.logo_url
+        ? `<button class="catalog-item" data-cat-id="${esc(i.id)}"><img src="${esc(i.logo_url)}" alt="" loading="lazy"><span>${esc(i.name)}</span><small>${esc(i.group_name)}</small></button>`
+        : posterCard(i.name, i.group_name || kind, i.group_name, false, i.id)).join("")
+        || "<p class='muted'>Nada encontrado nesta categoria.</p>";
+      bindCatalog();
+    } catch { grid.innerHTML = "<p class='muted'>Lista indisponível para sua assinatura agora.</p>"; }
+  };
+  $("#cat-search").oninput = (e) => { query = e.target.value.toLowerCase(); draw(); };
+  document.querySelectorAll("[data-chip]").forEach(ch => ch.onclick = () => {
+    document.querySelectorAll("[data-chip]").forEach(x => x.classList.remove("on"));
+    ch.classList.add("on"); filter = ch.dataset.chip; draw();
+  });
+  draw();
+}
+
+/* ---------- páginas ---------- */
+function pageInicio() {
+  return `<section class="page">
+  <div class="wrap hero"><div class="hero-banner"><div class="hero-img"></div><div class="hero-shade"></div>
+    <div class="hero-copy"><div class="eyebrow"><span class="live-dot"></span>ENTRETENIMENTO SEM COMPLICAÇÃO</div>
+    <h1>Seu entretenimento começa aqui.</h1>
+    <p>Explore, experimente e descubra uma nova maneira de assistir aos seus conteúdos favoritos.</p>
+    <div class="hero-actions"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a>
+    <a class="outline" href="#/planos">CONHECER OS PLANOS</a></div>
+    <div class="hero-price">A partir de <strong>R$ 9,99</strong>/mês · Pix e cartão · Multidispositivos</div>
+    </div></div></div>
+  <div class="wrap section" style="padding-top:26px">
+    <div class="section-head"><div class="eyebrow">Experimente antes de assinar</div>
+    <h2>Demonstração gratuita de 60 segundos</h2>
+    <p>Sem cadastro para começar. Três canais demonstrativos próprios da MAXFLIX TV.</p></div>
+    <div class="demo-grid">${DEMOS.map(d => `<article class="demo-card">
+      <div class="demo-logo" style="background:linear-gradient(140deg,hsl(${d.hue} 85% 45%),hsl(${d.hue} 85% 22%))">${esc(d.label[0])}</div>
+      <b style="font-size:19px">${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
+      <p class="avail">● Disponível agora</p>
+      <button class="btn" data-demo="${d.id}" ${demoUsed(d.id) ? "disabled style='opacity:.5'" : ""}>${demoUsed(d.id) ? "Demonstração usada" : "▶ Assistir grátis"}</button>
+    </article>`).join("")}</div>
+    <div class="section-head" style="margin-top:52px"><div class="eyebrow">Categorias</div><h2>Para todo gosto</h2></div>
+    <div class="rail">${CATEGORIES.map(c => {
+      const [a, b] = CAT_ART[c];
+      return `<a class="cat-card" href="#/canais" style="background:linear-gradient(140deg,${a},${b})">${esc(c)}</a>`; }).join("")}</div>
+    <div class="section-head" style="margin-top:36px"><div class="eyebrow">Destaques da programação</div><h2>Explore sem compromisso</h2></div>
+    <div class="rail">${["Filmes", "Séries", ...CATEGORIES].map(c => posterCard(c, "Catálogo autorizado", c)).join("")}</div>
+    <div class="panel center" style="margin-top:30px"><h2 style="margin:4px 0">Menos gastos. Mais diversão.</h2>
+      <p class="muted">Planos a partir de R$ 9,99/mês, com renovação manual e pagamento seguro.</p>
+      <a class="btn" href="#/planos">VER PLANOS</a></div>
+  </div></section>`;
+}
+function pagePlanos() {
+  return `<section class="page wrap section">
+    <div class="section-head"><div class="eyebrow">Nossos planos</div>
+    <h2>Mais entretenimento. Menos gastos.</h2>
+    <p>Escolha o plano ideal e aproveite tudo que a MAXFLIX TV tem para oferecer. Valor total, período e renovação manual claros, sem surpresa.</p></div>
+    <div class="plan-grid" id="plan-grid">${plans.map(planCard).join("")}</div>
+    <div class="compare"><table><tr><th>Plano</th><th>Total cobrado</th><th>Por mês</th><th>Economia</th><th>Renovação</th></tr>
+    ${plans.map(p => `<tr class="${p.duration_months === 12 ? "best" : ""}"><td>${esc(p.name)}${p.duration_months === 12 ? " ★ Melhor custo-benefício" : ""}</td>
+      <td>${money(p.price_cents)}</td><td>${money(Math.round(p.price_cents / p.duration_months))}</td>
+      <td>${999 * p.duration_months - p.price_cents > 0 ? money(999 * p.duration_months - p.price_cents) : "—"}</td>
+      <td>Manual, você confirma</td></tr>`).join("")}</table></div>
+    <p class="fine center" style="margin-top:16px">Pagamento via Mercado Pago (Pix e cartão). A liberação acontece somente após confirmação verificada do pagamento no servidor.</p>
+  </section>`;
+}
+function pageComo() {
+  return `<section class="page wrap section"><div class="section-head">
+    <div class="eyebrow">Como funciona</div><h2>Comece em três passos</h2></div>
+    <div class="steps">
+    <article><span class="step-icon">01</span><h3>Experimente grátis</h3><p>Assista à demonstração de 60 segundos sem cadastro e explore o catálogo.</p></article>
+    <article><span class="step-icon">02</span><h3>Escolha e pague</h3><p>Selecione o plano e pague pelo Mercado Pago, no Pix ou cartão. A confirmação é verificada no servidor.</p></article>
+    <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
+    </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
+}
+function pageApps() {
+  return `<section class="page wrap section"><div class="section-head">
+    <div class="eyebrow">Aplicativos</div><h2>Instale no celular</h2>
+    <p>O app é o próprio site instalado (PWA): tela cheia, ícone na tela inicial, sem loja e sem arquivo duvidoso. Mesma conta e assinatura do site.</p></div>
+    <div class="steps">
+    <article><h3>Android (Chrome)</h3><p>Toque em instalar abaixo. Se o botão não aparecer, abra o menu ⋮ e toque em <b>Instalar aplicativo</b>.</p>
+    <button class="btn" id="install-btn" hidden>Instalar o app</button></article>
+    <article><h3>iPhone (Safari)</h3><p>Toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p></article>
+    <article><h3>Computador e TV</h3><p>Acesse pelo navegador em dispositivos compatíveis, entrando com sua conta de assinante.</p>
+    <a class="outline" href="#/cliente">Entrar na minha conta</a></article></div>
+    <p class="fine" style="margin-top:18px">APK fora da Play Store pede permissão de “instalar apps desconhecidos” e mostra aviso do Android. Por isso o caminho confiável hoje é o app instalável; um APK assinado com chave própria entra aqui quando estiver pronto, com a impressão digital publicada.</p>
+  </section>`;
+}
+function pageDuvidas() {
+  const q = [
+    ["A demonstração é realmente grátis?", "Sim: 60 segundos por canal demonstrativo, sem cadastro para começar. Depois, a assinatura libera o catálogo do seu plano."],
+    ["O plano mensal precisa ser renovado?", "Sim. R$ 9,99 por mês, com renovação manual confirmada por você a cada período."],
+    ["Existe desconto nos planos maiores?", "Sim. Trimestral R$ 26,90, semestral R$ 49,90 e anual R$ 89,90 custam menos que meses separados."],
+    ["Como pago?", "Pelo Mercado Pago, Pix ou cartão, após cadastro. A liberação acontece após confirmação verificada do pagamento no servidor."],
+    ["O que acontece quando o acesso vence?", "Novas liberações são bloqueadas e links expiram. Você renova quando quiser, sem cobrança automática escondida."],
+    ["Posso revender?", "Sim. Cadastre-se como revendedor, receba seu link próprio e ganhe comissão em cada venda pelo seu link."],
+  ];
+  return `<section class="page wrap section"><div class="section-head">
+    <div class="eyebrow">Perguntas frequentes</div><h2>Ficou com alguma dúvida?</h2></div>
+    <div class="faq">${q.map(([a, b]) => `<details><summary>${a}</summary><p>${b}</p></details>`).join("")}</div></section>`;
+}
+function pageRevendedores() {
+  return `<section class="page wrap section"><div class="section-head">
+    <div class="eyebrow">Revendedores</div><h2>Venda e tire seu lucro</h2>
+    <p>Você recebe um link próprio. Cada venda pelo seu link registra seu nome, sua comissão e a parte da MAXFLIX automaticamente; o repasse é feito pelo Pix cadastrado.</p></div>
+    <div class="steps">
+    <article><span class="step-icon">01</span><h3>Cadastre-se</h3><p>Escolha seu código e sua chave Pix. O admin aprova seu cadastro.</p></article>
+    <article><span class="step-icon">02</span><h3>Divulgue seu link</h3><p>Seu link fica assim: site/?ref=seucodigo. Quem assinar por ele entra na sua conta de vendas.</p></article>
+    <article><span class="step-icon">03</span><h3>Receba sua comissão</h3><p>Acompanhe vendas e saldo no painel do revendedor e receba o repasse no Pix.</p></article></div>
+    <p class="center" style="margin-top:30px"><button class="btn" id="btn-reseller-page">Quero ser revendedor</button></p></section>`;
+}
+function pageCheckout(params) {
+  const p = planById(params.get("plano") || "mensal") || FALLBACK_PLANS[0];
+  return `<section class="page wrap section"><div class="section-head">
+    <div class="eyebrow">Checkout</div><h2>Finalizar assinatura</h2>
+    <p>Pagamento seguro via Mercado Pago. A liberação acontece somente após confirmação real do pagamento no servidor.</p></div>
+    <div class="checkout-grid">
+    <div class="panel"><h3>Seus dados</h3>
+      ${user ? `<p>Conta: <b>${esc(profile?.name || user.email)}</b><br><span class="muted">${esc(user.email)}</span></p>
+        <button class="btn" id="pay-btn" style="width:100%">Pagar com Mercado Pago · ${money(p.price_cents)}</button>
+        <p class="fine">Pix e cartão, conforme disponibilidade do Mercado Pago. Você será redirecionado para concluir.</p>`
+      : `<p class="muted">Crie sua conta ou entre para continuar. Seu plano escolhido fica guardado.</p>
+        <button class="btn" id="checkout-signup" style="width:100%">Criar conta e continuar</button>
+        <button class="outline" id="checkout-login" style="width:100%;margin-top:10px">Já tenho conta</button>`}
+    </div>
+    <div class="panel"><h3>Resumo</h3>
+      <div class="summary-row"><span>Plano</span><b>${esc(p.name)}</b></div>
+      <div class="summary-row"><span>Período de acesso</span><b>${p.duration_months} ${p.duration_months > 1 ? "meses" : "mês"}</b></div>
+      <div class="summary-row"><span>Equivalente por mês</span><b>${money(Math.round(p.price_cents / p.duration_months))}</b></div>
+      <div class="summary-row"><span>Renovação</span><b>Manual</b></div>
+      <div class="summary-row" style="border:0"><span>Valor total</span><b style="font-size:24px">${money(p.price_cents)}</b></div>
+      <p class="fine">Trocar de plano: <a href="#/planos" style="color:var(--red2);font-weight:700">ver todos os planos</a></p>
+    </div></div></section>`;
+}
+function mountCheckout(params) {
+  const p = planById(params.get("plano") || "mensal") || FALLBACK_PLANS[0];
+  const pay = $("#pay-btn"); if (pay) pay.onclick = () => checkout(p.id);
+  const su = $("#checkout-signup"); if (su) su.onclick = () => openAccount("signup");
+  const li = $("#checkout-login"); if (li) li.onclick = () => openAccount("login");
+}
+async function pageCliente() {
+  if (!user) return `<section class="page wrap section"><div class="section-head">
+    <div class="eyebrow">Área do cliente</div><h2>Minha conta</h2>
+    <p>Entre ou crie sua conta para gerenciar sua assinatura e assistir.</p></div>
+    <p><button class="btn" id="cli-login">Entrar</button>
+    <button class="outline" id="cli-signup">Criar conta</button></p></section>`;
+  const exp = subscription?.expires_at ? new Date(subscription.expires_at) : null;
+  const days = exp ? Math.max(0, Math.ceil((exp - Date.now()) / 864e5)) : 0;
+  const plan = planById(subscription?.plan_id);
+  return `<section class="page wrap section">
+    <div class="section-head"><div class="eyebrow">Área do cliente</div>
+    <h2>Olá, ${esc(profile?.name || user.email)}</h2></div>
+    <div class="dash">
+      <div class="stat"><small>Plano</small><b>${esc(plan?.name || "—")}</b></div>
+      <div class="stat"><small>Status</small><b class="${activeSub() ? "ok" : "bad"}">${activeSub() ? "Ativa" : "Inativa/vencida"}</b></div>
+      <div class="stat"><small>Dias restantes</small><b>${activeSub() ? days : 0}</b></div>
+      <div class="stat"><small>Vencimento</small><b>${dateBR(subscription?.expires_at)}</b></div>
+    </div>
+    <p><a class="btn" href="#/planos">${activeSub() ? "Renovar assinatura" : "Assinar agora"}</a>
+    <a class="outline" href="#/aplicativos">Aplicativos</a>
+    <button class="outline" id="btn-reseller">Revendedor</button>
+    ${isAdmin() ? '<button class="outline" id="btn-clients">Clientes e revendedores</button>' : ""}
+    <button class="outline" id="logout">Sair</button></p>
+    ${activeSub() || isAdmin() ? `
+      <h3 style="margin-top:34px">Assistir agora</h3>
+      <div class="player-wrap"><video id="player" controls playsinline></video>
+      <div class="player-top"><span class="live-tag">MAXFLIX</span><span id="now-playing">Escolha um item da lista</span>
+      <span class="quality">HD</span></div></div>
+      <div class="searchbar" style="margin-top:18px"><input id="catalog-search" placeholder="Buscar filme, canal, grupo..."></div>
+      <div id="catalog-grid" class="catalog-grid"><div class="skeleton"></div><div class="skeleton"></div></div>`
+    : `<div class="panel" style="margin-top:26px"><h3>Assine para liberar o catálogo</h3>
+       <p class="muted">Planos a partir de R$ 9,99/mês. Enquanto isso, experimente a demonstração gratuita.</p>
+       <a class="btn" href="#/planos">Ver planos</a> <a class="outline" href="#/canais">Demonstração grátis</a></div>`}
+    ${isAdmin() ? `<div class="panel" style="margin-top:26px"><h3>Admin — subir lista autorizada</h3>
+      <form id="upload-form">
+      <label>Arquivo .m3u ou .json<input type="file" name="file" accept=".m3u,.json" required></label>
+      <label>Nota de licença<input name="license_note" required maxlength="500" placeholder="Ex.: conteúdo próprio / licença nº ..."></label>
+      <label class="check"><input type="checkbox" name="rights" required> Confirmo que tenho autorização comercial para distribuir esta lista</label>
+      <label class="check"><input type="checkbox" name="replace"> Substituir lista atual</label>
+      <button class="btn" style="margin-top:14px">Enviar lista</button></form></div>` : ""}
+    <p class="fine" style="margin-top:22px">Suporte: fale com a MAXFLIX TV pelo canal onde você assinou ou com seu revendedor.</p>
+  </section>`;
+}
+async function mountCliente() {
+  const li = $("#cli-login"); if (li) li.onclick = () => openAccount("login");
+  const su = $("#cli-signup"); if (su) su.onclick = () => openAccount("signup");
+  const lo = $("#logout"); if (lo) lo.onclick = async () => {
+    await supa.auth.signOut(); user = profile = subscription = null; catalog = []; render(); };
+  const br = $("#btn-reseller"); if (br) br.onclick = openReseller;
+  const bc = $("#btn-clients"); if (bc) bc.onclick = openAdminClients;
+  const up = $("#upload-form");
+  if (up) up.onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(up); const file = f.get("file");
+    try { const r = await fn("subir-lista", { filename: file.name, content: await file.text(),
+        rights_confirmed: true, license_note: f.get("license_note"), replace: f.get("replace") === "on" });
+      toast(`Lista enviada: ${r.inserted} itens.`); catalog = []; mountClienteGrid(); }
+    catch (err) { toast("Falha no envio: " + err.message); } };
+  if (activeSub() || isAdmin()) mountClienteGrid();
+}
+async function mountClienteGrid() {
+  const grid = $("#catalog-grid"); if (!grid) return;
+  try { await ensureCatalog(); }
+  catch { grid.textContent = "Lista indisponível para sua assinatura."; return; }
+  const draw = (q) => {
+    const items = catalog.filter(i =>
+      (i.name + " " + i.group_name).toLowerCase().includes(q)).slice(0, 300);
+    grid.innerHTML = items.map(i => `<button class="catalog-item" data-id="${esc(i.id)}" data-name="${esc(i.name)}">
+      ${i.logo_url ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy">` : ""}
+      <span>${esc(i.name)}</span><small>${esc(i.group_name)}</small></button>`).join("")
+      || "<p class='muted'>Nada encontrado.</p>";
+    grid.querySelectorAll("[data-id]").forEach(b => b.onclick = async () => {
+      $("#now-playing").textContent = b.dataset.name;
+      const video = $("#player");
+      try {
+        const { url, type } = await fn("entregar-material", { material_id: b.dataset.id });
+        if (hls) { hls.destroy(); hls = null; }
+        if (type === "hls" && window.Hls?.isSupported()) {
+          hls = new window.Hls(); hls.loadSource(url); hls.attachMedia(video);
+        } else video.src = url;
+        video.play().catch(() => {});
+      } catch { toast("Não foi possível liberar este item."); }
+    });
+  };
+  draw("");
+  const s = $("#catalog-search"); if (s) s.oninput = (e) => draw(e.target.value.toLowerCase());
+}
+
+/* ---------- conta / modal (preservado) ---------- */
+function openModal(html) { $("#modal-body").innerHTML = html; const m = $("#modal");
+  if (!m.open) m.showModal(); }
 function openAccount(mode = "login") {
-  if (user) return openArea();
+  if (user) { $("#modal").close(); location.hash = "#/cliente"; return; }
   openModal(`<h2>${mode === "login" ? "Entrar" : "Criar conta"}</h2>
     <form id="auth-form">
     ${mode === "signup" ? '<label class="formfield">Nome<input placeholder="Seu nome" name="name" required maxlength="80"></label>' : ""}
@@ -83,89 +525,15 @@ function openAccount(mode = "login") {
     const email = f.get("email"), password = f.get("password");
     const res = mode === "login"
       ? await supa.auth.signInWithPassword({ email, password })
-      : await supa.auth.signUp({ email, password,
-          options: { data: { name: f.get("name") } } });
+      : await supa.auth.signUp({ email, password, options: { data: { name: f.get("name") } } });
     if (res.error) return toast(res.error.message);
-    await loadMe(); toast(mode === "login" ? "Bem-vindo!" : "Conta criada. Confirme o e-mail se pedido.");
-    openArea();
+    await loadMe(); $("#modal").close();
+    toast(mode === "login" ? "Bem-vindo!" : "Conta criada. Confirme o e-mail se pedido.");
+    if (route() === "checkout") render(); else location.hash = "#/cliente";
   };
 }
-async function openArea() {
-  await loadMe();
-  const exp = subscription?.expires_at
-    ? new Date(subscription.expires_at).toLocaleDateString("pt-BR") : "—";
-  openModal(`<h2>Minha conta</h2>
-    <p>${esc(profile?.name || user.email)}</p>
-    <p>Assinatura: <b>${activeSub() ? "ativa até " + exp : "inativa/vencida"}</b></p>
-    ${activeSub() || profile?.role === "admin" ? `
-      <div class="player-box"><video id="player" controls playsinline></video></div>
-      <label>Buscar<input id="catalog-search" placeholder="Filme, canal, grupo..."></label>
-      <div id="catalog-grid" class="catalog-grid">Carregando lista...</div>`
-    : '<p>Assine um plano para liberar a lista.</p><a class="btn" href="#planos" onclick="document.querySelector(\'#modal\').close()">Ver planos</a>'}
-    ${profile?.role === "admin" ? `
-      <h3>Admin — subir lista autorizada</h3>
-      <form id="upload-form">
-      <label>Arquivo .m3u ou .json<input type="file" name="file" accept=".m3u,.json" required></label>
-      <label>Nota de licença<input name="license_note" required maxlength="500"
-        placeholder="Ex.: conteúdo próprio / licença nº ..."></label>
-      <label class="check"><input type="checkbox" name="rights" required>
-        Confirmo que tenho autorização comercial para distribuir esta lista</label>
-      <label class="check"><input type="checkbox" name="replace"> Substituir lista atual</label>
-      <button class="btn">Enviar lista</button></form>` : ""}
-    <button class="outline" id="logout">Sair</button>`);
-  $("#logout").onclick = async () => { await supa.auth.signOut(); user = null; $("#modal").close(); };
-  if (activeSub() || profile?.role === "admin") loadCatalog();
-  const up = $("#upload-form");
-  if (up) up.onsubmit = async (e) => {
-    e.preventDefault(); const f = new FormData(up); const file = f.get("file");
-    try { const r = await fn("subir-lista", { filename: file.name,
-        content: await file.text(), rights_confirmed: true,
-        license_note: f.get("license_note"), replace: f.get("replace") === "on" });
-      toast(`Lista enviada: ${r.inserted} itens.`); loadCatalog(); }
-    catch (err) { toast("Falha no envio: " + err.message); } };
-}
-async function loadCatalog() {
-  try { catalog = (await fn("catalogo")).items || []; }
-  catch { $("#catalog-grid").textContent = "Lista indisponível para sua assinatura."; return; }
-  renderCatalog("");
-  $("#catalog-search").oninput = (e) => renderCatalog(e.target.value.toLowerCase());
-}
-function renderCatalog(q) {
-  const items = catalog.filter((i) =>
-    (i.name + " " + i.group_name).toLowerCase().includes(q)).slice(0, 300);
-  $("#catalog-grid").innerHTML = items.map((i) => `
-    <button class="catalog-item" data-id="${esc(i.id)}">
-    ${i.logo_url ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy">` : ""}
-    <span>${esc(i.name)}</span><small>${esc(i.group_name)}</small></button>`).join("")
-    || "<p>Nada encontrado.</p>";
-  $("#catalog-grid").querySelectorAll("[data-id]").forEach((b) =>
-    b.onclick = () => play(b.dataset.id));
-}
-async function play(id) {
-  try {
-    const { url, type } = await fn("entregar-material", { material_id: id });
-    const video = $("#player");
-    if (hls) { hls.destroy(); hls = null; }
-    if (type === "hls" && window.Hls?.isSupported()) {
-      hls = new window.Hls(); hls.loadSource(url); hls.attachMedia(video);
-    } else video.src = url; // HLS nativo (Safari/iOS) ou MP4/WebM
-    video.play().catch(() => {});
-  } catch { toast("Não foi possível liberar este item."); }
-}
-document.querySelectorAll("[data-open]").forEach((b) =>
-  b.onclick = () => openAccount("login"));
-$(".close").onclick = () => $("#modal").close();
-$("#year").textContent = new Date().getFullYear();
-loadPlans(); loadMe().catch(()=>{});
-
-// ---- ref de revendedor, PWA, clientes e revendedores ----
-const refParam = new URLSearchParams(location.search).get("ref");
-if (refParam && /^[a-z0-9-]{3,30}$/i.test(refParam))
-  localStorage.setItem("maxflix_ref", refParam.toLowerCase());
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-const dateBR = (d) => d ? new Date(d).toLocaleDateString("pt-BR") : "—";
 function csvDownload(rows, name) {
-  const csv = rows.map(r => r.map(v => '"' + String(v ?? "").replaceAll('"','""') + '"').join(";")).join("\n");
+  const csv = rows.map(r => r.map(v => '"' + String(v ?? "").replaceAll('"', '""') + '"').join(";")).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
   a.download = name; a.click(); URL.revokeObjectURL(a.href);
@@ -177,7 +545,7 @@ async function openReseller() {
     openModal(`<h2>Ser revendedor</h2><p>Escolha seu código. Seu link fica assim: <b>site/?ref=seucodigo</b>. A comissão padrão é definida pelo admin; o restante fica com a MaxFlix.</p>
     <form id="reseller-form"><label>Seu código<input name="code" required pattern="[a-z0-9-]{3,30}" placeholder="ex.: joao-vendas"></label>
     <label>Chave Pix para repasse<input name="pix_key" required maxlength="120"></label>
-    <button class="btn">Pedir cadastro</button></form>`);
+    <button class="btn auth-submit">Pedir cadastro</button></form>`);
     $("#reseller-form").onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target);
       const { error } = await supa.from("resellers").insert({ user_id: user.id,
         code: String(f.get("code")).toLowerCase(), pix_key: f.get("pix_key") });
@@ -198,7 +566,7 @@ async function openReseller() {
   $("#copy-link").onclick = () => { navigator.clipboard.writeText(link); toast("Link copiado."); };
 }
 async function openAdminClients() {
-  const [{ data: purchases }, { data: subs }, { data: resellers }, { data: cfg }] = await Promise.all([
+  const [{ data: purchases }, { data: subs }, { data: resellers }, { data: cfgRow }] = await Promise.all([
     supa.from("purchases").select("*").order("paid_at", { ascending: false }),
     supa.from("subscriptions").select("*"),
     supa.from("resellers").select("*").order("created_at", { ascending: false }),
@@ -209,7 +577,7 @@ async function openAdminClients() {
     ${(purchases || []).map(x => `<p><b>${esc(x.customer_name || "—")}</b> ${esc(x.customer_email)} · ${esc(x.plan_id)} · ${money(x.amount_cents)} · ${esc(x.status)} · vence ${dateBR(subBy[x.user_id]?.expires_at)}${x.ref_code ? " · revendedor " + esc(x.ref_code) + " comissão " + money(x.commission_cents) + " (" + esc(x.commission_status) + ")" : ""}
     ${x.commission_status === "pending" ? `<button class="outline small" data-pay="${x.id}">Marcar repasse pago</button>` : ""}</p>`).join("") || "<p>Nenhuma compra ainda.</p>"}
     <h3>Revendedores</h3>
-    <form id="percent-form"><label>Comissão padrão do revendedor (%)<input name="percent" type="number" min="0" max="90" value="${esc(cfg?.value ?? 30)}"></label><button class="outline">Salvar %</button></form>
+    <form id="percent-form"><label>Comissão padrão do revendedor (%)<input name="percent" type="number" min="0" max="90" value="${esc(cfgRow?.value ?? 30)}"></label><button class="outline">Salvar %</button></form>
     ${(resellers || []).map(r => `<p><b>${esc(r.code)}</b> · ${esc(r.status)} · Pix ${esc(r.pix_key)}
       ${r.status !== "approved" ? `<button class="outline small" data-approve="${r.id}">Aprovar</button>` : ""}
       ${r.status === "approved" ? `<button class="outline small" data-suspend="${r.id}">Suspender</button>` : ""}</p>`).join("") || "<p>Nenhum revendedor.</p>"}`);
@@ -232,15 +600,60 @@ async function openAdminClients() {
     await supa.from("settings").update({ value: String(100 - v) }).eq("key", "owner_percent");
     toast("Comissão salva: revendedor " + v + "%, MaxFlix " + (100 - v) + "%."); };
 }
-document.querySelectorAll("[data-open-reseller]").forEach(b => b.onclick = openReseller);
-// botões extras na área do cliente/admin
-const _openArea = openArea;
-openArea = async function() { await _openArea();
-  const body = $("#modal-body");
-  const extra = document.createElement("div");
-  extra.innerHTML = `<button class="outline" id="btn-reseller">Revendedor</button>
-    ${profile?.role === "admin" ? '<button class="outline" id="btn-clients">Clientes e revendedores</button>' : ""}`;
-  body.appendChild(extra);
-  $("#btn-reseller").onclick = openReseller;
-  const bc = $("#btn-clients"); if (bc) bc.onclick = openAdminClients;
-};
+
+/* ---------- roteador SPA ---------- */
+const ROUTES = ["inicio","canais","filmes","series","planos","como-funciona",
+  "aplicativos","duvidas","revendedores","cliente","checkout"];
+function route() {
+  const h = location.hash.replace(/^#\/?/, "").split("?")[0];
+  return ROUTES.includes(h) ? h : "inicio";
+}
+function routeParams() {
+  const q = location.hash.split("?")[1] || "";
+  return new URLSearchParams(q);
+}
+let deferredInstall = null;
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredInstall = e;
+  const b = $("#install-btn"); if (b) b.hidden = false; });
+async function render() {
+  stopDemo();
+  const r = route(), app = $("#app");
+  document.querySelectorAll("[data-route]").forEach(a =>
+    a.classList.toggle("active", a.dataset.route === r));
+  window.scrollTo({ top: 0 });
+  if (r === "inicio") { app.innerHTML = pageInicio();
+    document.querySelectorAll("[data-demo]").forEach(b =>
+      b.onclick = () => openDemo(DEMOS.find(d => d.id === b.dataset.demo)));
+    bindCatalog();
+  } else if (r === "canais") { app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
+  else if (r === "filmes") { app.innerHTML = catalogSection("Filmes"); mountCatalog("Filmes"); }
+  else if (r === "series") { app.innerHTML = catalogSection("Séries"); mountCatalog("Séries"); }
+  else if (r === "planos") { app.innerHTML = pagePlanos(); bindPlans(); }
+  else if (r === "como-funciona") app.innerHTML = pageComo();
+  else if (r === "aplicativos") { app.innerHTML = pageApps();
+    const b = $("#install-btn");
+    if (b && deferredInstall) { b.hidden = false;
+      b.onclick = async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; }; } }
+  else if (r === "duvidas") app.innerHTML = pageDuvidas();
+  else if (r === "revendedores") { app.innerHTML = pageRevendedores();
+    $("#btn-reseller-page").onclick = openReseller; }
+  else if (r === "checkout") { app.innerHTML = pageCheckout(routeParams()); mountCheckout(routeParams()); }
+  else if (r === "cliente") { app.innerHTML = await pageCliente(); mountCliente(); }
+}
+addEventListener("hashchange", render);
+
+/* ---------- init ---------- */
+const refParam = new URLSearchParams(location.search).get("ref");
+if (refParam && /^[a-z0-9-]{3,30}$/i.test(refParam))
+  localStorage.setItem("maxflix_ref", refParam.toLowerCase());
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+document.querySelectorAll("[data-open]").forEach(b => b.onclick = async () => {
+  await loadMe().catch(() => {});
+  if (isAdmin()) openAdminClients(); else openAccount("login");
+});
+$(".close").onclick = () => $("#modal").close();
+$("#year").textContent = new Date().getFullYear();
+if (!location.hash) history.replaceState(null, "", "#/inicio");
+render();
+loadMe().then(() => { if (["cliente","checkout","canais","filmes","series"].includes(route())) render(); }).catch(() => {});
+loadPlans();
