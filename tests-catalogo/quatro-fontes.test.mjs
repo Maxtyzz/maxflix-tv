@@ -9,14 +9,14 @@ const app = readFileSync(new URL("../maxflix-publish/assets/app.js", import.meta
 const entregar = readFileSync(new URL("../functions-bundle/entregar-material.ts", import.meta.url), "utf8");
 const proxy = readFileSync(new URL("../functions-bundle/stream-proxy.ts", import.meta.url), "utf8");
 
-test("corrida direto x proxy; rota provada entra primeiro", () => {
-  assert.match(app, /raceRoute\(d\)/);
+test("sem sondagem, uma rota por vez; rota provada entra primeiro", () => {
+  assert.doesNotMatch(app, /probeManifest|raceRoute/);
   assert.match(app, /routeOrder\(d, src\.id\)/);
   assert.match(app, /attachPlayer\(video, firstUrl, d\.type, fallbackUrl/);
 });
 test("prazo por rota maior que a espera da playlist no proxy", () => {
   assert.match(app, /timeoutMs: sources\.length > 1 \? 20000 : 30000/);
-  assert.match(app, /armDeadline\(\)/);
+  assert.match(app, /armDeadline\(fallbackUrl/);
   assert.match(proxy, /setTimeout\(\(\) => ctrl\.abort\(\), u \? 30000 : 12000\)/);
 });
 test("entrega sempre manda proxy_url e proxy assina segmento de CDN", () => {

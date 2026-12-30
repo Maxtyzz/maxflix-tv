@@ -14,6 +14,7 @@ const ctx = {
   localStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; },
     setItem(k, v) { this._m[k] = v; } },
   safeSetLocal(k, v) { ctx.localStorage.setItem(k, v); },
+  deliveryCache: new Map(),
   deliverMaterial: async (id) => ({ url: id, type: "hls", proxy_url: null, name: id }),
   attachPlayer: async (video, url, type, proxy, opts) => {
     ctx.lastOpts = opts;
@@ -23,7 +24,7 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(
   slice("function channelDedupeKey", "async function ensureCatalog") +
-  slice("// Corrida curta direto x proxy", "function bindCatalog"), ctx);
+  slice("// SEM sondagem/corrida", "function bindCatalog"), ctx);
 
 const ch = (id, name, extra = {}) => ({ id, name, availability: "unknown",
   accessible: true, logo_url: "l.png", tvg_id: "animal.br", epg: [], ...extra });

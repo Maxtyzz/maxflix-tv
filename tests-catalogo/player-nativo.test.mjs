@@ -11,6 +11,7 @@ const entregar = readFileSync(new URL("../supabase/functions/entregar-material/i
 const entregarBundle = readFileSync(new URL("../functions-bundle/entregar-material.ts", import.meta.url), "utf8");
 const player = readFileSync(new URL("../apk-build-native/app/src/main/java/br/com/maxflix/tv/PlayerActivity.java", import.meta.url), "utf8");
 const main = readFileSync(new URL("../apk-build-native/app/src/main/java/br/com/maxflix/tv/MainActivity.java", import.meta.url), "utf8");
+const manifest = readFileSync(new URL("../apk-build-native/app/src/main/AndroidManifest.xml", import.meta.url), "utf8");
 
 test("ponte detectada sem quebrar navegador comum", () => {
   assert.match(app, /window\.MaxFlixNative\?\.isNative\?\.\(\)/);
@@ -32,6 +33,13 @@ test("APK expoe a ponte e toca com ExoPlayer", () => {
   assert.match(player, /DefaultHttpDataSource\.Factory/);
   assert.match(player, /onRouteFailed/);
 });
+test("APK sempre horizontal, nunca 9:16 vertical (30/12 18:52)", () => {
+  assert.equal((manifest.match(/screenOrientation="sensorLandscape"/g) || []).length, 2);
+  assert.doesNotMatch(manifest, /screenOrientation="(unspecified|portrait|sensorPortrait)"/);
+  assert.match(main, /SCREEN_ORIENTATION_SENSOR_LANDSCAPE/);
+  assert.match(player, /SCREEN_ORIENTATION_SENSOR_LANDSCAPE/);
+  assert.match(manifest, /versionName="1\.1\.1"/);
+});
 test("cache novo", () => {
-  assert.match(sw, /maxflix-v70-player-nativo/);
+  assert.match(sw, /maxflix-v71-horizontal-pc/);
 });

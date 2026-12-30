@@ -13,7 +13,8 @@ test("clique não espera entrega de novo: cache + pré-busca na guia", () => {
   assert.match(app, /prefetchChannel\(entryOf/);
 });
 test("rota que funcionou entra primeiro e erro de rede cai já p/ proxy", () => {
-  assert.match(app, /raceRoute\(d\)/);
+  assert.doesNotMatch(app, /probeManifest|raceRoute/);
+  assert.match(app, /return \[d\.proxy_url, d\.url\]/);
   assert.match(app, /saveRoutePref\(src\.id/);
   assert.match(app, /NETWORK_ERROR && !settled/);
   assert.match(app, /timeoutMs: sources\.length > 1 \? 20000 : 30000/);

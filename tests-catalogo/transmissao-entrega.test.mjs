@@ -14,11 +14,23 @@ const entregarBundle = readFileSync(new URL("../functions-bundle/entregar-materi
 const proxy = readFileSync(new URL("../supabase/functions/stream-proxy/index.ts", import.meta.url), "utf8");
 const proxyBundle = readFileSync(new URL("../functions-bundle/stream-proxy.ts", import.meta.url), "utf8");
 
-test("corrida direto x proxy em HTTPS; HTTP so proxy", () => {
-  assert.match(app, /async function probeManifest/);
-  assert.match(app, /function raceRoute\(d\)/);
+test("sem sondagem: uma conexao por vez, proxy primeiro, direto reserva", () => {
+  // Corrida/sondagem queimava a unica conexao do provedor (History
+  // tocava no APK e nao no PC, 30/12 18:52).
+  assert.doesNotMatch(app, /probeManifest|raceRoute/);
+  assert.match(app, /return \[d\.proxy_url, d\.url\];\n\}/);
   assert.match(app, /if \(!\/\^https:\/i\.test\(d\.url \|\| ""\)\) return \[d\.proxy_url, null\]/);
   assert.match(app, /const \[firstUrl, fallbackUrl\] = await routeOrder\(d, src\.id\)/);
+});
+test("prazo estourado troca de rota em vez de declarar morto", () => {
+  assert.match(app, /armDeadline = \(ms\)/);
+  assert.match(app, /usedFallback = true; netRetries = 0; mediaRetries = 0;\n          load\(fallbackUrl\);\n        \} else fail\(\);/);
+  assert.match(app, /deliveryCache\.delete\(String\(src\.id\)\)/);
+});
+test("proxy pede .m3u8 antes de abrir o .ts", () => {
+  for (const src of [proxy, bundleProxy()])
+    assert.match(src, /prefetchedPlaylist/);
+  function bundleProxy() { return proxyBundle; }
 });
 test("prazo do player cabe a entrega do proxy", () => {
   assert.match(app, /manifestLoadingTimeOut: 12000/);
@@ -45,5 +57,5 @@ test("proxy pede como navegador/player e nao corta o corpo", () => {
   }
 });
 test("cache novo p/ entrega atualizar", () => {
-  assert.match(sw, /maxflix-v(69-transmissao-entrega|70-player-nativo)/);
+  assert.match(sw, /maxflix-v71-horizontal-pc/);
 });
