@@ -146,6 +146,20 @@ function paymentsMode(token: string, envMode = "", liveApproved = ""):
   return { mode: "production", allowed: true, reason: "" };
 }
 
+// Sandbox: pagador precisa ser o comprador de teste (MP_TEST_PAYER_EMAIL),
+// nunca o e-mail real — senão o MP recusa (live credentials/policy).
+// Produção: sempre o e-mail real do cliente; secret de teste é ignorado.
+function payerEmailForMode(mode: string, userEmail: unknown,
+  testPayerEmail: unknown): string | undefined {
+  if (mode === "sandbox") {
+    const t = String(testPayerEmail ?? "").replace(/\s+/g, "")
+      .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, "").toLowerCase();
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) return t;
+  }
+  const u = String(userEmail ?? "").trim();
+  return u || undefined;
+}
+
 // Manifest da assinatura do webhook (documentação Mercado Pago).
 function signatureManifest(dataId: string, requestId: string, ts: string) {
   let m = `id:${dataId.toLowerCase()};`;
@@ -185,6 +199,8 @@ Deno.serve(async (req) => {
     { global: { headers: { Authorization: auth } } });
   const { data: { user } } = await supa.auth.getUser();
   if (!user) return json({ error: "unauthorized" }, 401);
+  const payerEmail = payerEmailForMode(gate.mode, user.email,
+    Deno.env.get("MP_TEST_PAYER_EMAIL"));
   const { plan_id, ref_code, method } = await req.json().catch(() => ({}));
   const plan = PLANS[String(plan_id)];
   if (!plan) return json({ error: "invalid_plan" }, 400);
@@ -215,7 +231,7 @@ Deno.serve(async (req) => {
         transaction_amount: plan.price_cents / 100,
         description: `MaxFlix TV ${plan.name}`,
         payment_method_id: "pix",
-        payer: { email: user.email },
+        payer: { email: payerEmail },
         external_reference: order.id,
         notification_url: notificationUrl,
         date_of_expiration: expiresAt.toISOString(),
@@ -247,7 +263,7 @@ Deno.serve(async (req) => {
     body: JSON.stringify({
       items: [{ title: `MaxFlix TV ${plan.name}`, quantity: 1,
         unit_price: plan.price_cents / 100, currency_id: "BRL" }],
-      payer: { email: user.email },
+      payer: { email: payerEmail },
       external_reference: order.id,
       notification_url: notificationUrl,
       back_urls: { success: `${publicUrl}#/cliente?pagamento=retorno`,

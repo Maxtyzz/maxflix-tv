@@ -118,6 +118,20 @@ export function paymentsMode(token: string, envMode = "", liveApproved = ""):
   return { mode: "production", allowed: true, reason: "" };
 }
 
+// Sandbox: pagador precisa ser o comprador de teste (MP_TEST_PAYER_EMAIL),
+// nunca o e-mail real — senão o MP recusa (live credentials/policy).
+// Produção: sempre o e-mail real do cliente; secret de teste é ignorado.
+export function payerEmailForMode(mode: string, userEmail: unknown,
+  testPayerEmail: unknown): string | undefined {
+  if (mode === "sandbox") {
+    const t = String(testPayerEmail ?? "").replace(/\s+/g, "")
+      .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, "").toLowerCase();
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) return t;
+  }
+  const u = String(userEmail ?? "").trim();
+  return u || undefined;
+}
+
 // Manifest da assinatura do webhook (documentação Mercado Pago).
 export function signatureManifest(dataId: string, requestId: string, ts: string) {
   let m = `id:${dataId.toLowerCase()};`;

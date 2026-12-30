@@ -27,7 +27,7 @@ onde ela é obrigatória (monta as URLs de retorno do Mercado Pago).
 | `admin-financeiro` | ON | `PUBLIC_URL` (recomendado) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
 | `area-adulta` | ON ⚠️ | `PUBLIC_URL` (recomendado) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
 | `catalogo` | ON | `PUBLIC_URL` (recomendado) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
-| `criar-checkout` | ON | `MP_ACCESS_TOKEN`, `MP_MODE`, `MP_LIVE_APPROVED`, `PUBLIC_URL` (obrigatória) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
+| `criar-checkout` | ON | `MP_ACCESS_TOKEN`, `MP_MODE`, `MP_LIVE_APPROVED`, `MP_TEST_PAYER_EMAIL` (sandbox: e-mail do comprador de teste), `PUBLIC_URL` (obrigatória) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
 | `demo-material` | **OFF** | `PUBLIC_URL` (recomendado) | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` |
 | `entregar-material` | ON | `PUBLIC_URL` (recomendado) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
 | `mp-webhook` | **OFF** | `MP_WEBHOOK_SECRET`, `MP_ACCESS_TOKEN`, `MP_COLLECTOR_ID` (opcional), `PUBLIC_URL` (recomendado) | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` |

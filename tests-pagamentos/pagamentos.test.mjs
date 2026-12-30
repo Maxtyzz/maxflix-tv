@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PLANS } from "../supabase/functions/_shared/plans.ts";
 import { mapStatus, decideTransition, computeFees, renewalExpiry,
-  paymentsMode, signatureManifest, mpErrorInfo, cleanMpToken } from "../supabase/functions/_shared/payments.ts";
+  paymentsMode, signatureManifest, mpErrorInfo, cleanMpToken, payerEmailForMode } from "../supabase/functions/_shared/payments.ts";
 
 const order = (state = "pending", extra = {}) => ({
   id: "ord-1", user_id: "u1", plan_id: "mensal", expected_cents: 999,
@@ -106,4 +106,18 @@ test("erro MP capturado sanitizado, sem segredo", () => {
   assert.deepEqual(mpErrorInfo({}, 502),
     { status: 502, code: "", message: "", detail: "" });
   assert.equal(mpErrorInfo({ message: "a".repeat(500) }, 400).message.length, 200);
+});
+
+test("sandbox usa comprador de teste; produção usa e-mail real", () => {
+  assert.equal(payerEmailForMode("sandbox", "real@exemplo.com",
+    " test_user_1@testuser.com "), "test_user_1@testuser.com");
+  assert.equal(payerEmailForMode("sandbox", "real@exemplo.com",
+    '"TEST_USER_2@TESTUSER.COM"'), "test_user_2@testuser.com");
+  assert.equal(payerEmailForMode("sandbox", "real@exemplo.com", ""),
+    "real@exemplo.com");
+  assert.equal(payerEmailForMode("sandbox", "real@exemplo.com", "sem-arroba"),
+    "real@exemplo.com");
+  assert.equal(payerEmailForMode("production", "real@exemplo.com",
+    "test_user_1@testuser.com"), "real@exemplo.com");
+  assert.equal(payerEmailForMode("production", null, "t@testuser.com"), undefined);
 });
