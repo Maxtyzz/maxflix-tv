@@ -76,8 +76,8 @@ async function loadMe() {
   const { data: { user: u } } = await supa.auth.getUser(); user = u;
   profile = subscription = null;
   if (user) {
-    profile = (await supa.from("profiles").select("*").eq("id", user.id).single()).data;
-    subscription = (await supa.from("subscriptions").select("*").eq("user_id", user.id).single()).data;
+    profile = (await supa.from("profiles").select("*").eq("id", user.id).maybeSingle()).data;
+    subscription = (await supa.from("subscriptions").select("*").eq("user_id", user.id).maybeSingle()).data;
   }
 }
 const activeSub = () => subscription?.status === "active" && new Date(subscription.expires_at) > new Date();
@@ -286,12 +286,21 @@ function autoCategory(name, group) {
   if (/internacional|international|espanol|latino/.test(t)) return "Internacional";
   return group && group !== "Geral" ? group : "Entretenimento";
 }
+function inferKind(i) {
+  const t = ((i.group_name || "") + " " + (i.category || "") + " " + (i.name || ""))
+    .toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  // Canal de filme (ex.: Telecine/HBO no grupo Filmes) é CANAL, vai para Canais.
+  if (/canal|channel|ao vivo|live|telecine|hbo|cinemax|premiere|espn|sportv/.test(t)) return "channel";
+  if (/serie|series|temporada|novela/.test(t)) return "series";
+  if (/filme|movie|movies|cinema|vod/.test(t)) return "movie";
+  return i.kind || "channel";
+}
 function normalizeChannel(i) {
   return { ...i, category: i.category || autoCategory(i.name, i.group_name || ""),
-    kind: i.kind || "channel", availability: i.availability || "unknown",
+    kind: inferKind(i), availability: i.availability || "unknown",
     access_level: i.access_level || "subscriber",
     demo_enabled: !!i.demo_enabled, demo_seconds: Number(i.demo_seconds) || DEMO_SECONDS,
-    accessible: i.accessible ?? (activeSub() || isAdmin()), epg: i.epg || [] };
+    accessible: isAdmin() || activeSub() ? true : (i.accessible ?? false), epg: i.epg || [] };
 }
 async function fetchGrade() {
   try { const r = await fn("catalogo"); return (r.items || []).map(normalizeChannel); }
@@ -319,7 +328,12 @@ async function fetchGrade() {
 }
 async function ensureCatalog() {
   if (catalog.length) return catalog;
-  catalog = await fetchGrade();
+  const raw = await fetchGrade();
+  const seen = new Set();
+  catalog = raw.filter(i => {
+    const k = i.kind + "|" + String(i.name||"").toLowerCase().trim() + "|" + (i.group_name || "");
+    if (seen.has(k)) return false; seen.add(k); return true;
+  });
   return catalog;
 }
 function parseM3U(content) {
@@ -692,7 +706,7 @@ function showcaseCard(item) {
       ? `<img src="${esc(tmdbPoster(item))}" alt="Capa de ${esc(item.title)}" loading="lazy" onerror="this.parentElement.classList.add('no-img');this.remove()">`
       : ""}<span class="show-fallback">${esc(item.title)}</span>
       ${item.rating ? `<span class="show-rating">★ ${String(item.rating).replace(".", ",")}</span>` : ""}
-      ${auth ? '<span class="show-badge ok-badge">Na sua lista</span>' : ""}</span>
+      ${isAdmin() ? '<span class="show-badge ok-badge">Admin · Liberado</span>' : auth ? '<span class="show-badge ok-badge">Na sua lista</span>' : ""}</span>
     <span class="show-meta"><b>${esc(item.title)}</b>
     <small>${item.year || ""}${item.genres.length ? " · " + esc(item.genres.slice(0, 2).join(", ")) : ""}</small></span></a>`;
 }
@@ -713,15 +727,18 @@ function showcaseSection(kind) {
       <select id="show-sort" aria-label="Ordenar" style="width:auto">
         <option value="pop">Mais populares</option><option value="rating">Melhor nota</option>
         <option value="year">Mais recentes</option><option value="title">Título A–Z</option></select></div>
-    <div class="chips" id="show-chips"></div>
+    <div class="chips" id="show-chips"></div><div id="addon-catalog"></div>
     <div id="show-body"><div class="rail">${'<div class="skeleton show-skel"></div>'.repeat(6)}</div></div>
-    ${tmdbAttribution()}<div id="addon-catalog"></div>
+    ${tmdbAttribution()}
   </section>`;
 }
 async function mountShowcase(kind) {
   const type = kind === "Filmes" ? "movie" : "tv";
   mountAddonCatalog(type === "movie" ? "movie" : "series").catch(() => {});
   let items = await tmdbItems(type);
+  { const seen = new Set(); items = items.filter(i => {
+      const k = i.id + "|" + normTitle(i.title);
+      if (seen.has(k)) return false; seen.add(k); return true; }); }
   if ((activeSub() || isAdmin()) && !catalog.length) {
     try { await ensureCatalog(); } catch { /* vitrine segue informativa */ } }
   let genre = "Todos", query = "", sort = "pop", searchResults = null, debounce = null;
@@ -822,7 +839,10 @@ async function pageShowcaseDetail(type, id) {
         <p class="show-overview">${esc(item.overview || "Sinopse ainda não disponível em português.")}</p>
         <p class="show-actions">${canWatch
           ? `<button class="btn" id="show-watch" data-cat-id="${esc(auth.id)}">▶ Assistir agora</button>`
-          : auth
+          : isAdmin()
+            ? `<a class="btn" href="#/${type === "movie" ? "filmes" : "series"}">▶ Assistir nos catálogos liberados</a>
+               <span class="muted">Admin vitalício: acesso liberado, sem pagamento. Escolha o título com capa nos catálogos da guia.</span>`
+            : auth
             ? `<a class="btn" href="#/planos">Assinar para assistir</a>`
             : `<button class="btn" disabled style="opacity:.45;cursor:not-allowed">▶ Assistir</button>
                <span class="muted">Este título ainda não está na lista autorizada da MAXFLIX TV.</span>
@@ -1288,7 +1308,11 @@ async function loadAddons() {
     const { data } = await supa.from("settings").select("value")
       .eq("key", "addons_config").single();
     const remote = JSON.parse(data?.value || "[]");
-    if (Array.isArray(remote) && remote.length) list = remote;
+    if (Array.isArray(remote) && remote.length) {
+      const byUrl = new Map(remote.map(a => [a.manifestUrl, a]));
+      list.forEach(a => { if (!byUrl.has(a.manifestUrl)) byUrl.set(a.manifestUrl, a); });
+      list = [...byUrl.values()];
+    }
   } catch { /* usa local */ }
   addonsCache = list.map(a => ({ enabled: true, plans: [], blockReason: "",
     availability: "unknown", ...a }));
@@ -1330,7 +1354,11 @@ async function mountAddonCatalog(type) {
         (type === "movie" ? c.type === "movie" : c.type === "series")).slice(0, 3);
       for (const c of cats) {
         const data = await addonFetch(a, `/catalog/${c.type}/${encodeURIComponent(c.id)}.json`);
-        const metas = (data.metas || []).slice(0, 30);
+        const seenMeta = new Set();
+        const metas = (data.metas || []).filter(m => {
+          const k = String(m.id || m.name || "").toLowerCase();
+          if (!k || seenMeta.has(k)) return false; seenMeta.add(k); return true;
+        }).slice(0, 30);
         if (!metas.length) continue;
         html += `<h4>${esc(a.name)} · ${esc(c.name || c.id)}</h4><div class="rail">` +
           metas.map(m => `<button class="poster" data-addon-meta="${esc(a.manifestUrl)}|${esc(c.type)}|${esc(m.id)}">
