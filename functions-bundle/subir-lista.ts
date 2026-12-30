@@ -146,11 +146,21 @@ const streamType = (url: string) =>
   /\.m3u8($|\?)/i.test(url) ? "hls" : /\.(mp4|webm|mov|m4v)($|\?)/i.test(url) ? "file" : "stream";
 
 type Classified = Entry & {
-  status: "imported" | "duplicate" | "incompatible" | "unavailable" | "pending_authorization";
+  // imported = novo na grade; updated = URL já existia no Supabase e será
+  // atualizada via UPSERT (sem duplicar, sem apagar o registro);
+  // duplicate = repetida dentro da própria lista (ignorada).
+  status: "imported" | "updated" | "duplicate" | "incompatible" | "unavailable" | "pending_authorization";
   reason: string;
 };
-function classifyRaw(raw: Record<string, unknown>, seen: Set<string>,
-  rightsConfirmed: boolean): Classified {
+// URL do banco pode vir sem normalização (espaço, caixa do host, porta
+// padrão); comparar sempre pelo href normalizado para o dedupe bater
+// com a restrição materials_url_unique.
+function normalizeUrl(v: unknown): string {
+  const s = String(v ?? "").trim();
+  try { return new URL(s).href; } catch { return s; }
+}
+function classifyRaw(raw: Record<string, unknown>, seenInList: Set<string>,
+  rightsConfirmed: boolean, existingUrls: Set<string>): Classified {
   const urlText = String(raw.url ?? "").trim();
   const name = clean(raw.name, 120) || "Sem nome";
   const group = clean(raw.group, 80) || "Geral";
@@ -170,22 +180,28 @@ function classifyRaw(raw: Record<string, unknown>, seen: Set<string>,
     reason: "Transmissão HTTP insegura: o navegador bloqueia (mixed content) em site HTTPS. Peça a mesma transmissão em HTTPS ao fornecedor." };
   if (u.protocol !== "https:") return { ...base, status: "incompatible",
     reason: "Protocolo incompatível (" + u.protocol + "); só HTTPS é aceito." };
-  if (seen.has(u.href)) return { ...base, url: u.href, status: "duplicate",
-    reason: "URL duplicada na lista ou já existente na grade; mantida só a primeira ocorrência." };
-  seen.add(u.href);
+  if (seenInList.has(u.href)) return { ...base, url: u.href, status: "duplicate",
+    reason: "URL duplicada dentro da própria lista; ignorada, mantida só a primeira ocorrência." };
+  seenInList.add(u.href);
+  const alreadyExists = existingUrls.has(u.href);
   if (!rightsConfirmed) return { ...base, url: u.href, status: "pending_authorization",
-    reason: "Pendente de autorização: direitos de distribuição não confirmados. Sem reprodução pública até regularizar." };
+    reason: alreadyExists
+      ? "Pendente de autorização: direitos de distribuição não confirmados. O canal já existente na grade NÃO foi alterado."
+      : "Pendente de autorização: direitos de distribuição não confirmados. Sem reprodução pública até regularizar." };
+  if (alreadyExists) return { ...base, url: u.href, status: "updated",
+    reason: "Já existia na grade: atualizado via UPSERT pela URL (materials_url_unique preservada, sem duplicar nem apagar)." };
   return { ...base, url: u.href, status: "imported",
-    reason: "Importado: HTTPS válido e autorização confirmada pelo admin." };
+    reason: "Adicionado: HTTPS válido e autorização confirmada pelo admin." };
 }
 function parseM3uReport(text: string, rightsConfirmed: boolean,
   existingUrls: Set<string> = new Set()): Classified[] {
   const out: Classified[] = []; let pending: Record<string, unknown> | null = null;
-  const seen = new Set(existingUrls);
+  const seen = new Set<string>();
+  const existing = new Set([...existingUrls].map(normalizeUrl));
   for (const rawLine of String(text).split(/\r?\n/)) {
     const line = rawLine.trim(); if (!line) continue;
     if (line.startsWith("#EXTINF")) {
-      if (pending) out.push(classifyRaw({ ...pending, url: "" }, seen, rightsConfirmed));
+      if (pending) out.push(classifyRaw({ ...pending, url: "" }, seen, rightsConfirmed, existing));
       const comma = line.indexOf(",");
       const attr = (n: string) => line.match(new RegExp(n + '="([^"]*)"'))?.[1] ?? "";
       pending = { name: attr("tvg-name") || (comma >= 0 ? line.slice(line.lastIndexOf(",") + 1) : ""),
@@ -193,12 +209,12 @@ function parseM3uReport(text: string, rightsConfirmed: boolean,
       continue;
     }
     if (line.startsWith("#")) continue;
-    out.push(classifyRaw({ ...(pending ?? {}), url: line }, seen, rightsConfirmed));
+    out.push(classifyRaw({ ...(pending ?? {}), url: line }, seen, rightsConfirmed, existing));
     pending = null;
     if (out.length >= 2000) break;
   }
   if (pending && out.length < 2000)
-    out.push(classifyRaw({ ...pending, url: "" }, seen, rightsConfirmed));
+    out.push(classifyRaw({ ...pending, url: "" }, seen, rightsConfirmed, existing));
   return out;
 }
 function parseJsonReport(text: string, rightsConfirmed: boolean,
@@ -208,25 +224,32 @@ function parseJsonReport(text: string, rightsConfirmed: boolean,
   const list = Array.isArray(data) ? data
     : (d.channels ?? d.items ?? d.videos ?? d.movies ?? d.series ?? d.catalog);
   if (!Array.isArray(list)) return [];
-  const seen = new Set(existingUrls);
+  const seen = new Set<string>();
+  const existing = new Set([...existingUrls].map(normalizeUrl));
   return list.slice(0, 2000).map((item) => {
     const it = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
     return classifyRaw({ name: it.name ?? it.title,
       group: it.group ?? it.category ?? it.genre,
       logo: it.logo ?? it.image ?? it.poster ?? it.thumbnail,
       tvg_id: it.tvg_id ?? it.tvgId ?? it.epg_id ?? it.id,
-      url: it.url ?? it.stream ?? it.link ?? it.src ?? it.file }, seen, rightsConfirmed);
+      url: it.url ?? it.stream ?? it.link ?? it.src ?? it.file }, seen, rightsConfirmed, existing);
   });
 }
 function summarize(items: Classified[]) {
   const count = (s: string) => items.filter((i) => i.status === s).length;
-  const imported = count("imported"), duplicates = count("duplicate"),
+  const added = count("imported"), updated = count("updated"),
+    duplicates = count("duplicate"),
     incompatible = count("incompatible"), unavailable = count("unavailable"),
     pending = count("pending_authorization");
-  return { found: items.length, imported, duplicates, incompatible, unavailable,
-    pending_authorization: pending,
-    excluded: items.length - imported };
+  // imported/excluded mantidos p/ compatibilidade (relatório salvo e telas
+  // antigas): imported = entrou/atualizou na grade; excluded = ignorados.
+  const imported = added + updated;
+  const ignored = items.length - imported;
+  return { found: items.length, added, updated, ignored, imported, duplicates,
+    incompatible, unavailable, pending_authorization: pending,
+    excluded: ignored };
 }
+
 // ---- subir-lista/index.ts ----
 // Importador com relatório completo e transparência total: cada item
 // encontrado é classificado (importado, duplicado, incompatível,
@@ -254,54 +277,117 @@ Deno.serve(async (req) => {
   const name = String(filename ?? "").toLowerCase();
   const isM3u = /\.(m3u8?|txt)$/.test(name), isJson = name.endsWith(".json");
   if (!isM3u && !isJson) return json({ error: "invalid_file" }, 400);
-  if (replace === true)
+  if (replace === true) // só quando o admin marca "substituir" explicitamente
     await admin.from("materials").delete().neq("id", "00000000-0000-0000-0000-000000000000");
-  const { data: existing } = await admin.from("materials").select("url").limit(5000);
-  const existingUrls = new Set((existing ?? []).map((r) => r.url));
+  // Compara com TODOS os registros existentes (paginado: o PostgREST corta
+  // em 1000/lote, e o limite antigo escondia duplicados acima disso).
+  type Existing = { id: string; url: string; logo_url?: string | null;
+    tvg_id?: string | null; epg_id?: string | null; provider?: string;
+    sort_order?: number; availability?: string };
+  const existingByUrl = new Map<string, Existing>();
+  if (replace !== true) {
+    const cols = "id,url,logo_url,tvg_id,epg_id,provider,sort_order,availability";
+    for (let from = 0; ; from += 1000) {
+      let { data, error } = await admin.from("materials").select(cols)
+        .order("id").range(from, from + 999);
+      if (error) // banco sem migração premium: só id/url existem
+        ({ data, error } = await admin.from("materials").select("id,url")
+          .order("id").range(from, from + 999));
+      if (error) return json({ error: "existing_lookup_failed", detail: error.message }, 500);
+      (data ?? []).forEach((r: Existing) => existingByUrl.set(normalizeUrl(r.url), r));
+      if (!data || data.length < 1000) break;
+    }
+  }
   const items = isM3u
-    ? parseM3uReport(String(content ?? ""), rights, replace ? new Set() : existingUrls)
-    : parseJsonReport(String(content ?? ""), rights, replace ? new Set() : existingUrls);
+    ? parseM3uReport(String(content ?? ""), rights, new Set(existingByUrl.keys()))
+    : parseJsonReport(String(content ?? ""), rights, new Set(existingByUrl.keys()));
   if (!items.length) return json({ error: "empty_catalog" }, 400);
-  const summary = summarize(items);
   const access = ["subscriber", "admin", "free"].includes(access_level) ? access_level : "subscriber";
   const seconds = Math.min(3600, Math.max(10, Number(demo_seconds) || 60));
-  // Só importados entram na grade; pendentes/incompatíveis ficam no relatório.
-  const materialIdByUrl = new Map<string, string>();
-  const imported = items.filter((i) => i.status === "imported");
-  for (let i = 0; i < imported.length; i += 200) {
-    const rows = imported.slice(i, i + 200).map((e, j) => ({
-      name: e.name, group_name: e.group_name, logo_url: e.logo_url, url: e.url,
-      tvg_id: e.tvg_id, epg_id: e.epg_id, category: e.category, kind: e.kind,
-      enabled: true, sort_order: i + j, provider: String(provider ?? "").slice(0, 120),
-      access_level: access, demo_seconds: seconds, availability: "unknown",
-
-      rights_verified_at: new Date().toISOString(),
-      license_note: String(license_note ?? "").slice(0, 500) }));
-    let { data, error } = await admin.from("materials")
-      .upsert(rows, { onConflict: "url" }).select("id,url");
-    if (error) { // banco sem migração: colunas antigas
-      const legacy = rows.map(({ name, group_name, logo_url, url, enabled,
-        rights_verified_at, license_note }) =>
-        ({ name, group_name, logo_url, url, enabled, rights_verified_at, license_note }));
-      ({ data, error } = await admin.from("materials").insert(legacy).select("id,url"));
-    }
-    if (error) return json({ error: "insert_failed", detail: error.message }, 500);
-    (data ?? []).forEach((r) => materialIdByUrl.set(r.url, r.id));
+  const providerName = String(provider ?? "").slice(0, 120);
+  // Novos (imported) + já existentes (updated) vão por UPSERT na URL:
+  // materials_url_unique continua no banco, nada é duplicado nem apagado.
+  // Pendentes/incompatíveis/duplicados da lista ficam só no relatório.
+  const materialIdByUrl = new Map<string, string>(
+    [...existingByUrl].map(([url, r]) => [url, r.id]));
+  const toWrite = items.filter((i) => i.status === "imported" || i.status === "updated");
+  let nextSort = Math.max(-1, ...[...existingByUrl.values()]
+    .map((r) => Number(r.sort_order) || 0)) + 1;
+  const now = new Date().toISOString();
+  // Dedupe defensivo do lote: upsert com a mesma URL 2x no mesmo comando
+  // falha ("cannot affect row a second time") mesmo com ON CONFLICT.
+  const rowByUrl = new Map<string, Record<string, unknown>>();
+  for (const e of toWrite) {
+    const prev = existingByUrl.get(e.url);
+    rowByUrl.set(e.url, {
+      name: e.name, group_name: e.group_name,
+      logo_url: e.logo_url ?? prev?.logo_url ?? null, url: e.url,
+      tvg_id: e.tvg_id ?? prev?.tvg_id ?? null,
+      epg_id: e.epg_id ?? prev?.epg_id ?? null,
+      category: e.category, kind: e.kind, enabled: true,
+      sort_order: prev ? (Number(prev.sort_order) || 0) : nextSort++,
+      provider: providerName || prev?.provider || "",
+      access_level: access, demo_seconds: seconds,
+      availability: prev?.availability ?? "unknown",
+      import_status: "imported", block_reason: null,
+      rights_verified_at: now,
+      license_note: String(license_note ?? "").slice(0, 500) });
   }
+  const rows = [...rowByUrl.values()];
+  const legacyOf = (r: Record<string, unknown>) => ({
+    name: r.name, group_name: r.group_name, logo_url: r.logo_url, url: r.url,
+    enabled: r.enabled, rights_verified_at: r.rights_verified_at,
+    license_note: r.license_note });
+  for (let i = 0; i < rows.length; i += 200) {
+    const batch = rows.slice(i, i + 200);
+    let { data, error } = await admin.from("materials")
+      .upsert(batch, { onConflict: "url" }).select("id,url");
+    if (error) { // banco sem migração: colunas antigas, mas AINDA upsert
+      // (o insert puro antigo era o que batia em materials_url_unique).
+      ({ data, error } = await admin.from("materials")
+        .upsert(batch.map(legacyOf), { onConflict: "url" }).select("id,url"));
+    }
+    if (error) { // último recurso linha a linha: um canal ruim não derruba
+      // o lote; existente atualiza pelo id, novo insere, conflito vira update.
+      data = [];
+      for (const r of batch) {
+        const prev = existingByUrl.get(String(r.url));
+        let res = prev
+          ? await admin.from("materials").update(legacyOf(r)).eq("id", prev.id).select("id,url")
+          : await admin.from("materials").insert(legacyOf(r)).select("id,url");
+        if (res.error && !prev)
+          res = await admin.from("materials").update(legacyOf(r))
+            .eq("url", r.url).select("id,url");
+        if (res.error) {
+          const item = items.find((x) => x.url === r.url &&
+            (x.status === "imported" || x.status === "updated"));
+          if (item) { item.status = "unavailable";
+            item.reason = "Ignorado: falha ao gravar (" + res.error.message + "). Registro existente preservado."; }
+        } else (res.data ?? []).forEach((x) => data!.push(x));
+      }
+      error = null;
+    }
+    (data ?? []).forEach((r) => materialIdByUrl.set(normalizeUrl(r.url), r.id));
+  }
+  const summary = summarize(items); // depois da gravação: falha vira ignorado
   let reportId: string | null = null;
   const { data: report } = await admin.from("import_reports").insert({
     filename: String(filename ?? "").slice(0, 200),
-    provider: String(provider ?? "").slice(0, 120), ...summary,
+    provider: providerName, found: summary.found, imported: summary.imported,
+    excluded: summary.excluded, duplicates: summary.duplicates,
+    incompatible: summary.incompatible, unavailable: summary.unavailable,
+    pending_authorization: summary.pending_authorization,
     rights_confirmed: rights, license_note: String(license_note ?? "").slice(0, 500),
     created_by: user.id }).select("id").single();
   reportId = report?.id ?? null;
   if (reportId) {
     for (let i = 0; i < items.length; i += 500) {
       await admin.from("import_items").insert(items.slice(i, i + 500).map((e) => ({
-        report_id: reportId, material_id: materialIdByUrl.get(e.url) ?? null,
+        report_id: reportId, material_id: materialIdByUrl.get(normalizeUrl(e.url)) ?? null,
         name: e.name, category: e.category, group_name: e.group_name,
         logo_url: e.logo_url, tvg_id: e.tvg_id, epg_id: e.epg_id, kind: e.kind,
-        url: e.url, status: e.status, reason: e.reason })));
+        url: e.url, status: e.status === "updated" ? "imported" : e.status,
+        reason: e.reason })));
     }
   }
   if (String(epg_url ?? "").startsWith("https://")) {

@@ -146,11 +146,21 @@ const streamType = (url: string) =>
   /\.m3u8($|\?)/i.test(url) ? "hls" : /\.(mp4|webm|mov|m4v)($|\?)/i.test(url) ? "file" : "stream";
 
 type Classified = Entry & {
-  status: "imported" | "duplicate" | "incompatible" | "unavailable" | "pending_authorization";
+  // imported = novo na grade; updated = URL já existia no Supabase e será
+  // atualizada via UPSERT (sem duplicar, sem apagar o registro);
+  // duplicate = repetida dentro da própria lista (ignorada).
+  status: "imported" | "updated" | "duplicate" | "incompatible" | "unavailable" | "pending_authorization";
   reason: string;
 };
-function classifyRaw(raw: Record<string, unknown>, seen: Set<string>,
-  rightsConfirmed: boolean): Classified {
+// URL do banco pode vir sem normalização (espaço, caixa do host, porta
+// padrão); comparar sempre pelo href normalizado para o dedupe bater
+// com a restrição materials_url_unique.
+function normalizeUrl(v: unknown): string {
+  const s = String(v ?? "").trim();
+  try { return new URL(s).href; } catch { return s; }
+}
+function classifyRaw(raw: Record<string, unknown>, seenInList: Set<string>,
+  rightsConfirmed: boolean, existingUrls: Set<string>): Classified {
   const urlText = String(raw.url ?? "").trim();
   const name = clean(raw.name, 120) || "Sem nome";
   const group = clean(raw.group, 80) || "Geral";
@@ -170,22 +180,28 @@ function classifyRaw(raw: Record<string, unknown>, seen: Set<string>,
     reason: "Transmissão HTTP insegura: o navegador bloqueia (mixed content) em site HTTPS. Peça a mesma transmissão em HTTPS ao fornecedor." };
   if (u.protocol !== "https:") return { ...base, status: "incompatible",
     reason: "Protocolo incompatível (" + u.protocol + "); só HTTPS é aceito." };
-  if (seen.has(u.href)) return { ...base, url: u.href, status: "duplicate",
-    reason: "URL duplicada na lista ou já existente na grade; mantida só a primeira ocorrência." };
-  seen.add(u.href);
+  if (seenInList.has(u.href)) return { ...base, url: u.href, status: "duplicate",
+    reason: "URL duplicada dentro da própria lista; ignorada, mantida só a primeira ocorrência." };
+  seenInList.add(u.href);
+  const alreadyExists = existingUrls.has(u.href);
   if (!rightsConfirmed) return { ...base, url: u.href, status: "pending_authorization",
-    reason: "Pendente de autorização: direitos de distribuição não confirmados. Sem reprodução pública até regularizar." };
+    reason: alreadyExists
+      ? "Pendente de autorização: direitos de distribuição não confirmados. O canal já existente na grade NÃO foi alterado."
+      : "Pendente de autorização: direitos de distribuição não confirmados. Sem reprodução pública até regularizar." };
+  if (alreadyExists) return { ...base, url: u.href, status: "updated",
+    reason: "Já existia na grade: atualizado via UPSERT pela URL (materials_url_unique preservada, sem duplicar nem apagar)." };
   return { ...base, url: u.href, status: "imported",
-    reason: "Importado: HTTPS válido e autorização confirmada pelo admin." };
+    reason: "Adicionado: HTTPS válido e autorização confirmada pelo admin." };
 }
 function parseM3uReport(text: string, rightsConfirmed: boolean,
   existingUrls: Set<string> = new Set()): Classified[] {
   const out: Classified[] = []; let pending: Record<string, unknown> | null = null;
-  const seen = new Set(existingUrls);
+  const seen = new Set<string>();
+  const existing = new Set([...existingUrls].map(normalizeUrl));
   for (const rawLine of String(text).split(/\r?\n/)) {
     const line = rawLine.trim(); if (!line) continue;
     if (line.startsWith("#EXTINF")) {
-      if (pending) out.push(classifyRaw({ ...pending, url: "" }, seen, rightsConfirmed));
+      if (pending) out.push(classifyRaw({ ...pending, url: "" }, seen, rightsConfirmed, existing));
       const comma = line.indexOf(",");
       const attr = (n: string) => line.match(new RegExp(n + '="([^"]*)"'))?.[1] ?? "";
       pending = { name: attr("tvg-name") || (comma >= 0 ? line.slice(line.lastIndexOf(",") + 1) : ""),
@@ -193,12 +209,12 @@ function parseM3uReport(text: string, rightsConfirmed: boolean,
       continue;
     }
     if (line.startsWith("#")) continue;
-    out.push(classifyRaw({ ...(pending ?? {}), url: line }, seen, rightsConfirmed));
+    out.push(classifyRaw({ ...(pending ?? {}), url: line }, seen, rightsConfirmed, existing));
     pending = null;
     if (out.length >= 2000) break;
   }
   if (pending && out.length < 2000)
-    out.push(classifyRaw({ ...pending, url: "" }, seen, rightsConfirmed));
+    out.push(classifyRaw({ ...pending, url: "" }, seen, rightsConfirmed, existing));
   return out;
 }
 function parseJsonReport(text: string, rightsConfirmed: boolean,
@@ -208,25 +224,32 @@ function parseJsonReport(text: string, rightsConfirmed: boolean,
   const list = Array.isArray(data) ? data
     : (d.channels ?? d.items ?? d.videos ?? d.movies ?? d.series ?? d.catalog);
   if (!Array.isArray(list)) return [];
-  const seen = new Set(existingUrls);
+  const seen = new Set<string>();
+  const existing = new Set([...existingUrls].map(normalizeUrl));
   return list.slice(0, 2000).map((item) => {
     const it = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
     return classifyRaw({ name: it.name ?? it.title,
       group: it.group ?? it.category ?? it.genre,
       logo: it.logo ?? it.image ?? it.poster ?? it.thumbnail,
       tvg_id: it.tvg_id ?? it.tvgId ?? it.epg_id ?? it.id,
-      url: it.url ?? it.stream ?? it.link ?? it.src ?? it.file }, seen, rightsConfirmed);
+      url: it.url ?? it.stream ?? it.link ?? it.src ?? it.file }, seen, rightsConfirmed, existing);
   });
 }
 function summarize(items: Classified[]) {
   const count = (s: string) => items.filter((i) => i.status === s).length;
-  const imported = count("imported"), duplicates = count("duplicate"),
+  const added = count("imported"), updated = count("updated"),
+    duplicates = count("duplicate"),
     incompatible = count("incompatible"), unavailable = count("unavailable"),
     pending = count("pending_authorization");
-  return { found: items.length, imported, duplicates, incompatible, unavailable,
-    pending_authorization: pending,
-    excluded: items.length - imported };
+  // imported/excluded mantidos p/ compatibilidade (relatório salvo e telas
+  // antigas): imported = entrou/atualizou na grade; excluded = ignorados.
+  const imported = added + updated;
+  const ignored = items.length - imported;
+  return { found: items.length, added, updated, ignored, imported, duplicates,
+    incompatible, unavailable, pending_authorization: pending,
+    excluded: ignored };
 }
+
 // ---- demo-material/index.ts ----
 // Demonstração por canal com controle no servidor: uma sessão por
 // aparelho (fingerprint com hash) e canal; tempo = demo_seconds do canal.
