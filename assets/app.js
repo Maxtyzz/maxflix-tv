@@ -995,11 +995,24 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
       if (err?.name === "NotAllowedError") ok(); // autoplay barrado: usuário aperta play
     });
     let deadline = null;
-    const armDeadline = () => { clearTimeout(deadline);
+    // Prazo estourado sem primeira imagem NAO declara a fonte morta se
+    // ainda existe a outra rota: troca para ela com prazo cheio. Antes
+    // o deadline chamava fail() direto e o canal vivo (History no PC,
+    // 30/12 18:52) caia em "indisponivel" sem tentar o outro caminho.
+    const armDeadline = (ms) => { clearTimeout(deadline);
       deadline = setTimeout(() => {
-        if (!settled && video.readyState < 2) fail();
-      }, opts.timeoutMs || 30000); };
-    const load = (src, forceNative = false) => { currentSrc = src; armDeadline();
+        if (settled || video.readyState >= 2) return;
+        if (fallbackUrl && !usedFallback && currentSrc !== fallbackUrl) {
+          usedFallback = true; netRetries = 0; mediaRetries = 0;
+          load(fallbackUrl);
+        } else fail();
+      }, ms); };
+    const load = (src, forceNative = false) => { currentSrc = src;
+      // Primeira rota com reserva: teto menor p/ nao ficar preso nela;
+      // rota unica/reserva: prazo cheio (cabe a espera do proxy).
+      armDeadline(fallbackUrl && !usedFallback && src !== fallbackUrl
+        ? Math.min(opts.timeoutMs || 30000, 14000)
+        : (opts.timeoutMs || 30000));
       // "stream" = .ts ou URL sem extensao: o proxy devolve playlist
       // HLS e o Chrome nao toca isso nativo -- tem que ir de Hls.js.
       const wantHls = !forceNative &&
@@ -1086,35 +1099,16 @@ function saveRoutePref(id, route) {
     safeSetLocal("maxflix_route_pref", JSON.stringify(pref));
   } catch { /* preferência é só otimização */ }
 }
-// Corrida curta direto x proxy (so HTTPS): quem responder a playlist
-// primeiro toca. Canal HTTPS com CORS toca direto do navegador dele
-// (no Brasil, perto do fornecedor); sem CORS, o proxy ganha a corrida.
-// Antes era sempre proxy primeiro: se o servidor do proxy nao alcancava
-// o fornecedor, a transmissao morria mesmo com o direto funcionando.
-async function probeManifest(url, ms) {
-  try {
-    const r = await fetch(url, { cache: "no-store",
-      signal: AbortSignal.timeout(ms) });
-    const ok = r.ok;
-    try { await r.body?.cancel(); } catch { /* so o status importa */ }
-    return ok;
-  } catch { return false; }
-}
-function raceRoute(d) {
-  return new Promise((resolve) => {
-    let done = false, fails = 0;
-    const finish = (order) => { if (!done) { done = true; resolve(order); } };
-    const timer = setTimeout(() => finish([d.proxy_url, d.url]), 4500);
-    const wrap = (probe, order) => probe.then((ok) => {
-      if (ok) { clearTimeout(timer); finish(order); }
-      else if (++fails === 2) { clearTimeout(timer);
-        finish([d.proxy_url, d.url]); }
-    });
-    wrap(probeManifest(d.url, 4500), [d.url, d.proxy_url]);
-    wrap(probeManifest(d.proxy_url, 4500), [d.proxy_url, d.url]);
-  });
-}
-async function routeOrder(d, srcId) {
+// SEM sondagem/corrida direto x proxy (History abria no APK e nao no
+// PC, 30/12 18:52): a corrida abria DUAS conexoes ao mesmo tempo no
+// fornecedor (fetch direto + fetch no proxy) e depois o player abria
+// a terceira. Provedor IPTV costuma aceitar 1 conexao por conta/IP:
+// a sondagem queimava a sessao/token e a transmissao de verdade
+// morria. No APK (uma conexao direta) tocava. Agora e uma rota por
+// vez, igual ao nativo: proxy primeiro (resolve CORS/mixed content),
+// direto como reserva se o proxy falhar ou estourar o prazo -- e a
+// rota que provou tocar neste aparelho continua entrando primeiro.
+function routeOrder(d, srcId) {
   if (!d.proxy_url || d.proxy_url === d.url) return [d.url, null];
   // HTTP direto em site HTTPS e mixed content: so o proxy entrega.
   if (!/^https:/i.test(d.url || "")) return [d.proxy_url, null];
@@ -1122,7 +1116,7 @@ async function routeOrder(d, srcId) {
   if (pref === "direct") return [d.url, d.proxy_url];
   if (pref === "proxy") return [d.proxy_url, d.url];
   if (d.type === "file") return [d.url, d.proxy_url];
-  return raceRoute(d);
+  return [d.proxy_url, d.url];
 }
 
 // Player nativo do APK (ExoPlayer): dentro do app, quem toca e a tela
@@ -1188,7 +1182,8 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
       if (!isCurrent()) return null;
       saveSourcePref(item, src.id);
       return { index: idx, total: sources.length, source: src, name: d.name };
-    } catch (e) { lastErr = e; if (!isCurrent()) return null; }
+    } catch (e) { lastErr = e; deliveryCache.delete(String(src.id));
+      if (!isCurrent()) return null; }
   }
   throw lastErr || new Error("sem_fonte");
 }
