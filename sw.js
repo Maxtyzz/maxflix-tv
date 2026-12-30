@@ -1,9 +1,9 @@
 // Service worker MaxFlix: cache só da casca do site. Nunca cacheia API, login,
 // checkout nem URL de material (lista continua só pra assinante ativo).
-const CACHE = "maxflix-v5-admin";
+const CACHE = "maxflix-v7-unificado";
 const SHELL = ["./", "./index.html", "./app.html", "./manifest.webmanifest",
   "./assets/style.css", "./assets/app.js", "./assets/config.js",
-  "./assets/hls.min.js", "./assets/icon-192.png", "./assets/icon-512.png"];
+  "./assets/tmdb-cache.js", "./assets/hls.min.js", "./assets/icon-192.png", "./assets/icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
