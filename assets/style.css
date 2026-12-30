@@ -169,6 +169,9 @@ dialog::backdrop{background:#000c;backdrop-filter:blur(4px)}
 .admin-tab{border-top:1px solid #ffffff1a;padding-top:16px}
 .admin-tab h4{margin:0 0 8px;font-size:20px}
 .admin-tab textarea{width:100%;background:#0d0d12;color:#fff;border:1px solid #ffffff2a;border-radius:12px;padding:12px;font:inherit}
+.admin-advanced{border:1px solid #ffffff2a;border-radius:12px;padding:12px 14px;margin:14px 0;background:#0d0d12}
+.admin-advanced>summary{cursor:pointer;font-weight:700}
+.admin-advanced .admin-advanced{margin:12px 0 4px}
 /* vitrine Filmes/Séries (TMDB) */
 .showcase .searchbar select{background:#0d0d11;border:1px solid #ffffff2c;color:#fff;border-radius:11px;padding:13px 15px}
 .show-hero{position:relative;display:block;border-radius:22px;overflow:hidden;border:1px solid var(--line);min-height:340px;margin-bottom:28px;background:var(--card)}

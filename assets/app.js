@@ -514,7 +514,7 @@ function parseM3ULegacy(content) {
   return items.slice(0, 2000);
 }
 
-const IMPORT_STATUS = { imported: "Importado", duplicate: "Duplicado",
+const IMPORT_STATUS = { imported: "Adicionado", updated: "Atualizado", duplicate: "Duplicado",
   incompatible: "Incompatível", unavailable: "Indisponível",
   pending_authorization: "Pendente de autorização" };
 function parseM3UReport(content, rightsConfirmed, existingUrls = new Set()) {
@@ -576,14 +576,15 @@ function importReportHTML(r) {
     <h4>Relatório de importação — transparência total</h4>
     <div class="dash" style="margin:12px 0">
       <div class="stat"><small>Encontrados</small><b>${r.found}</b></div>
-      <div class="stat"><small>Importados</small><b class="ok">${r.imported}</b></div>
-      <div class="stat"><small>Excluídos</small><b class="bad">${r.excluded}</b></div>
+      <div class="stat"><small>Adicionados</small><b class="ok">${r.added ?? r.imported}</b></div>
+      <div class="stat"><small>Atualizados</small><b>${r.updated || 0}</b></div>
+      <div class="stat"><small>Ignorados</small><b class="bad">${r.ignored ?? r.excluded}</b></div>
       <div class="stat"><small>Duplicados</small><b>${r.duplicates || 0}</b></div>
       <div class="stat"><small>Incompatíveis</small><b>${r.incompatible || 0}</b></div>
       <div class="stat"><small>Indisponíveis</small><b>${r.unavailable || 0}</b></div>
       <div class="stat"><small>Pendentes autorização</small><b>${r.pending_authorization || 0}</b></div>
     </div>
-    <p class="muted">${r.found} encontrados · ${r.imported} importados · ${r.excluded} excluídos com motivo individual abaixo. Pendentes não reproduzem publicamente até regularizar.</p>
+    <p class="muted">${r.found} encontrados · ${r.added ?? r.imported} adicionados · ${r.updated || 0} atualizados (já existiam, sem duplicar) · ${r.ignored ?? r.excluded} ignorados com motivo individual abaixo. Pendentes não reproduzem publicamente até regularizar.</p>
     <div class="searchbar"><input id="import-report-search" placeholder="Buscar no relatório...">
       <select id="import-report-filter" style="width:auto">
         <option value="">Todos os status</option>
@@ -1382,8 +1383,9 @@ async function mountImportAdmin(container) {
     <p class="muted">${esc(report.filename || "lista")} ${report.provider ? "· " + esc(report.provider) : ""}</p>
     <div class="dash" style="margin:12px 0">
       <div class="stat"><small>Encontrados</small><b>${report.found}</b></div>
-      <div class="stat"><small>Importados</small><b class="ok">${report.imported}</b></div>
-      <div class="stat"><small>Excluídos</small><b class="bad">${report.excluded}</b></div>
+      <div class="stat"><small>Adicionados</small><b class="ok">${report.added ?? report.imported}</b></div>
+      <div class="stat"><small>Atualizados</small><b>${report.updated ?? items.filter(i => i.status === "updated").length}</b></div>
+      <div class="stat"><small>Ignorados</small><b class="bad">${report.ignored ?? report.excluded}</b></div>
       <div class="stat"><small>Duplicados</small><b>${report.duplicates || 0}</b></div>
       <div class="stat"><small>Incompatíveis</small><b>${report.incompatible || 0}</b></div>
       <div class="stat"><small>Indisponíveis</small><b>${items.filter(i => i.status === "unavailable").length}</b></div>
@@ -1935,8 +1937,17 @@ function adminPanelHTML() {
         <option value="free">Grátis para todos</option>
         <option value="admin">Só admin (testar antes)</option></select></label>
       <label>Demonstração padrão (segundos)<input name="demo_seconds" type="number" min="10" max="3600" value="60"></label>
-      <label>Nota de licença<input name="license_note" maxlength="500" placeholder="Ex.: conteúdo próprio / licença nº ... (obrigatória se confirmar direitos)"></label>
-      <label class="check"><input type="checkbox" name="rights"> Confirmo autorização comercial para distribuir. Sem marcar, HTTPS entra como <b>pendente de autorização</b>, sem reprodução pública.</label>
+      <details class="admin-advanced" id="import-advanced">
+        <summary>Configurações avançadas</summary>
+        <details class="admin-advanced" id="distribution-rights">
+          <summary>Direitos de distribuição</summary>
+          <p class="muted">Só o administrador vê esta seção. Reutilize a licença já cadastrada do mesmo fornecedor autorizado ou informe uma nova para todos os canais desta importação.</p>
+          <label>Licença já cadastrada (reutilizar)<select name="license_reuse" id="license-reuse">
+            <option value="">Nova nota de licença…</option></select></label>
+          <label>Nota de licença<input name="license_note" maxlength="500" placeholder="Ex.: conteúdo próprio / licença nº ... (obrigatória se confirmar direitos)"></label>
+          <label class="check"><input type="checkbox" name="rights"> Confirmo autorização comercial para distribuir. Sem marcar, HTTPS entra como <b>pendente de autorização</b>, sem reprodução pública.</label>
+        </details>
+      </details>
       <label class="check"><input type="checkbox" name="verify_after"> Verificar transmissões após importar (marca indisponíveis)</label>
       <div id="import-report-slot"></div>
       <label class="check"><input type="checkbox" name="replace"> Substituir lista atual</label>
@@ -2143,6 +2154,47 @@ async function mountCliente() {
     if (b.dataset.adminTab === "suporte") mountSupportAdmin();
     $("#admin-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
   const bct = $("#btn-clients-top"); if (bct) bct.onclick = openAdminClients;
+  // Direitos de distribuição (só admin): reutilizar licença já cadastrada
+  // do mesmo fornecedor. A RPC é admin-only; cliente nunca lê license_note.
+  // Sem a migration rodada, o select fica só com "nova nota" e o fluxo manual segue.
+  const licenseReuse = $("#license-reuse");
+  if (licenseReuse && isAdmin()) {
+    const applyReuse = () => {
+      const opt = licenseReuse.selectedOptions[0];
+      if (!opt?.value) return;
+      const note = document.querySelector('#upload-form [name="license_note"]');
+      const provider = document.querySelector('#upload-form [name="provider"]');
+      if (note) note.value = opt.dataset.note || "";
+      if (provider && !provider.value.trim() && opt.dataset.provider)
+        provider.value = opt.dataset.provider;
+    };
+    licenseReuse.onchange = applyReuse;
+    supa.rpc("admin_license_notes").then(({ data, error }) => {
+      if (error || !Array.isArray(data)) return;
+      data.forEach(r => {
+        const note = String(r.license_note || "").trim(); if (!note) return;
+        const provider = String(r.provider || "").trim();
+        const opt = document.createElement("option");
+        opt.value = provider + "\u0000" + note;
+        opt.dataset.provider = provider; opt.dataset.note = note;
+        opt.textContent = `${provider || "Sem fornecedor"} — ${note}` +
+          (r.channels ? ` (${r.channels} ${r.channels === 1 ? "canal" : "canais"})` : "");
+        licenseReuse.appendChild(opt);
+      });
+      // Fornecedor digitado igual ao de uma licença cadastrada: já sugere ela.
+      const provider = document.querySelector('#upload-form [name="provider"]');
+      if (provider) provider.addEventListener("change", () => {
+        const typed = provider.value.trim().toLowerCase(); if (!typed) return;
+        const match = [...licenseReuse.options].find(o =>
+          (o.dataset.provider || "").trim().toLowerCase() === typed);
+        const note = document.querySelector('#upload-form [name="license_note"]');
+        if (match && note && !note.value.trim()) {
+          licenseReuse.value = match.value; applyReuse();
+          toast("Licença já cadastrada deste fornecedor reutilizada. Confira em Direitos de distribuição.");
+        }
+      });
+    }).catch(() => {});
+  }
   const up = $("#upload-form");
   if (up) up.onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(up); const file = f.get("file");
@@ -2160,8 +2212,21 @@ async function mountCliente() {
         if (!/\.(m3u8?|json)$/i.test(filename)) filename += ".m3u";
       }
       if (!content) return toast("Cole a URL, envie o arquivo ou cole o conteúdo da lista.");
-      if (f.get("rights") === "on" && !String(f.get("license_note") || "").trim())
+      const openRights = () => { ["import-advanced", "distribution-rights"]
+        .forEach(id => { const d = document.getElementById(id); if (d) d.open = true; }); };
+      if (f.get("rights") === "on" && !String(f.get("license_note") || "").trim()) {
+        openRights();
+        up.querySelector('[name="license_note"]')?.focus();
         return toast("Com direitos confirmados, preencha a nota de licença.");
+      }
+      // Licença reutilizada só vale para o mesmo fornecedor autorizado.
+      const reuseOpt = up.querySelector("#license-reuse")?.selectedOptions[0];
+      if (reuseOpt?.value && reuseOpt.dataset.provider &&
+          String(f.get("provider") || "").trim().toLowerCase() !==
+            reuseOpt.dataset.provider.trim().toLowerCase()) {
+        openRights();
+        return toast("A licença reutilizada é de outro fornecedor. Informe o fornecedor dela ou uma nova nota de licença.");
+      }
       const count = (content.match(/#EXTINF/g) || []).length;
       if (status) status.textContent = count ? ` Importando ${count} canais…` : " Importando…";
       let r, fallbackReport = null;
@@ -2190,7 +2255,7 @@ async function mountCliente() {
             const legacy = batch.map(({ name, group_name, logo_url, url, enabled,
               rights_verified_at, license_note }) =>
               ({ name, group_name, logo_url, url, enabled, rights_verified_at, license_note }));
-            ({ error } = await supa.from("materials").insert(legacy));
+            ({ error } = await supa.from("materials").upsert(legacy, { onConflict: "url" }));
           }
           if (error) throw error; inserted += batch.length;
         }
@@ -2201,8 +2266,8 @@ async function mountCliente() {
         localStorage.setItem("maxflix_last_import_report", JSON.stringify(report));
         const slot = $("#import-report-slot");
         if (slot) { slot.innerHTML = importReportHTML(report); mountImportReport(report); }
-        toast(`Importação: ${report.found} encontrados, ${report.imported} importados, ${report.excluded} excluídos.`);
-        if (status) status.textContent = ` Relatório: ${report.found} encontrados · ${report.imported} importados · ${report.excluded} excluídos.`;
+        toast(`Importação: ${report.added ?? report.imported} adicionados, ${report.updated || 0} atualizados, ${report.ignored ?? report.excluded} ignorados.`);
+        if (status) status.textContent = ` Relatório: ${report.found} encontrados · ${report.added ?? report.imported} adicionados · ${report.updated || 0} atualizados · ${report.ignored ?? report.excluded} ignorados.`;
         if (f.get("verify_after") === "on" && report.imported)
           verifyChannels().catch(() => {});
       } else {
