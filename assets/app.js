@@ -3273,17 +3273,6 @@ function adminPanelHTML() {
         <option value="free">Grátis para todos</option>
         <option value="admin">Só admin (testar antes)</option></select></label>
       <label>Demonstração padrão (segundos)<input name="demo_seconds" type="number" min="10" max="3600" value="60"></label>
-      <details class="admin-advanced" id="import-advanced">
-        <summary>Configurações avançadas</summary>
-        <details class="admin-advanced" id="distribution-rights">
-          <summary>Direitos de distribuição</summary>
-          <p class="muted">Só o administrador vê esta seção. Importação técnica é separada da aprovação de direitos: sem confirmar, os canais são cadastrados pendentes (invisíveis ao cliente) e interface/categorias/EPG andam. Uma licença por fornecedor, reutilizável, publica todos os canais dele.</p>
-          <label>Licença já cadastrada (reutilizar)<select name="license_reuse" id="license-reuse">
-            <option value="">Nova nota de licença…</option></select></label>
-          <label>Nota de licença<input name="license_note" maxlength="500" placeholder="Ex.: conteúdo próprio / licença nº ... (opcional, uma por fornecedor)"></label>
-          <label class="check"><input type="checkbox" name="rights"> Confirmo autorização comercial para distribuir e publicar agora. Sem marcar, entra cadastrado como <b>pendente de autorização</b>, invisível ao cliente até aprovar a licença do fornecedor.</label>
-        </details>
-      </details>
       <div id="import-report-slot"></div>
       <label class="check"><input type="checkbox" name="replace"> Substituir lista atual</label>
       <button class="btn" style="margin-top:14px">Importar todas as listas</button>
@@ -3489,47 +3478,6 @@ async function mountCliente() {
     if (b.dataset.adminTab === "suporte") mountSupportAdmin();
     $("#admin-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
   const bct = $("#btn-clients-top"); if (bct) bct.onclick = openAdminClients;
-  // Direitos de distribuição (só admin): reutilizar licença já cadastrada
-  // do mesmo fornecedor. A RPC é admin-only; cliente nunca lê license_note.
-  // Sem a migration rodada, o select fica só com "nova nota" e o fluxo manual segue.
-  const licenseReuse = $("#license-reuse");
-  if (licenseReuse && isAdmin()) {
-    const applyReuse = () => {
-      const opt = licenseReuse.selectedOptions[0];
-      if (!opt?.value) return;
-      const note = document.querySelector('#upload-form [name="license_note"]');
-      const provider = document.querySelector('#upload-form [name="provider"]');
-      if (note) note.value = opt.dataset.note || "";
-      if (provider && !provider.value.trim() && opt.dataset.provider)
-        provider.value = opt.dataset.provider;
-    };
-    licenseReuse.onchange = applyReuse;
-    supa.rpc("admin_license_notes").then(({ data, error }) => {
-      if (error || !Array.isArray(data)) return;
-      data.forEach(r => {
-        const note = String(r.license_note || "").trim(); if (!note) return;
-        const provider = String(r.provider || "").trim();
-        const opt = document.createElement("option");
-        opt.value = provider + "\u0000" + note;
-        opt.dataset.provider = provider; opt.dataset.note = note;
-        opt.textContent = `${provider || "Sem fornecedor"} — ${note}` +
-          (r.channels ? ` (${r.channels} ${r.channels === 1 ? "canal" : "canais"})` : "");
-        licenseReuse.appendChild(opt);
-      });
-      // Fornecedor digitado igual ao de uma licença cadastrada: já sugere ela.
-      const provider = document.querySelector('#upload-form [name="provider"]');
-      if (provider) provider.addEventListener("change", () => {
-        const typed = provider.value.trim().toLowerCase(); if (!typed) return;
-        const match = [...licenseReuse.options].find(o =>
-          (o.dataset.provider || "").trim().toLowerCase() === typed);
-        const note = document.querySelector('#upload-form [name="license_note"]');
-        if (match && note && !note.value.trim()) {
-          licenseReuse.value = match.value; applyReuse();
-          toast("Licença já cadastrada deste fornecedor reutilizada. Confira em Direitos de distribuição.");
-        }
-      });
-    }).catch(() => {});
-  }
   const up = $("#upload-form");
   if (up) up.onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(up);
@@ -3563,16 +3511,6 @@ async function mountCliente() {
       if (!lists.length) throw new Error(failed.join(" · ") || "nenhuma lista legível");
       if (failed.length) toast("Não baixou: " + failed.join(" · ") +
         " — importando as demais.");
-      const openRights = () => { ["import-advanced", "distribution-rights"]
-        .forEach(id => { const d = document.getElementById(id); if (d) d.open = true; }); };
-      // Licença reutilizada só vale para o mesmo fornecedor autorizado.
-      const reuseOpt = up.querySelector("#license-reuse")?.selectedOptions[0];
-      if (reuseOpt?.value && reuseOpt.dataset.provider &&
-          String(f.get("provider") || "").trim().toLowerCase() !==
-            reuseOpt.dataset.provider.trim().toLowerCase()) {
-        openRights();
-        return toast("A licença reutilizada é de outro fornecedor. Informe o fornecedor dela ou uma nova nota de licença.");
-      }
       const count = lists.reduce((n, l) =>
         n + (l.content.match(/#EXTINF/g) || []).length, 0);
       if (status) status.textContent = count
@@ -3629,7 +3567,10 @@ async function mountCliente() {
         if (status && jobs.length > 1)
           status.textContent = ` Importando ${job.filename} — lote ${ji + 1}/${jobs.length}…`;
         const payload = { lists: [{ filename: job.filename, content: job.content }],
-          rights_confirmed: f.get("rights") === "on", license_note: f.get("license_note"),
+          // Sem guia de direitos na importação: fornecedor com licença já
+          // cadastrada publica sozinho no servidor; fornecedor novo entra
+          // pendente e o admin ativa em Canais premium (tirar do invisível).
+          rights_confirmed: false, license_note: "",
           // Substituir só em chamada única: em lotes, o 1º lote apagaria
           // canais que ainda vêm nos lotes seguintes.
           replace: f.get("replace") === "on" && jobs.length === 1,
