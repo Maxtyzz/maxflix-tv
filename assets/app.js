@@ -532,29 +532,22 @@ async function fetchAllMaterials(select,
     return q.range(from, from + 999);
   };
   if (light) {
-    // Sem count exact (contar tambem varre tudo com RLS): lotes de 4
-    // paginas em paralelo ate vir pagina curta. Pagina que estourar o
-    // prazo do banco tenta 1 vez mais antes de desistir.
-    const fetchPage = async (from) => {
+    // Sem count exact (contar tambem varre tudo com RLS) e paginas em
+    // SEQUENCIA: medido em 30/12, 4 paginas em paralelo no banco
+    // pequeno se atropelavam (13s cada) e voltava o statement timeout;
+    // uma por vez cada pagina fica em ~1-2s. Pagina que estourar o
+    // prazo tenta 1 vez mais antes de desistir.
+    const all = [];
+    for (let from = 0; ; from += 1000) {
       let r = await page(from);
       if (r.error) {
         await new Promise((ok) => setTimeout(ok, 800));
         r = await page(from);
       }
-      return r;
-    };
-    const all = [];
-    for (let base = 0; ; base += 4000) {
-      const starts = [base, base + 1000, base + 2000, base + 3000];
-      const batch = await Promise.all(starts.map(fetchPage));
-      let short = false;
-      for (const r of batch) {
-        if (r.error) return { data: null, error: r.error };
-        all.push(...(r.data || []));
-        if ((r.data || []).length < 1000) short = true;
-      }
+      if (r.error) return { data: null, error: r.error };
+      all.push(...(r.data || []));
       if (onProgress) onProgress(all.length);
-      if (short) break;
+      if ((r.data || []).length < 1000) break;
     }
     return { data: all, error: null };
   }
@@ -3106,7 +3099,7 @@ async function loadAdminChannels(onProgress = null) {
     // a consulta principal; o fallback antigo, sem filtro de kind e
     // ordenando os ~21 mil itens, estourava o statement timeout e a
     // tela mostrava só o erro (30/12 20:30). light = ordem por id,
-    // sem count exact, lotes paralelos (ver fetchAllMaterials).
+    // sem count exact, paginas em sequencia (ver fetchAllMaterials).
     fetchAllMaterials(
       "id,name,group_name,logo_url,enabled,epg_id,tvg_id,category,kind," +
       "provider,demo_enabled,demo_seconds,access_level,import_status,block_reason",
