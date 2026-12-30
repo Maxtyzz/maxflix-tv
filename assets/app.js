@@ -406,6 +406,10 @@ function autoCategory(name, group) {
   return group && group !== "Geral" ? group : "Entretenimento";
 }
 function inferKind(i) {
+  // O kind gravado no banco manda: canal ao vivo de filmes/séries
+  // (ex.: Pluto TV Cine/Séries, kind=channel) NÃO vira filme/série
+  // só pelo nome/grupo — inferir só quando o banco não informou.
+  if (["channel", "movie", "series"].includes(i.kind)) return i.kind;
   const t = ((i.group_name || "") + " " + (i.category || "") + " " + (i.name || ""))
     .toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   // Canal de filme (ex.: Telecine/HBO no grupo Filmes) é CANAL, vai para Canais.
