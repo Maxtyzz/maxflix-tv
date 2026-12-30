@@ -4,6 +4,42 @@ import { cors, json } from "../_shared/plans.ts";
 // Verificação periódica das transmissões: admin logado ou cron com
 // header x-cron-secret = CHANNEL_CHECK_SECRET. Atualiza disponibilidade,
 // last_checked_at e o histórico channel_health_checks. Nunca devolve URL.
+//
+// Tempo limitado de propósito: verificar 200 canais em lotes de 10 com
+// timeout de 8s por canal passava de 160s no pior caso e a requisição
+// morria no gateway ("Failed to send a request to the Edge Function"),
+// mesmo com a função publicada. Agora: 5s por canal cobrindo também a
+// leitura do corpo (só os primeiros bytes), 20 em paralelo e teto geral
+// de 55s — se estourar, devolve resultado parcial em vez de cair.
+const PROBE_TIMEOUT_MS = 5000;
+const BATCH_DEADLINE_MS = 55000;
+const CONCURRENCY = 20;
+async function probe(url: string): Promise<{ ok: boolean; http: number; err: string }> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
+  try {
+    const r = await fetch(url, { method: "GET", signal: ctrl.signal,
+      headers: { Range: "bytes=0-2048" }, redirect: "follow" });
+    let text = "";
+    if (/\.m3u8($|\?)/i.test(url) && r.body) {
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      while (text.length < 4096) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += dec.decode(value, { stream: true });
+      }
+      try { await reader.cancel(); } catch { /* ignore */ }
+    } else {
+      try { await r.body?.cancel(); } catch { /* ignore */ }
+    }
+    const ok = r.ok && (!text || text.includes("#EXTM3U"));
+    return { ok, http: r.status, err: ok ? "" : "HTTP " + r.status };
+  } catch (e) {
+    return { ok: false, http: 0,
+      err: String((e as Error)?.message ?? e).slice(0, 200) };
+  } finally { clearTimeout(timer); }
+}
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
@@ -34,17 +70,11 @@ Deno.serve(async (req) => {
           ? "Transmissão HTTP insegura: o navegador bloqueia (mixed content) em site HTTPS. Peça a mesma transmissão em HTTPS ao fornecedor."
           : "URL incompatível; só HTTPS sem usuário/senha é aceito.";
     } else {
-      try {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 8000);
-        const r = await fetch(item.url, { headers: { Range: "bytes=0-2048" },
-          signal: ctrl.signal, redirect: "follow" });
-        clearTimeout(timer); http = r.status;
-        const text = /\.m3u8($|\?)/i.test(item.url) ? await r.text().catch(() => "") : "";
-        availability = r.ok && (!text || text.includes("#EXTM3U")) ? "online" : "offline";
-        try { await r.body?.cancel(); } catch { /* ignore */ }
-      } catch (e) { availability = "offline";
-        reason = "Indisponível na revalidação: " + String((e as Error)?.message ?? e).slice(0, 160); }
+      const p = await probe(item.url);
+      http = p.http;
+      availability = p.ok ? "online" : "offline";
+      if (!p.ok && p.err && !p.err.startsWith("HTTP "))
+        reason = "Indisponível na revalidação: " + p.err.slice(0, 160);
       if (availability === "offline" && item.status === "imported") {
         status = "unavailable";
         if (!reason.startsWith("Indisponível"))
@@ -74,29 +104,25 @@ Deno.serve(async (req) => {
   if (error) return json({ error: "list_failed" }, 500);
   let online = 0, offline = 0;
   const results: Record<string, unknown>[] = [];
-  for (let i = 0; i < (items ?? []).length; i += 10) {
-    await Promise.all((items ?? []).slice(i, i + 10).map(async (m) => {
-      const started = Date.now(); let status = "offline", http = 0, err = "";
-      try {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 8000);
-        const r = await fetch(m.url, { method: "GET", signal: ctrl.signal,
-          headers: { Range: "bytes=0-2048" }, redirect: "follow" });
-        clearTimeout(timer); http = r.status;
-        const text = /\.m3u8($|\?)/i.test(m.url) ? await r.text().catch(() => "") : "";
-        status = r.ok && (!text || text.includes("#EXTM3U")) ? "online" : "offline";
-        if (status === "offline") err = "HTTP " + http;
-        try { await r.body?.cancel(); } catch { /* ignore */ }
-      } catch (e) { err = String((e as Error)?.message ?? e).slice(0, 200); }
+  const deadline = Date.now() + BATCH_DEADLINE_MS;
+  const list = items ?? [];
+  for (let i = 0; i < list.length; i += CONCURRENCY) {
+    if (Date.now() > deadline) break; // parcial: resto fica p/ próxima rodada
+    await Promise.all(list.slice(i, i + CONCURRENCY).map(async (m) => {
+      const started = Date.now();
+      const p = await probe(m.url);
+      const status = p.ok ? "online" : "offline";
       const latency = Date.now() - started;
       if (status === "online") online++; else offline++;
       await admin.from("materials").update({ availability: status,
-        last_checked_at: new Date().toISOString(), check_error: err || null,
+        last_checked_at: new Date().toISOString(), check_error: p.err || null,
         updated_at: new Date().toISOString() }).eq("id", m.id);
       await admin.from("channel_health_checks").insert({ material_id: m.id,
-        status, http_status: http || null, latency_ms: latency, error: err || null });
-      results.push({ id: m.id, name: m.name, status, http_status: http, latency_ms: latency });
+        status, http_status: p.http || null, latency_ms: latency, error: p.err || null });
+      results.push({ id: m.id, name: m.name, status, http_status: p.http, latency_ms: latency });
     }));
   }
-  return json({ ok: true, checked: results.length, online, offline, results });
+  return json({ ok: true, checked: results.length, online, offline,
+    partial: results.length < list.length,
+    remaining: list.length - results.length, results });
 });

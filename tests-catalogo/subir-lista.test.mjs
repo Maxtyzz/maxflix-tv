@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseM3uReport, parseJsonReport, summarize }
+import { parseM3uReport, parseJsonReport, summarize, mergeReports }
   from "../supabase/functions/_shared/catalog.ts";
 
 const fn = readFileSync(new URL(
@@ -80,4 +80,43 @@ test("bundle sem import relativo/remoto e com a lógica nova", () => {
   assert.doesNotMatch(bundle, /from\s+["']\.\.?\//);
   assert.doesNotMatch(bundle, /raw\.githubusercontent/);
   assert.match(bundle, /status: "updated"/);
+});
+
+const LISTA2 = `#EXTM3U
+#EXTINF:-1 tvg-id="c" tvg-logo="https://x.com/c.png" group-title="Geral",Canal Novo
+https://cdn.exemplo.com/novo.m3u8
+#EXTINF:-1 tvg-id="d" group-title="Geral",Outro Canal
+https://cdn.exemplo.com/outro.m3u8
+#EXTINF:-1 tvg-id="b" group-title="Geral",Canal Existente reserva
+https://cdn.exemplo.com/existente-reserva.m3u8
+`;
+
+test("várias listas ao mesmo tempo somam, sem duplicar URL entre listas", () => {
+  const existing = new Set(["https://cdn.exemplo.com/existente.m3u8"]);
+  const items = mergeReports([
+    parseM3uReport(M3U, true, existing),
+    parseM3uReport(LISTA2, true, existing),
+  ]);
+  const s = summarize(items);
+  // lista1: novo+existente+repetido+http; lista2: mesmo novo (dup entre
+  // listas, fica a ocorrência com logo), outro novo, reserva do existente
+  assert.equal(s.found, 7);
+  assert.equal(s.added, 3);      // novo, outro, reserva
+  assert.equal(s.updated, 1);    // existente
+  assert.equal(s.duplicates, 2); // repetido na lista1 + URL repetida entre listas
+  assert.equal(s.incompatible, 1);
+  const novo = items.find((i) => i.url.endsWith("/novo.m3u8") && i.status === "imported");
+  assert.equal(novo.logo_url, "https://x.com/c.png"); // melhor ocorrência
+});
+
+test("backend aceita lists[] e frontend manda várias de uma vez", () => {
+  for (const src of [fn, bundle]) {
+    assert.match(src, /body\.lists/);
+    assert.match(src, /mergeReports\(lists\.map/);
+    assert.match(src, /lists: lists\.length/);
+  }
+  assert.match(app, /name="list_urls"/);
+  assert.match(app, /multiple/);
+  assert.match(app, /Promise\.allSettled/);
+  assert.match(app, /fn\("subir-lista", \{ lists,/);
 });

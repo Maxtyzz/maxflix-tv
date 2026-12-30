@@ -1,6 +1,6 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { cors, json } from "../_shared/plans.ts";
-import { normalizeUrl, parseJsonReport, parseM3uReport, summarize } from "../_shared/catalog.ts";
+import { mergeReports, normalizeUrl, parseJsonReport, parseM3uReport, summarize } from "../_shared/catalog.ts";
 
 // Importador com relatório completo e transparência total: cada item
 // encontrado é classificado (importado, duplicado, incompatível,
@@ -25,9 +25,19 @@ Deno.serve(async (req) => {
   const rights = rights_confirmed === true;
   if (rights && !String(license_note ?? "").trim())
     return json({ error: "license_note_required" }, 400);
-  const name = String(filename ?? "").toLowerCase();
-  const isM3u = /\.(m3u8?|txt)$/.test(name), isJson = name.endsWith(".json");
-  if (!isM3u && !isJson) return json({ error: "invalid_file" }, 400);
+  // Uma lista (filename/content, formato antigo) OU várias ao mesmo tempo
+  // (lists: [{filename, content}]): todas somam numa importação só.
+  const rawLists = Array.isArray(body.lists) && body.lists.length
+    ? body.lists.slice(0, 20)
+    : [{ filename, content }];
+  const lists = rawLists.map((l: Record<string, unknown>) => ({
+    filename: String(l?.filename ?? "lista.m3u"),
+    content: String(l?.content ?? "") }))
+    .filter((l) => l.content.trim());
+  const validList = (n: string) => /\.(m3u8?|txt|json)$/.test(n.toLowerCase());
+  if (!lists.length || lists.some((l) => !validList(l.filename)))
+    return json({ error: "invalid_file" }, 400);
+  const reportFilename = lists.map((l) => l.filename).join(" + ").slice(0, 200);
   if (replace === true) // só quando o admin marca "substituir" explicitamente
     await admin.from("materials").delete().neq("id", "00000000-0000-0000-0000-000000000000");
   // Compara com TODOS os registros existentes (paginado: o PostgREST corta
@@ -49,9 +59,11 @@ Deno.serve(async (req) => {
       if (!data || data.length < 1000) break;
     }
   }
-  const items = isM3u
-    ? parseM3uReport(String(content ?? ""), rights, new Set(existingByUrl.keys()))
-    : parseJsonReport(String(content ?? ""), rights, new Set(existingByUrl.keys()));
+  const existingSet = new Set(existingByUrl.keys());
+  const items = mergeReports(lists.map((l) =>
+    l.filename.toLowerCase().endsWith(".json")
+      ? parseJsonReport(l.content, rights, existingSet)
+      : parseM3uReport(l.content, rights, existingSet)));
   if (!items.length) return json({ error: "empty_catalog" }, 400);
   const access = ["subscriber", "admin", "free"].includes(access_level) ? access_level : "subscriber";
   const seconds = Math.min(3600, Math.max(10, Number(demo_seconds) || 60));
@@ -123,7 +135,7 @@ Deno.serve(async (req) => {
   const summary = summarize(items); // depois da gravação: falha vira ignorado
   let reportId: string | null = null;
   const { data: report } = await admin.from("import_reports").insert({
-    filename: String(filename ?? "").slice(0, 200),
+    filename: reportFilename,
     provider: providerName, found: summary.found, imported: summary.imported,
     excluded: summary.excluded, duplicates: summary.duplicates,
     incompatible: summary.incompatible, unavailable: summary.unavailable,
@@ -145,7 +157,7 @@ Deno.serve(async (req) => {
     await admin.from("settings").upsert(
       { key: "epg_url", value: String(epg_url).slice(0, 500) }, { onConflict: "key" });
   }
-  return json({ ok: true, report_id: reportId, ...summary,
+  return json({ ok: true, report_id: reportId, lists: lists.length, ...summary,
     categories: [...new Set(items.map((i) => i.category))],
     with_logo: items.filter((i) => i.logo_url).length,
     with_epg_id: items.filter((i) => i.epg_id).length,

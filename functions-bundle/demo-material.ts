@@ -249,6 +249,34 @@ function summarize(items: Classified[]) {
     incompatible, unavailable, pending_authorization: pending,
     excluded: ignored };
 }
+// Várias listas importadas AO MESMO TEMPO: junta os relatórios de todas,
+// somando os canais. URL repetida entre listas entra uma vez só (fica a
+// ocorrência com mais dados: logo/tvg-id). Canal igual com URL diferente
+// fica como reserva no banco; na grade a exibição colapsa duplicados pelo
+// nome/tvg-id e mostra só o melhor (online > logo > HD), sem dois iguais.
+function mergeReports(reports: Classified[][]): Classified[] {
+  const out: Classified[] = [];
+  const posByUrl = new Map<string, number>();
+  const quality = (i: Classified) =>
+    (i.logo_url ? 20 : 0) + (i.tvg_id || i.epg_id ? 10 : 0) +
+    (/4k|uhd|2160/i.test(i.name) ? 8 : /fhd|1080/i.test(i.name) ? 6
+      : /\bhd\b|720/i.test(i.name) ? 4 : 0);
+  for (const items of reports) for (const item of items) {
+    const trackable = ["imported", "updated", "pending_authorization"]
+      .includes(item.status);
+    const pos = trackable ? posByUrl.get(item.url) : undefined;
+    if (pos === undefined) {
+      if (trackable) posByUrl.set(item.url, out.length);
+      out.push(item); continue;
+    }
+    const prev = out[pos];
+    const dup = (i: Classified): Classified => ({ ...i, status: "duplicate",
+      reason: "Mesma URL já veio em outra lista desta importação; mantida só a melhor ocorrência, sem duplicar." });
+    if (quality(item) > quality(prev)) { out[pos] = item; out.push(dup(prev)); }
+    else out.push(dup(item));
+  }
+  return out;
+}
 
 // ---- demo-material/index.ts ----
 // Demonstração por canal com controle no servidor: uma sessão por

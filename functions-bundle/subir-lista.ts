@@ -250,6 +250,35 @@ function summarize(items: Classified[]) {
     excluded: ignored };
 }
 
+// Várias listas importadas AO MESMO TEMPO: junta os relatórios de todas,
+// somando os canais. URL repetida entre listas entra uma vez só (fica a
+// ocorrência com mais dados: logo/tvg-id). Canal igual com URL diferente
+// fica como reserva no banco; na grade a exibição colapsa duplicados pelo
+// nome/tvg-id e mostra só o melhor (online > logo > HD), sem dois iguais.
+function mergeReports(reports: Classified[][]): Classified[] {
+  const out: Classified[] = [];
+  const posByUrl = new Map<string, number>();
+  const quality = (i: Classified) =>
+    (i.logo_url ? 20 : 0) + (i.tvg_id || i.epg_id ? 10 : 0) +
+    (/4k|uhd|2160/i.test(i.name) ? 8 : /fhd|1080/i.test(i.name) ? 6
+      : /\bhd\b|720/i.test(i.name) ? 4 : 0);
+  for (const items of reports) for (const item of items) {
+    const trackable = ["imported", "updated", "pending_authorization"]
+      .includes(item.status);
+    const pos = trackable ? posByUrl.get(item.url) : undefined;
+    if (pos === undefined) {
+      if (trackable) posByUrl.set(item.url, out.length);
+      out.push(item); continue;
+    }
+    const prev = out[pos];
+    const dup = (i: Classified): Classified => ({ ...i, status: "duplicate",
+      reason: "Mesma URL já veio em outra lista desta importação; mantida só a melhor ocorrência, sem duplicar." });
+    if (quality(item) > quality(prev)) { out[pos] = item; out.push(dup(prev)); }
+    else out.push(dup(item));
+  }
+  return out;
+}
+
 // ---- subir-lista/index.ts ----
 // Importador com relatório completo e transparência total: cada item
 // encontrado é classificado (importado, duplicado, incompatível,
@@ -274,9 +303,19 @@ Deno.serve(async (req) => {
   const rights = rights_confirmed === true;
   if (rights && !String(license_note ?? "").trim())
     return json({ error: "license_note_required" }, 400);
-  const name = String(filename ?? "").toLowerCase();
-  const isM3u = /\.(m3u8?|txt)$/.test(name), isJson = name.endsWith(".json");
-  if (!isM3u && !isJson) return json({ error: "invalid_file" }, 400);
+  // Uma lista (filename/content, formato antigo) OU várias ao mesmo tempo
+  // (lists: [{filename, content}]): todas somam numa importação só.
+  const rawLists = Array.isArray(body.lists) && body.lists.length
+    ? body.lists.slice(0, 20)
+    : [{ filename, content }];
+  const lists = rawLists.map((l: Record<string, unknown>) => ({
+    filename: String(l?.filename ?? "lista.m3u"),
+    content: String(l?.content ?? "") }))
+    .filter((l) => l.content.trim());
+  const validList = (n: string) => /\.(m3u8?|txt|json)$/.test(n.toLowerCase());
+  if (!lists.length || lists.some((l) => !validList(l.filename)))
+    return json({ error: "invalid_file" }, 400);
+  const reportFilename = lists.map((l) => l.filename).join(" + ").slice(0, 200);
   if (replace === true) // só quando o admin marca "substituir" explicitamente
     await admin.from("materials").delete().neq("id", "00000000-0000-0000-0000-000000000000");
   // Compara com TODOS os registros existentes (paginado: o PostgREST corta
@@ -298,9 +337,11 @@ Deno.serve(async (req) => {
       if (!data || data.length < 1000) break;
     }
   }
-  const items = isM3u
-    ? parseM3uReport(String(content ?? ""), rights, new Set(existingByUrl.keys()))
-    : parseJsonReport(String(content ?? ""), rights, new Set(existingByUrl.keys()));
+  const existingSet = new Set(existingByUrl.keys());
+  const items = mergeReports(lists.map((l) =>
+    l.filename.toLowerCase().endsWith(".json")
+      ? parseJsonReport(l.content, rights, existingSet)
+      : parseM3uReport(l.content, rights, existingSet)));
   if (!items.length) return json({ error: "empty_catalog" }, 400);
   const access = ["subscriber", "admin", "free"].includes(access_level) ? access_level : "subscriber";
   const seconds = Math.min(3600, Math.max(10, Number(demo_seconds) || 60));
@@ -372,7 +413,7 @@ Deno.serve(async (req) => {
   const summary = summarize(items); // depois da gravação: falha vira ignorado
   let reportId: string | null = null;
   const { data: report } = await admin.from("import_reports").insert({
-    filename: String(filename ?? "").slice(0, 200),
+    filename: reportFilename,
     provider: providerName, found: summary.found, imported: summary.imported,
     excluded: summary.excluded, duplicates: summary.duplicates,
     incompatible: summary.incompatible, unavailable: summary.unavailable,
@@ -394,7 +435,7 @@ Deno.serve(async (req) => {
     await admin.from("settings").upsert(
       { key: "epg_url", value: String(epg_url).slice(0, 500) }, { onConflict: "key" });
   }
-  return json({ ok: true, report_id: reportId, ...summary,
+  return json({ ok: true, report_id: reportId, lists: lists.length, ...summary,
     categories: [...new Set(items.map((i) => i.category))],
     with_logo: items.filter((i) => i.logo_url).length,
     with_epg_id: items.filter((i) => i.epg_id).length,
