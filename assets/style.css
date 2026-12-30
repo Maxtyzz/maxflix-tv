@@ -245,3 +245,13 @@ dialog::backdrop{background:#000c;backdrop-filter:blur(4px)}
 .table-wrap{overflow-x:auto}
 .fin-table{width:100%;border-collapse:collapse;min-width:560px}
 .fin-table th,.fin-table td{padding:10px;border-bottom:1px solid var(--line);text-align:left}
+
+/* Área +18: premium, discreta, preto/vermelho */
+.adult-gate{max-width:520px;margin:24px auto;text-align:left}
+.adult-badge{display:inline-flex;align-items:center;justify-content:center;width:64px;height:64px;
+  border:2px solid #EF233C;border-radius:50%;color:#FF4055;font-family:Outfit,sans-serif;
+  font-weight:900;font-size:22px;margin-bottom:14px;background:rgba(239,35,60,.08)}
+.adult-badge.small{width:auto;height:auto;border-radius:999px;padding:4px 12px;font-size:14px;margin:0}
+.adult-bar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+.adult-bar .outline{margin-left:auto}
+.adult-page .poster-art{background:#121218}

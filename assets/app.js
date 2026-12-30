@@ -1595,6 +1595,7 @@ function adminPanelHTML() {
       <button class="btn" data-admin-tab="tmdb">🎬 Metadados TMDB</button>
       <button class="btn" data-admin-tab="financeiro">💰 Financeiro</button>
       <button class="btn" data-admin-tab="testes">⏱ Testes gratuitos</button>
+      <button class="btn" data-admin-tab="adulto">🔞 Área +18</button>
       <button class="outline" id="btn-clients-top">Clientes e revendedores</button>
     </div>
 
@@ -1692,6 +1693,20 @@ function adminPanelHTML() {
       <div id="trial-metrics"><p class="muted">Abra esta aba para carregar as métricas.</p></div>
     </div>
 
+    <div class="admin-tab" id="admin-tab-adulto" hidden>
+      <h4>Área +18 — addons adultos autorizados</h4>
+      <p class="muted">Catálogo isolado dos demais: só assinante ativo maior de idade, com PIN, vê as capas. Reprodução só addon ativado <b>e</b> com autorização comercial confirmada.</p>
+      <form id="adult-addon-form">
+      <label>URL do manifest +18<input name="manifest_url" type="url" required placeholder="https://.../manifest.json"></label>
+      <label>Nome (opcional)<input name="addon_name" maxlength="80"></label>
+      <label>Nota de licença<input name="license_note" maxlength="500" placeholder="Ex.: licença comercial nº ..."></label>
+      <label class="check"><input type="checkbox" name="rights"> Confirmo autorização comercial para distribuição</label>
+      <label class="check"><input type="checkbox" name="enabled"> Ativar já</label>
+      <button class="btn" style="margin-top:14px">Adicionar addon +18</button>
+      <span class="muted" id="adult-addon-status"></span></form>
+      <div id="adult-addon-list"><p class="muted">Abra esta aba para carregar.</p></div>
+    </div>
+
     <div class="admin-tab" id="admin-tab-tmdb" hidden>
       <h4>Metadados TMDB (Filmes e Séries)</h4>
       <p class="muted">A vitrine já funciona com o cache gerado. Para atualizar capas, notas e busca direto do TMDB em pt-BR, cole <b>sua chave de API TMDB</b>. Ela fica <b>só neste navegador</b>, nunca no código público do site.</p>
@@ -1729,6 +1744,7 @@ async function pageCliente() {
     <p><a class="btn" href="#/planos">${activeSub() ? "Renovar assinatura" : "Assinar agora"}</a>
     <a class="outline" href="#/aplicativos">Aplicativos</a>
     <button class="outline" id="btn-reseller">Revendedor</button>
+    <a class="outline" href="#/adulto">Área +18</a>
     ${isAdmin() ? '<button class="outline" id="btn-clients">Clientes e revendedores</button>' : ""}
     <button class="outline" id="logout">Sair</button></p>
     ${!isAdmin() && activeSub() && days <= 7 ? `<div class="pay-status wait"><b>Sua assinatura vence em ${days} ${days === 1 ? "dia" : "dias"}.</b> Renove quando quiser; o novo período soma ao que ainda resta.</div>` : ""}
@@ -1762,6 +1778,7 @@ async function mountCliente() {
     if (b.dataset.adminTab === "addon") mountAddonAdmin();
     if (b.dataset.adminTab === "financeiro") mountFinanceiro();
     if (b.dataset.adminTab === "testes") mountTrialAdmin();
+    if (b.dataset.adminTab === "adulto") mountAdultAdmin();
     $("#admin-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
   const bct = $("#btn-clients-top"); if (bct) bct.onclick = openAdminClients;
   const up = $("#upload-form");
@@ -1855,6 +1872,16 @@ async function mountCliente() {
                     : "Addon registrado (não consegui validar o manifest daqui).");
     if (status) status.textContent = error ? " Salvo neste navegador." : " Salvo para o site.";
     render(); };
+  const aaf = $("#adult-addon-form");
+  if (aaf) aaf.onsubmit = async (e) => { e.preventDefault();
+    const f = new FormData(aaf); const st = $("#adult-addon-status");
+    try { const r = await fn("area-adulta", { action: "admin_add",
+        manifest_url: f.get("manifest_url"), name: f.get("addon_name"),
+        license_note: f.get("license_note"), rights_confirmed: f.get("rights") === "on",
+        enabled: f.get("enabled") === "on" });
+      toast("Addon +18 " + r.addon.name + " adicionado.");
+      if (st) st.textContent = " Salvo."; mountAdultAdmin();
+    } catch (err) { if (st) st.textContent = " Falhou: " + err.message; } };
   document.querySelectorAll("[data-addon-remove]").forEach(b => b.onclick = async () => {
     const list = savedAddons(); list.splice(Number(b.dataset.addonRemove), 1);
     localStorage.setItem("maxflix_addons", JSON.stringify(list));
@@ -2308,9 +2335,206 @@ async function mountTrialAdmin() {
   load();
 }
 
+
+/* ---------- área +18 separada (PIN backend, catálogo isolado) ---------- */
+let adultToken = null, adultIdleTimer = null, adultRails = [];
+function lockAdult(silent) {
+  const token = adultToken; adultToken = null; adultRails = [];
+  clearTimeout(adultIdleTimer); adultIdleTimer = null;
+  if (token && user) fn("area-adulta", { action: "lock", session_token: token }).catch(() => {});
+  if (!silent && route() === "adulto") render();
+}
+function armAdultIdle() {
+  clearTimeout(adultIdleTimer);
+  adultIdleTimer = setTimeout(() => { lockAdult(true);
+    toast("Área +18 bloqueada por inatividade."); if (route() === "adulto") render();
+  }, 5 * 60 * 1000);
+}
+["pointerdown","keydown","touchstart"].forEach(ev =>
+  addEventListener(ev, () => { if (adultToken && route() === "adulto") armAdultIdle(); }, { passive: true }));
+function pageAdulto() {
+  return `<section class="page wrap section adult-page">
+    <div class="section-head"><div class="eyebrow">Área exclusiva · +18</div>
+    <h2>Conteúdo adulto</h2>
+    <p>Área separada, discreta e protegida por PIN. Nada aparece antes do desbloqueio.</p></div>
+    <div id="adult-box"><p class="muted">Conferindo seu acesso…</p></div>
+  </section>`;
+}
+const pinField = (name, label) =>
+  `<label class="formfield">${label}<input name="${name}" type="password" inputmode="numeric"
+    pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="••••"></label>`;
+async function mountAdulto() {
+  const box = $("#adult-box"); if (!box) return;
+  if (!user) { box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
+      <h3>Entre para continuar</h3><p class="muted">A área +18 exige conta, assinatura ativa e PIN pessoal.</p>
+      <button class="btn" id="adult-login">Entrar</button></div>`;
+    $("#adult-login").onclick = () => openAccount("login"); return; }
+  let st;
+  try { st = await fn("area-adulta", { action: "status" }); }
+  catch { box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
+      <h3>Área +18 em ativação</h3><p class="muted">Publique a Edge Function area-adulta e rode a migração da área adulta para liberar.</p></div>`; return; }
+  if (!st.entitled) { box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
+      <h3>Assinatura ativa necessária</h3>
+      <p class="muted">A área +18 é exclusiva para assinantes ativos maiores de 18 anos.</p>
+      <a class="btn" href="#/planos">Ver planos</a></div>`; return; }
+  if (adultToken) return mountAdultCatalog(box);
+  if (!st.has_pin) {
+    box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
+      <h3>Primeiro acesso</h3>
+      <p class="muted">Confirme sua maioridade e crie um PIN pessoal de 4 dígitos. Ele fica salvo com hash no servidor, nunca em texto puro.</p>
+      <form id="adult-setup">
+      <label class="check"><input type="checkbox" name="age" required> Declaro que sou maior de 18 anos e titular desta conta</label>
+      ${pinField("pin", "Crie seu PIN (4 dígitos)")}${pinField("pin2", "Confirme o PIN")}
+      <button class="btn auth-submit">CRIAR PIN E CONTINUAR</button></form></div>`;
+    $("#adult-setup").onsubmit = async (e) => { e.preventDefault();
+      const f = new FormData(e.target);
+      if (f.get("pin") !== f.get("pin2")) return toast("Os PINs não conferem.");
+      try { await fn("area-adulta", { action: "setup", age_confirmed: true,
+          pin: f.get("pin"), pin_confirm: f.get("pin2") });
+        toast("PIN criado. Digite ele para desbloquear."); render();
+      } catch (err) { toast("Não foi possível criar o PIN: " + err.message); } };
+    return;
+  }
+  box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
+    <h3>Digite seu PIN</h3>
+    <p class="muted">Bloqueia sozinho ao sair desta guia ou após 5 minutos sem uso. ${st.locked ? "Muitas tentativas: aguarde o desbloqueio ou recupere o PIN." : ""}</p>
+    <form id="adult-unlock">${pinField("pin", "PIN de 4 dígitos")}
+    <button class="btn auth-submit">DESBLOQUEAR</button></form>
+    <button class="text-btn" id="adult-recover">Esqueci meu PIN</button></div>`;
+  $("#adult-unlock").onsubmit = async (e) => { e.preventDefault();
+    const f = new FormData(e.target);
+    try { const r = await fn("area-adulta", { action: "unlock", pin: f.get("pin") });
+      adultToken = r.session_token; armAdultIdle(); mountAdultCatalog(box);
+    } catch (err) { const m = String(err.message || "");
+      toast(m.includes("pin_locked") ? "PIN bloqueado por tentativas. Aguarde 15 minutos ou recupere."
+        : "PIN incorreto."); } };
+  $("#adult-recover").onclick = () => {
+    box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
+      <h3>Recuperar PIN</h3>
+      <p class="muted">Confirme a senha da sua conta e crie um novo PIN.</p>
+      <form id="adult-recover-form">
+      <label class="formfield">Senha da conta<input name="password" type="password" required autocomplete="current-password"></label>
+      ${pinField("pin", "Novo PIN (4 dígitos)")}${pinField("pin2", "Confirme o novo PIN")}
+      <button class="btn auth-submit">TROCAR PIN</button></form>
+      <button class="text-btn" id="adult-back">Voltar</button></div>`;
+    $("#adult-back").onclick = render;
+    $("#adult-recover-form").onsubmit = async (e) => { e.preventDefault();
+      const f = new FormData(e.target);
+      if (f.get("pin") !== f.get("pin2")) return toast("Os PINs não conferem.");
+      try { await fn("area-adulta", { action: "recover", password: f.get("password"),
+          pin: f.get("pin"), pin_confirm: f.get("pin2") });
+        toast("PIN trocado. Digite o novo PIN para entrar."); render();
+      } catch { toast("Senha incorreta ou PIN inválido."); } };
+  };
+}
+async function mountAdultCatalog(box) {
+  box.innerHTML = `<div class="adult-bar"><span class="adult-badge small">+18</span>
+      <span class="muted">Área desbloqueada · bloqueia ao sair ou em 5 min sem uso</span>
+      <button class="outline small" id="adult-lock">Bloquear agora</button></div>
+    <div class="searchbar"><input id="adult-search" placeholder="Buscar no catálogo +18..."></div>
+    <div class="chips" id="adult-cats"></div>
+    <div id="adult-rails"><p class="muted">Carregando catálogo autorizado…</p></div>`;
+  $("#adult-lock").onclick = () => lockAdult();
+  try {
+    const r = await fn("area-adulta", { action: "catalog", session_token: adultToken });
+    adultRails = r.rails || [];
+  } catch { lockAdult(true); toast("Sessão +18 expirada. Digite o PIN de novo."); render(); return; }
+  const cats = ["Todas", ...new Set(adultRails.map(x => x.category))];
+  let activeCat = "Todas", query = "";
+  const draw = () => {
+    $("#adult-cats").innerHTML = cats.map(c =>
+      `<button class="chip ${c === activeCat ? "active" : ""}" data-adult-cat="${esc(c)}">${esc(c)}</button>`).join("");
+    document.querySelectorAll("[data-adult-cat]").forEach(b =>
+      b.onclick = () => { activeCat = b.dataset.adultCat; draw(); });
+    const rails = adultRails
+      .filter(x => activeCat === "Todas" || x.category === activeCat)
+      .map(x => ({ ...x, metas: x.metas.filter(m =>
+        !query || String(m.name || "").toLowerCase().includes(query)) }))
+      .filter(x => x.metas.length);
+    $("#adult-rails").innerHTML = rails.length ? rails.map(x =>
+      `<h4>${esc(x.category)}</h4><div class="rail">` + x.metas.map(m =>
+        `<button class="poster" data-adult-meta="${esc(x.addon_id)}|${esc(x.type)}|${esc(m.id)}">
+          <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="" loading="lazy" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
+          <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
+          <small>${esc(m.year || "")}${m.rating ? " · ★ " + esc(m.rating) : ""}</small></div>
+        </button>`).join("") + "</div>").join("")
+      : `<div class="panel"><h3>Nenhum conteúdo +18 autorizado ainda</h3>
+         <p class="muted">O catálogo aparece aqui quando o administrador ativar um addon adulto autorizado no painel.</p></div>`;
+    document.querySelectorAll("[data-adult-meta]").forEach(b => b.onclick = async () => {
+      const [addonId, type, id] = b.dataset.adultMeta.split("|");
+      const meta = adultRails.flatMap(x => x.metas).find(m => String(m.id) === id) || {};
+      openModal(`<div class="show-detail">
+        ${meta.poster ? `<img class="show-detail-poster" src="${esc(meta.poster)}" alt="">` : ""}
+        <div><div class="eyebrow">+18 · autorizado</div><h2>${esc(meta.name || "Sem título")}</h2>
+        <p class="muted">${esc(meta.year || "")}${meta.rating ? " · ★ " + esc(meta.rating) : ""}${(meta.genres || []).length ? " · " + esc(meta.genres.join(", ")) : ""}</p>
+        <p>${esc(meta.description || "")}</p>
+        <button class="btn" id="adult-play">▶ Assistir</button>
+        <div id="adult-player" style="margin-top:16px"></div></div></div>`);
+      $("#adult-play").onclick = async () => {
+        const slot = $("#adult-player");
+        slot.innerHTML = "<p class='muted'>Buscando transmissão autorizada…</p>";
+        try {
+          const s = await fn("area-adulta", { action: "stream", session_token: adultToken,
+            addon_id: addonId, type, meta_id: id });
+          slot.innerHTML = `<div class="player-wrap"><video id="adult-video" controls playsinline></video></div>`;
+          const v = $("#adult-video");
+          if (/\.m3u8($|\?)/i.test(s.url) && window.Hls?.isSupported()) {
+            const h = new window.Hls(); h.loadSource(s.url); h.attachMedia(v);
+          } else v.src = s.url;
+          v.play().catch(() => {}); armAdultIdle();
+        } catch { slot.innerHTML = "<p class='muted'>Transmissão autorizada indisponível agora.</p>"; }
+      };
+    });
+  };
+  $("#adult-search").oninput = (e) => { query = e.target.value.toLowerCase().trim(); draw(); };
+  draw();
+}
+async function mountAdultAdmin() {
+  const box = $("#adult-addon-list"); if (!box) return;
+  try {
+    const r = await fn("area-adulta", { action: "admin_list" });
+    const list = r.addons || [];
+    box.innerHTML = list.length ? list.map(a => `<article class="admin-channel" data-adult-row="${esc(a.id)}">
+      <div class="admin-channel-main"><div class="admin-channel-head"><b>${esc(a.name)}</b>
+      ${a.version ? "v" + esc(a.version) : ""}
+      <span class="status-tag ${a.enabled ? "st-imported" : "st-incompatible"}">${a.enabled ? "Ativado" : "Desativado"}</span>
+      <span class="status-tag ${a.rights_confirmed ? "st-imported" : "st-pending_authorization"}">${a.rights_confirmed ? "Autorizado" : "Pendente autorização"}</span>
+      <small class="muted">disponibilidade: ${esc(a.availability)}</small></div>
+      <small class="muted">${esc(a.manifest_url)}</small>
+      <label>Nota de licença<input data-adult-license value="${esc(a.license_note || "")}"></label>
+      <label>Motivo do bloqueio<input data-adult-block value="${esc(a.block_reason || "")}"></label>
+      <fieldset class="plan-perms"><legend>Planos (nenhum = todos os pagos)</legend>
+      ${FALLBACK_PLANS.map(p => `<label class="check"><input type="checkbox" data-adult-plan="${p.id}" ${(a.plans || []).includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}</fieldset>
+      <label class="check"><input type="checkbox" data-adult-enabled ${a.enabled ? "checked" : ""}> Ativado</label>
+      <label class="check"><input type="checkbox" data-adult-rights ${a.rights_confirmed ? "checked" : ""}> Autorização comercial confirmada</label>
+      <p class="channel-actions"><button class="btn small" data-adult-save>Salvar</button>
+      <button class="outline small" data-adult-revalidate>Revalidar</button>
+      <button class="outline small danger" data-adult-remove>Remover</button></p>
+      </div></article>`).join("")
+      : "<p class='muted'>Nenhum addon +18 ainda. Adicione um autorizado acima.</p>";
+    box.querySelectorAll("[data-adult-row]").forEach(row => {
+      const id = row.dataset.adultRow;
+      row.querySelector("[data-adult-save]").onclick = async () => {
+        await fn("area-adulta", { action: "admin_save", id,
+          enabled: row.querySelector("[data-adult-enabled]").checked,
+          rights_confirmed: row.querySelector("[data-adult-rights]").checked,
+          license_note: row.querySelector("[data-adult-license]").value,
+          block_reason: row.querySelector("[data-adult-block]").value,
+          plans: [...row.querySelectorAll("[data-adult-plan]:checked")].map(x => x.dataset.adultPlan) });
+        toast("Addon +18 salvo."); mountAdultAdmin(); };
+      row.querySelector("[data-adult-remove]").onclick = async () => {
+        await fn("area-adulta", { action: "admin_remove", id });
+        toast("Addon +18 removido."); mountAdultAdmin(); };
+      row.querySelector("[data-adult-revalidate]").onclick = async () => {
+        const rr = await fn("area-adulta", { action: "admin_revalidate", id });
+        toast("Addon +18: " + rr.availability + "."); mountAdultAdmin(); };
+    });
+  } catch (e) { box.innerHTML = `<p class="muted">Publique a Edge Function area-adulta e rode a migração +18. (${esc(e.message)})</p>`; }
+}
+
 /* ---------- roteador SPA ---------- */
 const ROUTES = ["inicio","canais","filmes","series","filme","serie","planos","como-funciona",
-  "aplicativos","duvidas","revendedores","cliente","checkout","teste"];
+  "aplicativos","duvidas","revendedores","cliente","checkout","teste","adulto"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
   return ROUTES.includes(h) ? h : "inicio";
@@ -2325,6 +2549,7 @@ addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredIns
 async function render() {
   stopDemo(); stopTrial();
   const r = route(), app = $("#app");
+  if (r !== "adulto" && adultToken) lockAdult(true);
   document.querySelectorAll("[data-route]").forEach(a =>
     a.classList.toggle("active", a.dataset.route === r));
   window.scrollTo({ top: 0 });
@@ -2350,6 +2575,7 @@ async function render() {
   else if (r === "checkout") { app.innerHTML = pageCheckout(routeParams()); mountCheckout(routeParams()); }
   else if (r === "cliente") { app.innerHTML = await pageCliente(); mountCliente(); }
   else if (r === "teste") { app.innerHTML = pageTrial(); mountTrial(); }
+  else if (r === "adulto") { app.innerHTML = pageAdulto(); mountAdulto(); }
 }
 addEventListener("hashchange", render);
 
@@ -2368,6 +2594,6 @@ $(".close").onclick = () => $("#modal").close();
 $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", "#/inicio");
 render();
-loadMe().then(() => { if (["cliente","checkout","canais","filmes","series","filme","serie"].includes(route())) render(); }).catch(() => {});
+loadMe().then(() => { if (["cliente","checkout","canais","filmes","series","filme","serie","adulto"].includes(route())) render(); }).catch(() => {});
 loadPlans();
 loadDemoConfig();
