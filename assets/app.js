@@ -517,20 +517,61 @@ function channelQuality(i) {
   if (i.availability === "offline") q -= 100;
   if (i.logo_url) q += 20;
   if (i.tvg_id || i.epg_id) q += 10;
-  if (/4k|uhd|2160/i.test(i.name || "")) q += 8;
+  if (/4k|uhd|2160/i.test(i.name || "")) q += 2;
   else if (/fhd|1080/i.test(i.name || "")) q += 6;
   else if (/\bhd\b|720/i.test(i.name || "")) q += 4;
   if (i.demo_enabled) q += 2;
-  if (i.accessible) q += 1;
+  if (i.accessible) q += 30;
+  // Liso > pesado: 4K/H265 trava ou nem toca em muito Chrome/TV;
+  // fonte FHD/HD do mesmo canal entra antes na troca automática.
+  if (/h265|hevc/i.test(i.name || "")) q -= 15;
   return q;
 }
 function dedupeChannels(list) {
-  const best = new Map();
+  // Mesmo canal vindo de várias listas = UM canal na guia, com todas
+  // as fontes vinculadas (sources, melhor primeiro). Se uma fonte não
+  // pegar, o player troca sozinho para a próxima (playSources).
+  const groups = new Map();
   for (const i of list || []) {
     const k = channelDedupeKey(i);
-    if (!best.has(k) || channelQuality(i) > channelQuality(best.get(k))) best.set(k, i);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(i);
   }
-  return [...best.values()];
+  return [...groups.values()].map((g) => {
+    const sources = [...g].sort((a, b) => channelQuality(b) - channelQuality(a));
+    const best = sources[0];
+    return { ...best,
+      logo_url: best.logo_url || sources.find((x) => x.logo_url)?.logo_url || null,
+      epg: (best.epg && best.epg.length) ? best.epg
+        : sources.find((x) => x.epg && x.epg.length)?.epg || [],
+      accessible: sources.some((x) => x.accessible),
+      demo_enabled: sources.some((x) => x.demo_enabled),
+      availability: sources.some((x) => x.availability === "online") ? "online"
+        : best.availability,
+      sources, source_count: sources.length };
+  });
+}
+// Fontes na ordem de tentativa: a última que funcionou neste aparelho
+// entra primeiro; depois as demais pela qualidade. Offline/locked só
+// entram se não houver nenhuma fonte melhor.
+function orderedSources(item) {
+  let sources = (item?.sources && item.sources.length) ? [...item.sources] : [item];
+  const usable = sources.filter((x) => x && x.availability !== "offline" && x.accessible !== false);
+  if (usable.length) sources = usable;
+  try {
+    const pref = JSON.parse(localStorage.getItem("maxflix_source_pref") || "{}");
+    const id = pref[channelDedupeKey(item)];
+    if (id) sources.sort((a, b) =>
+      (String(b.id) === String(id)) - (String(a.id) === String(id)));
+  } catch { /* sem preferência salva */ }
+  return sources;
+}
+function saveSourcePref(item, sourceId) {
+  try {
+    const pref = JSON.parse(localStorage.getItem("maxflix_source_pref") || "{}");
+    pref[channelDedupeKey(item)] = sourceId;
+    safeSetLocal("maxflix_source_pref", JSON.stringify(pref));
+  } catch { /* preferência é só otimização */ }
 }
 async function ensureCatalog() {
   if (catalog.length) return catalog;
@@ -538,10 +579,13 @@ async function ensureCatalog() {
   // o de melhor qualidade (online > logo > HD/4K) e canal offline sai da
   // grade do cliente. Registro continua no banco/painel admin p/ reverificar
   // e voltar sozinho quando ficar online — nada é apagado.
-  catalog = dedupeChannels(await fetchGrade())
-    .filter(i => i.availability !== "offline" &&
-      !(i.import_status === "pending_authorization" && !i.rights_verified_at) &&
-      i.enabled !== false);
+  // Filtrar ANTES de agrupar: se a melhor ocorrência estiver pendente/
+  // offline mas outra lista tiver o mesmo canal publicado e online, o
+  // canal aparece com a fonte boa (e as reservas boas vinculadas).
+  catalog = dedupeChannels((await fetchGrade()).filter(i =>
+    i.availability !== "offline" &&
+    !(i.import_status === "pending_authorization" && !i.rights_verified_at) &&
+    i.enabled !== false));
   return catalog;
 }
 function parseM3U(content) {
@@ -596,10 +640,12 @@ function parseM3UReport(content, rightsConfirmed, existingUrls = new Set()) {
     if (u.protocol !== "https:" && u.protocol !== "http:")
       return { ...base, status: "incompatible",
         reason: "Protocolo incompatível (" + u.protocol + "); só HTTP/HTTPS." };
-    const dupKey = channelDedupeKey(base);
-    if (seen.has(u.href) || seen.has(dupKey)) return { ...base, url: u.href, status: "duplicate",
-      reason: "Canal duplicado (mesmo nome/tvg-id ou URL já na lista/grade); mantida só a melhor ocorrência." };
-    seen.add(u.href); seen.add(dupKey);
+    // Mesmo canal com URL diferente NÃO é duplicado: vira fonte reserva
+    // vinculada ao canal único (troca automática se uma fonte cair).
+    // Duplicado é só a mesma URL repetida.
+    if (seen.has(u.href)) return { ...base, url: u.href, status: "duplicate",
+      reason: "URL duplicada (mesma transmissão já na lista/grade)." };
+    seen.add(u.href);
     if (!rightsConfirmed) return { ...base, url: u.href, status: "pending_authorization",
       reason: "Pendente de autorização: cadastrado tecnicamente, invisível ao cliente até aprovar a licença do fornecedor." };
     return { ...base, url: u.href, status: "imported",
@@ -701,7 +747,7 @@ async function deliverMaterial(id) {
     return { url: data, type: /\.m3u8(\?|$)/.test(data) ? "hls" : "mp4" };
   }
 }
-function attachPlayer(video, url, type, fallbackUrl) {
+function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
   if (hls) { hls.destroy(); hls = null; }
   // Resolve quando começa a tocar; rejeita se a transmissão morrer de vez
   // (quem chamou troca o "Carregando…" pelo painel de tentar de novo).
@@ -710,9 +756,12 @@ function attachPlayer(video, url, type, fallbackUrl) {
   return new Promise((resolve, reject) => {
     let settled = false, netRetries = 0, mediaRetries = 0, usedFallback = false;
     const ok = () => { if (!settled) { settled = true; resolve(); } };
+    let fatalNotified = false;
     const fail = () => {
-      if (settled) { // já tocava e caiu: avisa sem derrubar a tela
-        toast("Transmissão indisponível agora. Tente outro canal.");
+      if (settled) { // já tocava e caiu: troca de fonte sozinho, sem toast
+        if (opts.onFatal && !fatalNotified) { fatalNotified = true; opts.onFatal(); }
+        else if (!opts.onFatal)
+          toast("Transmissão indisponível agora. Tente outro canal.");
         return;
       }
       settled = true;
@@ -748,8 +797,46 @@ function attachPlayer(video, url, type, fallbackUrl) {
       } else { video.src = src; tryPlay(); }
     };
     load(url);
-    setTimeout(() => { if (!settled && video.readyState < 2) fail(); }, 30000);
+    setTimeout(() => { if (!settled && video.readyState < 2) fail(); }, opts.timeoutMs || 30000);
   });
+}
+// Troca automática de fonte: tenta cada fonte vinculada ao canal
+// (direto -> proxy -> próxima fonte) até uma tocar, sem o usuário
+// fazer nada. startAfterId = continuar depois da fonte que caiu;
+// wrap = botão manual de fonte volta para a primeira.
+async function playSources(video, item, { startAfterId = null, wrap = false,
+    onAttempt = null, onSwitch = null, isCurrent = () => true } = {}) {
+  const sources = orderedSources(item);
+  let start = 0;
+  if (startAfterId != null) {
+    const i = sources.findIndex((x) => String(x.id) === String(startAfterId));
+    start = i >= 0 ? i + 1 : 0;
+  }
+  const order = [];
+  for (let n = 0; n < sources.length; n++) {
+    const idx = start + n;
+    if (idx < sources.length) order.push(idx);
+    else if (wrap) order.push(idx - sources.length);
+  }
+  let lastErr = null;
+  for (const idx of order) {
+    const src = sources[idx];
+    if (!isCurrent()) return null;
+    onAttempt?.(idx, sources.length, src);
+    try {
+      const d = await deliverMaterial(src.id);
+      if (!isCurrent()) return null;
+      await attachPlayer(video, d.url, d.type, d.proxy_url, {
+        // Com reserva esperando, não fica 30s preso numa fonte morta.
+        timeoutMs: sources.length > 1 ? 12000 : 30000,
+        onFatal: () => { if (isCurrent()) onSwitch?.(src.id); },
+      });
+      if (!isCurrent()) return null;
+      saveSourcePref(item, src.id);
+      return { index: idx, total: sources.length, source: src, name: d.name };
+    } catch (e) { lastErr = e; if (!isCurrent()) return null; }
+  }
+  throw lastErr || new Error("sem_fonte");
 }
 function bindCatalog(root = document) {
   root.querySelectorAll("[data-locked]").forEach(b => b.onclick = () => {
@@ -763,9 +850,12 @@ async function playItem(id) {
   setTimeout(async () => {
     const video = $("#player"); if (!video) return;
     try {
-      const { url, proxy_url, type, name } = await deliverMaterial(id);
-      if (name && $("#now-playing")) $("#now-playing").textContent = name;
-      await attachPlayer(video, url, type, proxy_url);
+      const item = catalog.find((c) => String(c.id) === String(id)) || { id };
+      const r = await playSources(video, item, {
+        onSwitch: (failedId) => playSources(video, item,
+          { startAfterId: failedId }).catch(() =>
+          toast("Transmissão indisponível agora. Tente outro canal.")) });
+      if (r?.name && $("#now-playing")) $("#now-playing").textContent = r.name;
       video.scrollIntoView({ behavior: "smooth", block: "center" });
     } catch { toast("Não foi possível liberar este item. Confira sua assinatura."); }
   }, 350);
@@ -870,6 +960,8 @@ function catalogSection(kind) {
           <button id="tv-fav" aria-label="Favoritar canal atual">☆ Favoritar</button>
           <label class="tv-vol" aria-label="Volume">🔊
             <input type="range" id="tv-vol" min="0" max="100" value="80"></label>
+          <button id="tv-source" aria-label="Trocar fonte do canal"
+            title="Trocar fonte (troca sozinho se uma cair)" hidden>⇄ Fonte 1/1</button>
           <button id="tv-full" aria-label="Tela cheia" style="margin-left:auto">⛶ Tela cheia</button>
         </div>
         <p class="fine tv-note">${isSub
@@ -922,7 +1014,7 @@ function mountCatalog(kind) {
   let entries = [...demoEntries];
   let catalogItems = [], loadFailed = false, loaded = false;
   let guide = "Todos", avail = "", query = normTv(pendingSearch);
-  let filtered = [], current = null, seq = 0, demoStartedFor = -1;
+  let filtered = [], current = null, seq = 0, demoStartedFor = -1, currentSourceId = null;
   if (pendingSearch) { $("#cat-search").value = pendingSearch; pendingSearch = ""; }
 
   const guides = () => ["Todos", "Favoritos", "Demonstração",
@@ -951,7 +1043,8 @@ function mountCatalog(kind) {
       : demoUsed(e.id) ? "Demonstração já usada"
       : `Demonstração grátis · ${DEMO_SECONDS}s`;
     if (!e.accessible) return "🔒 Assinante" + (e.demo_enabled ? ` · demo ${e.demo_seconds}s` : "");
-    return e.category + (e.provider ? " · " + e.provider : "");
+    return e.category + (e.provider ? " · " + e.provider : "") +
+      ((e.source_count || 1) > 1 ? ` · ${e.source_count} fontes` : "");
   }
   function draw() {
     entries.forEach((e, i) => e.number = i + 1);
@@ -998,6 +1091,12 @@ function mountCatalog(kind) {
     safeSetLocal("maxflix_tv_favorites", JSON.stringify([...favorites]));
     toast(isFav(e) ? `★ ${e.name} nos favoritos` : `${e.name} saiu dos favoritos`);
     draw(); updateFavBtn();
+  }
+  function updateSourceBtn(e, idx, total) {
+    const b = $("#tv-source"); if (!b) return;
+    const n = total || e?.source_count || 1;
+    b.hidden = !e || e.demo || n < 2;
+    if (!b.hidden) b.textContent = `⇄ Fonte ${(idx ?? 0) + 1}/${n}`;
   }
   function updateFavBtn() {
     const b = $("#tv-fav"); if (!b || !current) return;
@@ -1053,6 +1152,7 @@ function mountCatalog(kind) {
     if (!e) return;
     const changed = current?.uid !== e.uid;
     current = e; seq++;
+    if (changed) { currentSourceId = null; updateSourceBtn(e); }
     if (changed) stopPlayback();
     updateInfo(e); draw();
     grid.querySelector(`[data-tv-row="${CSS.escape(e.uid)}"]`)
@@ -1060,7 +1160,7 @@ function mountCatalog(kind) {
     if (play) playEntry(e);
     else if (changed) showState(idleState(e));
   }
-  async function playEntry(e) {
+  async function playEntry(e, { startAfterId = null, wrap = false } = {}) {
     if (!e) return;
     if (current?.uid !== e.uid) { select(e, false); }
     const mySeq = ++seq;
@@ -1079,10 +1179,23 @@ function mountCatalog(kind) {
       if (e.demo) {
         await attachPlayer(video, e.stream, "hls");
       } else {
-        const { url, proxy_url, type, name } = await deliverMaterial(e.id);
-        if (mySeq !== seq) return;
-        if (name) $("#channel-now").textContent = name;
-        await attachPlayer(video, url, type, proxy_url);
+        // Fontes vinculadas: se uma não pegar (ou cair tocando), troca
+        // sozinho para a próxima que funciona, sem fazer nada.
+        const r = await playSources(video, e.raw, {
+          startAfterId, wrap, isCurrent: () => mySeq === seq,
+          onAttempt: (idx, total) => {
+            updateSourceBtn(e, idx, total);
+            if (total > 1) showState(`<div class="tv-loading"><b>${esc(e.name)}</b>
+              <p class="muted">Carregando transmissão… fonte ${idx + 1}/${total}</p></div>`);
+          },
+          onSwitch: (failedId) => {
+            if (mySeq === seq) playEntry(e, { startAfterId: failedId });
+          },
+        });
+        if (mySeq !== seq || !r) return;
+        currentSourceId = r.source.id;
+        updateSourceBtn(e, r.index, r.total);
+        if (r.name) $("#channel-now").textContent = r.name;
       }
       if (mySeq !== seq) return;
       showState("");
@@ -1091,7 +1204,9 @@ function mountCatalog(kind) {
     } catch {
       if (mySeq !== seq) return;
       showState(`<div><h3>Transmissão indisponível agora</h3>
-        <p class="muted">Este canal não respondeu. Tente de novo ou escolha outro na guia ao lado.</p>
+        <p class="muted">${(e.source_count || 1) > 1
+          ? `Nenhuma das ${e.source_count} fontes deste canal respondeu.`
+          : "Este canal não respondeu."} Tente de novo ou escolha outro na guia ao lado.</p>
         <button class="btn" data-tv-play="1">Tentar de novo</button></div>`);
     }
   }
@@ -1131,6 +1246,10 @@ function mountCatalog(kind) {
   $("#tv-prev").onclick = () => step(-1);
   $("#tv-next").onclick = () => step(1);
   $("#tv-fav").onclick = () => toggleFav(current);
+  $("#tv-source").onclick = () => {
+    if (current && !current.demo)
+      playEntry(current, { startAfterId: currentSourceId, wrap: true });
+  };
   $("#tv-toggle-guide").onclick = toggleGuide;
   $("#tv-guide-close").onclick = () => setGuideHidden(true);
   $("#tv-guide-open").onclick = () => setGuideHidden(false);
@@ -1192,7 +1311,8 @@ function mountCatalog(kind) {
       category: i.category, group_name: i.group_name, provider: i.provider,
       logo_url: i.logo_url || "", accessible: !!i.accessible,
       availability: i.availability, demo_enabled: !!i.demo_enabled,
-      demo_seconds: i.demo_seconds, epg: i.epg || [], raw: i }))];
+      demo_seconds: i.demo_seconds, epg: i.epg || [],
+      sources: i.sources || [i], source_count: i.source_count || 1, raw: i }))];
     const note = $("#tv-load-note");
     if (loadFailed) {
       note.hidden = false;
@@ -3675,19 +3795,12 @@ async function mountClienteGrid() {
       $("#now-playing").textContent = b.dataset.name;
       const video = $("#player");
       try {
-        let url, type;
-        try { ({ url, type } = await fn("entregar-material", { material_id: b.dataset.id })); }
-        catch {
-          if (!isAdmin()) throw new Error("liberação indisponível");
-          const { data } = await supa.rpc("admin_material_url", { p_id: b.dataset.id });
-          url = data; type = /\.m3u8(\?|$)/.test(url || "") ? "hls" : "mp4";
-          if (!url) throw new Error("item sem URL");
-        }
-        if (hls) { hls.destroy(); hls = null; }
-        if (type === "hls" && window.Hls?.isSupported()) {
-          hls = new window.Hls(); hls.loadSource(url); hls.attachMedia(video);
-        } else video.src = url;
-        video.play().catch(() => {});
+        const item = catalog.find((c) => String(c.id) === String(b.dataset.id))
+          || { id: b.dataset.id };
+        await playSources(video, item, {
+          onSwitch: (failedId) => playSources(video, item,
+            { startAfterId: failedId }).catch(() =>
+            toast("Transmissão indisponível agora. Tente outro canal.")) });
       } catch { toast("Não foi possível liberar este item."); }
     });
   };
