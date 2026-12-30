@@ -52,5 +52,5 @@ test("funcao catalogo aceita kind e filtra no servidor", () => {
 });
 
 test("cache novo p/ guia atualizar", () => {
-  assert.match(sw, /maxflix-v67-canais-tv/);
+  assert.match(sw, /maxflix-v6[7-9]-/);
 });

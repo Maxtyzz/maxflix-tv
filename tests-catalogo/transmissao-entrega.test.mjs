@@ -1,0 +1,49 @@
+// Transmissao nao entregue (foto 30/12 18:11, Cartoon Network 720p
+// "indisponivel" com o fornecedor no ar): proxy sempre primeiro
+// matava canal HTTPS que tocaria direto, prazo do player menor que
+// a espera do proxy, .ts HTTPS no player nativo e timeout do proxy
+// cortando o corpo do stream.
+// Rodar: node --test tests-catalogo/transmissao-entrega.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const app = readFileSync(new URL("../maxflix-publish/assets/app.js", import.meta.url), "utf8");
+const sw = readFileSync(new URL("../maxflix-publish/sw.js", import.meta.url), "utf8");
+const entregar = readFileSync(new URL("../supabase/functions/entregar-material/index.ts", import.meta.url), "utf8");
+const entregarBundle = readFileSync(new URL("../functions-bundle/entregar-material.ts", import.meta.url), "utf8");
+const proxy = readFileSync(new URL("../supabase/functions/stream-proxy/index.ts", import.meta.url), "utf8");
+const proxyBundle = readFileSync(new URL("../functions-bundle/stream-proxy.ts", import.meta.url), "utf8");
+
+test("corrida direto x proxy em HTTPS; HTTP so proxy", () => {
+  assert.match(app, /async function probeManifest/);
+  assert.match(app, /function raceRoute\(d\)/);
+  assert.match(app, /if \(!\/\^https:\/i\.test\(d\.url \|\| ""\)\) return \[d\.proxy_url, null\]/);
+  assert.match(app, /const \[firstUrl, fallbackUrl\] = await routeOrder\(d, src\.id\)/);
+});
+test("prazo do player cabe a entrega do proxy", () => {
+  assert.match(app, /manifestLoadingTimeOut: 12000/);
+  assert.match(app, /timeoutMs: sources\.length > 1 \? 20000 : 30000/);
+});
+test(".ts e canal sem extensao tocam como HLS, nao no nativo", () => {
+  for (const src of [entregar, entregarBundle]) {
+    assert.match(src, /kind === "channel"/);
+    assert.match(src, /\? "hls" : streamType\(mat\.url\)/);
+  }
+  assert.match(app, /type === "hls" \|\| type === "stream" \|\| isHlsUrl\(src\)/);
+});
+test("erro do player nativo ainda tenta a outra rota", () => {
+  assert.match(app, /video\.onerror = \(\) => \{[\s\S]*?usedFallback = true; load\(fallbackUrl\)/);
+});
+test("proxy pede como navegador/player e nao corta o corpo", () => {
+  for (const src of [proxy, proxyBundle]) {
+    assert.match(src, /Chrome\/131/);
+    assert.match(src, /VLC\/3\.0\.20/);
+    assert.match(src, /headers\.Referer = new URL\(url\)\.origin/);
+    assert.match(src, /clearTimeout\(timer\);/);
+    assert.doesNotMatch(src, /AbortSignal\.timeout\(u \? 30000 : 8000\)/);
+    assert.match(src, /fornecedor nao entregou a playlist/);
+  }
+});
+test("cache novo p/ entrega atualizar", () => {
+  assert.match(sw, /maxflix-v69-transmissao-entrega/);
+});

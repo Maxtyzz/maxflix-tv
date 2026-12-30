@@ -23,7 +23,7 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(
   slice("function channelDedupeKey", "async function ensureCatalog") +
-  slice("// Troca automática de fonte", "function bindCatalog"), ctx);
+  slice("// Corrida curta direto x proxy", "function bindCatalog"), ctx);
 
 const ch = (id, name, extra = {}) => ({ id, name, availability: "unknown",
   accessible: true, logo_url: "l.png", tvg_id: "animal.br", epg: [], ...extra });

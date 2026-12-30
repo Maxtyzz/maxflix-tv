@@ -9,14 +9,15 @@ const app = readFileSync(new URL("../maxflix-publish/assets/app.js", import.meta
 const entregar = readFileSync(new URL("../functions-bundle/entregar-material.ts", import.meta.url), "utf8");
 const proxy = readFileSync(new URL("../functions-bundle/stream-proxy.ts", import.meta.url), "utf8");
 
-test("proxy primeiro, direto só se já provou neste aparelho", () => {
-  assert.match(app, /routePref\(src\.id\) !== "direct"/);
-  assert.match(app, /attachPlayer\(video, proxyFirst \? d\.proxy_url : d\.url/);
+test("corrida direto x proxy; rota provada entra primeiro", () => {
+  assert.match(app, /raceRoute\(d\)/);
+  assert.match(app, /routeOrder\(d, src\.id\)/);
+  assert.match(app, /attachPlayer\(video, firstUrl, d\.type, fallbackUrl/);
 });
 test("prazo por rota maior que a espera da playlist no proxy", () => {
-  assert.match(app, /timeoutMs: sources\.length > 1 \? 12000 : 20000/);
+  assert.match(app, /timeoutMs: sources\.length > 1 \? 20000 : 30000/);
   assert.match(app, /armDeadline\(\)/);
-  assert.match(proxy, /AbortSignal\.timeout\(u \? 30000 : 8000\)/);
+  assert.match(proxy, /setTimeout\(\(\) => ctrl\.abort\(\), u \? 30000 : 12000\)/);
 });
 test("entrega sempre manda proxy_url e proxy assina segmento de CDN", () => {
   assert.match(entregar, /proxy_url: proxyUrl/);

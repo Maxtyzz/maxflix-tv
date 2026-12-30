@@ -55,7 +55,7 @@ test("entregar-material manda proxy_url de fallback e player usa", () => {
   assert.match(entregar, /proxy_url: proxyUrl/);
   const app = readFileSync(new URL(
     "../maxflix-publish/assets/app.js", import.meta.url), "utf8");
-  assert.match(app, /attachPlayer\(video, url, type, proxy_url\)/);
+  assert.match(app, /attachPlayer\(video, firstUrl, d\.type, fallbackUrl/);
   assert.match(app, /recoverMediaError/);
   assert.match(app, /usedFallback/);
 });
