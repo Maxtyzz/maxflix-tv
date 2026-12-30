@@ -1,0 +1,46 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "br.com.maxflix.tv"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "br.com.maxflix.tv"
+        minSdk 24
+        targetSdk 34
+        versionCode 3
+        versionName "1.1.0"
+    }
+
+    // Mesma chave do APK 1.0.1: instala por cima, sem desinstalar.
+    // A senha vem do ambiente (build.sh le de ../apk-build/CHAVE-ASSINATURA.txt);
+    // nunca gravar senha neste arquivo nem subir a chave pro GitHub.
+    signingConfigs {
+        release {
+            storeFile file("../../apk-build/maxflix-release.keystore")
+            storePassword System.getenv("MAXFLIX_KEY_PASS")
+            keyAlias "maxflix"
+            keyPassword System.getenv("MAXFLIX_KEY_PASS")
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    def media3 = "1.11.2"
+    implementation "androidx.media3:media3-exoplayer:$media3"
+    implementation "androidx.media3:media3-exoplayer-hls:$media3"
+    implementation "androidx.media3:media3-ui:$media3"
+}

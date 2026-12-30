@@ -81,6 +81,9 @@ Deno.serve(async (req) => {
   // proxy_url vai sempre: HTTPS direto costuma falhar por CORS no
   // navegador; o player tenta direto e cai para o proxy se der erro.
   return json({ name: mat.name, url, proxy_url: proxyUrl, type,
+    // Player nativo (APK) toca direto do aparelho, inclusive HTTP:
+    // precisa da URL original. Na web ela nao e usada (mixed content).
+    original_url: mat.url,
     proxied: viaProxy,
     availability: (mat as Record<string, unknown>).availability ?? "unknown" });
 });
