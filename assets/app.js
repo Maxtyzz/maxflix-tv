@@ -81,7 +81,7 @@ function ensureHls() {
   if (window.Hls) return Promise.resolve(window.Hls);
   if (!hlsLibPromise) hlsLibPromise = new Promise((resolve, reject) => {
     const el = document.createElement("script");
-    el.src = "assets/hls.min.js?v=20261230leve1";
+    el.src = "assets/hls.min.js?v=20261230canais1";
     el.onload = () => resolve(window.Hls);
     el.onerror = () => { hlsLibPromise = null; reject(new Error("hls_load")); };
     document.head.appendChild(el);
@@ -495,12 +495,10 @@ async function fetchAllMaterials(select, { enabledOnly = false, legacy = false }
   }
   return { data: all, error: null };
 }
-async function fetchGrade() {
-  // Timeout obrigatório: sem isso a grade ficava em skeleton infinito
-  // quando a função catalogo demorava (ex.: logado, centenas de canais).
-  try { const r = await withTimeout(fn("catalogo"), 7000, "catalogo_timeout");
-    return (r.items || []).map(normalizeChannel); }
-  catch {
+async function fetchGradeDirect() {
+  // Grade direto do banco (RLS: só publicado, sem URL). É o caminho
+  // rápido quando a função catalogo demora com milhares de canais.
+  {
     let { data, error } = await withTimeout(
       fetchAllMaterials(GRADE_COLS, { enabledOnly: true }), 15000, "grade_timeout");
     if (error) ({ data, error } = await withTimeout(
@@ -520,8 +518,33 @@ async function fetchGrade() {
       items.forEach(i => i.epg = by.get(i.id) || by.get(i.epg_id)
         || by.get(normEpgKey(i.tvg_id)) || by.get(normEpgKey(i.name)) || []);
     } catch { /* EPG é opcional */ }
-    return items;
+    // Direto p/ não-admin: só subscriber/free na grade (canal só-admin
+    // não aparece p/ assinante; a liberação real segue no servidor).
+    return isAdmin() ? items
+      : items.filter((i) => ["subscriber", "free"].includes(i.access_level));
   }
+}
+async function fetchGrade() {
+  // Os DOIS caminhos em paralelo: função catalogo (accessible/EPG do
+  // servidor) e grade direta (RLS). O primeiro que responder COM
+  // canais vence. Antes era sequencial com timeout de 7s: com a lista
+  // grande importando, a função estourava o prazo, o fallback demorava
+  // outro tanto e a guia ficava só com os 2 de demonstração ("kd os
+  // meus canais") como se a lista tivesse sumido.
+  const viaFn = withTimeout(fn("catalogo"), 20000, "catalogo_timeout")
+    .then((r) => (r.items || []).map(normalizeChannel));
+  const viaDirect = fetchGradeDirect();
+  // Corrida: resolve no primeiro caminho que trouxer canais; caminho
+  // vazio/erro não vence. Só desiste quando os dois falharem/vierem
+  // vazios (aí devolve [] e quem chamou tenta de novo uma vez).
+  return new Promise((resolve) => {
+    let pending = 2, done = false;
+    const fail = () => { if (!done && --pending === 0) resolve([]); };
+    for (const p of [viaFn, viaDirect]) p.then((items) => {
+      if (items.length && !done) { done = true; resolve(items); }
+      else fail();
+    }, fail);
+  });
 }
 function channelDedupeKey(i) {
   const id = String(i.tvg_id || i.epg_id || "").toLowerCase().trim();
@@ -603,10 +626,17 @@ async function ensureCatalog() {
   // Filtrar ANTES de agrupar: se a melhor ocorrência estiver pendente/
   // offline mas outra lista tiver o mesmo canal publicado e online, o
   // canal aparece com a fonte boa (e as reservas boas vinculadas).
-  catalog = dedupeChannels((await fetchGrade()).filter(i =>
+  const build = (items) => dedupeChannels(items.filter(i =>
     i.availability !== "offline" &&
     !(i.import_status === "pending_authorization" && !i.rights_verified_at) &&
     i.enabled !== false));
+  catalog = build(await fetchGrade());
+  if (!catalog.length) {
+    // Grade vazia pode ser só o instante da importação/redeploy:
+    // espera um pouco e tenta mais uma vez antes de mostrar só demo.
+    await new Promise((r) => setTimeout(r, 1800));
+    catalog = build(await fetchGrade());
+  }
   return catalog;
 }
 function parseM3U(content) {
@@ -1416,6 +1446,11 @@ function mountCatalog(kind) {
 
   drawGuides(); draw();
   select(filtered[0] || demoEntries[0], false);
+  // Enquanto a grade não chega, a guia mostra só a demonstração —
+  // avisar que está carregando p/ não parecer que os canais sumiram.
+  { const n = $("#tv-load-note");
+    if (n && !catalog.length) { n.hidden = false;
+      n.textContent = "Carregando seus canais…"; } }
   (async () => {
     try { catalogItems = (await ensureCatalog()).filter((i) => i.kind === "channel"); }
     catch { catalogItems = []; loadFailed = true; }
@@ -1436,12 +1471,15 @@ function mountCatalog(kind) {
       $("#tv-retry").onclick = () => { catalog = []; render(); };
     } else if (!catalogItems.length) {
       note.hidden = false;
-      note.innerHTML = isAdmin()
-        ? `Nenhum canal publicado ainda. Importe a lista do fornecedor autorizado em
+      note.innerHTML = (isAdmin()
+        ? `Nenhum canal publicado na grade agora. Se a lista acabou de
+           importar, aguarde e tente de novo; pendentes ficam em
            <a href="#/cliente"><b>Painel administrativo → Canais premium</b></a>.`
         : `A grade completa aparece aqui assim que o fornecedor autorizado for publicado.
-           Enquanto isso, assista à demonstração gratuita.`;
-    }
+           Enquanto isso, assista à demonstração gratuita.`)
+        + ` <button class="text-btn" id="tv-retry">Tentar de novo</button>`;
+      $("#tv-retry").onclick = () => { catalog = []; render(); };
+    } else note.hidden = true;
     drawGuides(); draw();
     if (query && filtered.length && current?.demo) select(filtered[0], false);
     else if (current) updateInfo(current);
