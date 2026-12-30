@@ -946,14 +946,17 @@ function showcaseSection(kind) {
 }
 async function mountShowcase(kind) {
   const type = kind === "Filmes" ? "movie" : "tv";
-  mountAddonCatalog(type === "movie" ? "movie" : "series").catch(() => {});
+  // A busca vale para a vitrine E para os catálogos dos addons (que ficam
+  // logo abaixo da barra): antes ela só filtrava a vitrine pequena, lá
+  // embaixo, e parecia que pesquisar não fazia nada.
+  mountAddonCatalog(type === "movie" ? "movie" : "series", pendingSearch).catch(() => {});
   let items = await tmdbItems(type);
   { const seen = new Set(); items = items.filter(i => {
       const k = i.id + "|" + normTitle(i.title);
       if (seen.has(k)) return false; seen.add(k); return true; }); }
   if ((activeSub() || isAdmin()) && !catalog.length) {
     try { await ensureCatalog(); } catch { /* vitrine segue informativa */ } }
-  let genre = "Todos", query = pendingSearch, sort = "pop", searchResults = null, debounce = null;
+  let genre = "Todos", query = pendingSearch, sort = "pop", searchResults = null, debounce = null, addonDebounce = null;
   if (pendingSearch && $("#show-search")) { $("#show-search").value = pendingSearch; pendingSearch = ""; }
   const body = $("#show-body"), chipsEl = $("#show-chips"), heroEl = $("#show-hero");
   if (!body) return;
@@ -976,15 +979,23 @@ async function mountShowcase(kind) {
   const rail = (title, list) => list.length
     ? `<h3 class="rail-title">${esc(title)}</h3><div class="rail show-rail">${list.map(showcaseCard).join("")}</div>` : "";
   function draw() {
+    // Pesquisando, o destaque sai da frente: resultado aparece logo abaixo
+    // da barra (addons primeiro, vitrine em seguida), sem rolar a página.
+    if (heroEl) heroEl.style.display = query ? "none" : "";
     const base = searchResults || items;
     const filtered = sortItems(base.filter(i =>
       (genre === "Todos" || i.genres.includes(genre)) &&
       (!query || normTitle(i.title + " " + i.originalTitle).includes(normTitle(query)))));
     if (!filtered.length) {
-      body.innerHTML = `<div class="panel"><h3>Nada encontrado</h3>
-        <p class="muted">Tente outro título ou limpe o filtro de gênero.</p></div>`; return; }
+      body.innerHTML = query
+        ? `<div class="panel"><h3>Nada na vitrine para “${esc(query)}”</h3>
+          <p class="muted">Confira os resultados dos catálogos dos addons logo acima daqui.</p></div>`
+        : `<div class="panel"><h3>Nada encontrado</h3>
+          <p class="muted">Tente outro título ou limpe o filtro de gênero.</p></div>`; return; }
     if (query || genre !== "Todos" || searchResults) {
-      body.innerHTML = `<h3 class="rail-title">${filtered.length} título(s)</h3>
+      body.innerHTML = `<h3 class="rail-title">${query
+          ? `${filtered.length} título(s) na vitrine para “${esc(query)}”`
+          : `${filtered.length} título(s)`}</h3>
         <div class="show-grid">${filtered.map(showcaseCard).join("")}</div>`; return; }
     const topRated = [...items].filter(i => i.rating).sort((a, b) => b.rating - a.rating).slice(0, 14);
     const recent = [...items].filter(i => i.year).sort((a, b) => b.year - a.year).slice(0, 14);
@@ -1001,7 +1012,16 @@ async function mountShowcase(kind) {
     ch.classList.add("on"); genre = ch.dataset.genre; draw(); });
   $("#show-sort").onchange = (e) => { sort = e.target.value; draw(); };
   $("#show-search").oninput = (e) => {
-    query = e.target.value.trim(); searchResults = null; draw();
+    query = e.target.value.trim(); searchResults = null;
+    // Gênero marcado escondia o resultado da busca: pesquisar volta p/ Todos.
+    if (query && genre !== "Todos") { genre = "Todos";
+      chipsEl.querySelectorAll("[data-genre]").forEach(x =>
+        x.classList.toggle("on", x.dataset.genre === "Todos")); }
+    draw();
+    clearTimeout(addonDebounce);
+    addonDebounce = setTimeout(() =>
+      mountAddonCatalog(type === "movie" ? "movie" : "series", query).catch(() => {}),
+      query ? 450 : 0);
     clearTimeout(debounce);
     if (query.length >= 2 && tmdbKey() && tmdbLicensed()) {
       debounce = setTimeout(async () => {
@@ -1846,37 +1866,86 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
   attempt();
   tryFullscreen(box.querySelector("video"));
 }
-async function mountAddonCatalog(type) {
+/* Busca nos addons: catálogo com extra "search" no manifest é consultado
+   no endpoint de busca do próprio addon (/catalog/tipo/id/search=...json);
+   sem busca própria, filtra os títulos do catálogo já carregado. Manifest
+   e catálogos ficam em cache na página p/ não baixar tudo a cada letra. */
+let addonCatalogSeq = 0;
+const addonManifestCache = new Map(), addonMetasCache = new Map();
+async function addonManifest(a) {
+  if (!addonManifestCache.has(a.manifestUrl))
+    addonManifestCache.set(a.manifestUrl, await addonFetch(a, "/manifest.json"));
+  return addonManifestCache.get(a.manifestUrl);
+}
+async function addonMetas(a, c, query) {
+  const supportsSearch = (c.extra || []).some(e => e && e.name === "search")
+    || (c.extraSupported || []).includes("search");
+  const key = [a.manifestUrl, c.type, c.id, query && supportsSearch ? "q:" + query.toLowerCase() : ""].join("|");
+  if (!addonMetasCache.has(key)) {
+    const path = query && supportsSearch
+      ? `/catalog/${c.type}/${encodeURIComponent(c.id)}/search=${encodeURIComponent(query)}.json`
+      : `/catalog/${c.type}/${encodeURIComponent(c.id)}.json`;
+    const data = await addonFetch(a, path);
+    addonMetasCache.set(key, data.metas || []);
+  }
+  let metas = addonMetasCache.get(key);
+  if (query && !supportsSearch) {
+    const q = normTitle(query);
+    metas = metas.filter(m => normTitle(m.name).includes(q));
+  }
+  return metas;
+}
+async function mountAddonCatalog(type, query = "") {
   const slot = $("#addon-catalog"); if (!slot) return;
+  const seq = ++addonCatalogSeq;
+  const searching = String(query || "").trim().length >= 2;
+  const q = searching ? String(query).trim() : "";
   const addons = (await loadAddons()).filter(a => a.enabled);
+  if (seq !== addonCatalogSeq || !slot.isConnected) return;
   if (!addons.length) { slot.innerHTML = ""; return; }
-  slot.innerHTML = `<h3 style="margin-top:36px">Catálogos dos addons</h3>
-    <p class="muted">Capas e sinopses dos addons ativados. Assistir só com autorização, plano permitido e assinatura ativa.</p>
-    <div id="addon-rails"><p class="muted">Carregando catálogos…</p></div>`;
-  const rails = $("#addon-rails"); let html = "";
+  slot.innerHTML = searching
+    ? `<h3 style="margin-top:24px">Resultados nos addons para “${esc(q)}”</h3>
+      <div id="addon-rails"><p class="muted">Pesquisando nos catálogos…</p></div>`
+    : `<h3 style="margin-top:36px">Catálogos dos addons</h3>
+      <p class="muted">Capas e sinopses dos addons ativados. Assistir só com autorização, plano permitido e assinatura ativa.</p>
+      <div id="addon-rails"><p class="muted">Carregando catálogos…</p></div>`;
+  const rails = $("#addon-rails"); let html = "", found = 0;
   for (const a of addons) {
     try {
-      const manifest = await addonFetch(a, "/manifest.json");
+      const manifest = await addonManifest(a);
+      if (seq !== addonCatalogSeq) return;
       const cats = (manifest.catalogs || []).filter(c =>
-        (type === "movie" ? c.type === "movie" : c.type === "series")).slice(0, 3);
+        (type === "movie" ? c.type === "movie" : c.type === "series"))
+        // Pesquisando, catálogo com busca própria vem primeiro.
+        .sort((x, y) => searching
+          ? Number((y.extra || []).some(e => e && e.name === "search"))
+            - Number((x.extra || []).some(e => e && e.name === "search")) : 0)
+        .slice(0, searching ? 8 : 3);
+      const seenMeta = new Set();
       for (const c of cats) {
-        const data = await addonFetch(a, `/catalog/${c.type}/${encodeURIComponent(c.id)}.json`);
-        const seenMeta = new Set();
-        const metas = (data.metas || []).filter(m => {
+        let metas = [];
+        try { metas = await addonMetas(a, c, q); } catch { continue; }
+        if (seq !== addonCatalogSeq) return;
+        metas = metas.filter(m => {
           const k = String(m.id || m.name || "").toLowerCase();
           if (!k || seenMeta.has(k)) return false; seenMeta.add(k); return true;
-        }).slice(0, 30);
+        }).slice(0, searching ? 60 : 30);
         if (!metas.length) continue;
-        html += `<h4>${esc(a.name)} · ${esc(c.name || c.id)}</h4><div class="rail">` +
+        found += metas.length;
+        html += `<h4>${esc(a.name)}${searching ? "" : " · " + esc(c.name || c.id)}</h4><div class="${searching ? "show-grid" : "rail"}">` +
           metas.map(m => `<button class="poster" data-addon-meta="${esc(a.manifestUrl)}|${esc(c.type)}|${esc(m.id)}">
             <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}" loading="lazy" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
             <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
             <small>${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}</small></div>
             ${addonBlockReason(a) ? '<span class="lock">🔒</span>' : ""}</button>`).join("") + "</div>";
+        if (searching) break; // um resultado por addon, sem repetir o mesmo título
       }
-    } catch { html += `<p class="muted">${esc(a.name)}: catálogo indisponível agora.</p>`; }
+    } catch { if (!searching) html += `<p class="muted">${esc(a.name)}: catálogo indisponível agora.</p>`; }
   }
-  rails.innerHTML = html || "<p class='muted'>Nenhum catálogo de addon para esta guia.</p>";
+  if (seq !== addonCatalogSeq || !rails.isConnected) return;
+  rails.innerHTML = html || (searching
+    ? `<p class="muted">Nenhum título com “${esc(q)}” nos catálogos dos addons desta guia. Se for filme, tente na guia Filmes; se for série, na guia Séries.</p>`
+    : "<p class='muted'>Nenhum catálogo de addon para esta guia.</p>");
   rails.querySelectorAll("[data-addon-meta]").forEach(b => b.onclick = async () => {
     const [manifestUrl, mtype, id] = b.dataset.addonMeta.split("|");
     const a = addons.find(x => x.manifestUrl === manifestUrl); if (!a) return;

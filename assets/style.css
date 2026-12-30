@@ -447,3 +447,7 @@ input,select,textarea{background:#12151E}
 .episode-glass{background:#ffffff0d!important;border:1px solid #ffffff26!important;color:#fff!important;
   -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-radius:12px}
 .episode-glass:hover:not(:disabled){background:#ffffff1f!important;border-color:#ffffff4d!important}
+
+/* Resultado da busca nos addons: grade (não trilho), card na largura da célula */
+.show-grid .poster{width:auto}
+.show-grid .poster-art{height:auto;aspect-ratio:2/3}
