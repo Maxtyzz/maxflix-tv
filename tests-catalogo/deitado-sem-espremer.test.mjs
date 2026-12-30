@@ -1,0 +1,12 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const css = readFileSync(new URL("../maxflix-publish/assets/style.css", import.meta.url), "utf8");
+const sw = readFileSync(new URL("../maxflix-publish/sw.js", import.meta.url), "utf8");
+test("deitado altura curta: topo fino e menu lateral, sem espremer", () => {
+  assert.match(css, /@media\(orientation:landscape\) and \(max-height:540px\) and \(max-width:1023px\)/);
+  assert.match(css, /\.nav\{min-height:48px/);
+  assert.match(css, /\.mobile-nav\{left:0;right:auto;top:0;bottom:0;width:66px/);
+  assert.match(css, /body\{padding-left:66px\}/);
+  assert.match(sw, /maxflix-v72-deitado-sem-espremer/);
+});

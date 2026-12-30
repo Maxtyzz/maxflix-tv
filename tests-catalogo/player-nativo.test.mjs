@@ -41,5 +41,5 @@ test("APK sempre horizontal, nunca 9:16 vertical (30/12 18:52)", () => {
   assert.match(manifest, /versionName="1\.1\.1"/);
 });
 test("cache novo", () => {
-  assert.match(sw, /maxflix-v71-horizontal-pc/);
+  assert.match(sw, /maxflix-v72-deitado-sem-espremer/);
 });

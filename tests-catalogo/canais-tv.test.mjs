@@ -52,5 +52,5 @@ test("funcao catalogo aceita kind e filtra no servidor", () => {
 });
 
 test("cache novo p/ guia atualizar", () => {
-  assert.match(sw, /maxflix-v(6[7-9]|7[01])-/);
+  assert.match(sw, /maxflix-v(6[7-9]|7[0-9])-/);
 });
