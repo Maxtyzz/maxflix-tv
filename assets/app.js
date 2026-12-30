@@ -454,17 +454,32 @@ function normalizeChannel(i) {
     demo_enabled: !!i.demo_enabled, demo_seconds: Number(i.demo_seconds) || DEMO_SECONDS,
     accessible: isAdmin() || activeSub() ? true : (i.accessible ?? false), epg: i.epg || [] };
 }
+// Paginado 1000/lote: PostgREST corta em 1000 e a grade truncava calada.
+async function fetchAllMaterials(select, { enabledOnly = false, legacy = false } = {}) {
+  const all = [];
+  for (let from = 0; ; from += 1000) {
+    let q = supa.from("materials").select(select);
+    if (enabledOnly) q = q.eq("enabled", true);
+    q = legacy ? q.order("group_name").order("name")
+      : q.order("sort_order").order("category").order("name");
+    const { data, error } = await q.range(from, from + 999);
+    if (error) return { data: null, error };
+    all.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return { data: all, error: null };
+}
 async function fetchGrade() {
   // Timeout obrigatório: sem isso a grade ficava em skeleton infinito
   // quando a função catalogo demorava (ex.: logado, centenas de canais).
   try { const r = await withTimeout(fn("catalogo"), 7000, "catalogo_timeout");
     return (r.items || []).map(normalizeChannel); }
   catch {
-    let { data, error } = await withTimeout(supa.from("materials").select(GRADE_COLS)
-      .eq("enabled", true).order("sort_order").order("category").order("name").limit(2000), 5000, "grade_timeout");
-    if (error) ({ data, error } = await withTimeout(supa.from("materials")
-      .select("id,name,group_name,logo_url").eq("enabled", true)
-      .order("group_name").order("name").limit(2000), 5000, "grade_timeout"));
+    let { data, error } = await withTimeout(
+      fetchAllMaterials(GRADE_COLS, { enabledOnly: true }), 15000, "grade_timeout");
+    if (error) ({ data, error } = await withTimeout(
+      fetchAllMaterials("id,name,group_name,logo_url", { enabledOnly: true, legacy: true }),
+      15000, "grade_timeout"));
     if (error) throw error;
     const items = (data || []).map(normalizeChannel);
     // EPG agora/a seguir (leitura pública, sem URL de transmissão)
@@ -546,7 +561,7 @@ function parseM3ULegacy(content) {
       pending = null;
     }
   }
-  return items.slice(0, 2000);
+  return items.slice(0, 10000);
 }
 
 const IMPORT_STATUS = { imported: "Adicionado", updated: "Atualizado", duplicate: "Duplicado",
@@ -592,10 +607,10 @@ function parseM3UReport(content, rightsConfirmed, existingUrls = new Set()) {
         logo_url: attr(line, "tvg-logo") || null, tvg_id: attr(line, "tvg-id") || null };
     } else if (!line.startsWith("#")) {
       items.push(classify({ ...(pending || {}), url: line })); pending = null;
-      if (items.length >= 2000) break;
+      if (items.length >= 10000) break;
     }
   }
-  if (pending && items.length < 2000) items.push(classify({ ...pending, url: "" }));
+  if (pending && items.length < 10000) items.push(classify({ ...pending, url: "" }));
   const count = (st) => items.filter(i => i.status === st).length;
   const summary = { found: items.length, imported: count("imported"),
     duplicates: count("duplicate"), incompatible: count("incompatible"),
@@ -1352,11 +1367,10 @@ function mountCheckout(params) {
 /* ---------- admin: canais premium (fornecedor licenciado) ---------- */
 let adminChannels = [], adminPlansByChannel = {}, adminPermsByChannel = {};
 async function loadAdminChannels() {
-  let { data, error } = await supa.from("materials")
-    .select(GRADE_COLS + ",license_note,provider,check_error")
-    .order("sort_order").order("category").order("name").limit(2000);
-  if (error) ({ data, error } = await supa.from("materials")
-    .select("id,name,group_name,logo_url,enabled").order("group_name").order("name").limit(2000));
+  let { data, error } = await fetchAllMaterials(
+    GRADE_COLS + ",license_note,provider,check_error");
+  if (error) ({ data, error } = await fetchAllMaterials(
+    "id,name,group_name,logo_url,enabled", { legacy: true }));
   if (error) throw error;
   adminChannels = dedupeChannels((data || []).map(normalizeChannel));
   adminPlansByChannel = {}; adminPermsByChannel = {};
@@ -1406,7 +1420,7 @@ async function mountImportAdmin(container) {
     report = reports?.[0] || null;
     if (report) {
       const { data } = await supa.from("import_items").select("*")
-        .eq("report_id", report.id).order("status").order("name").limit(2000);
+        .eq("report_id", report.id).order("status").order("name").limit(10000);
       items = data || [];
     }
   } catch { /* migração relatório ainda não rodada */ }
