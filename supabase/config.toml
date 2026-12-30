@@ -24,3 +24,5 @@ verify_jwt = true
 verify_jwt = true
 [functions.embeds]
 verify_jwt = true
+[functions.suporte]
+verify_jwt = true
