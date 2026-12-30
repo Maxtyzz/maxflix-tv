@@ -147,6 +147,22 @@ function signatureManifest(dataId: string, requestId: string, ts: string) {
   return m + `ts:${ts};`;
 }
 
+// Erro Mercado Pago sanitizado p/ log/order/cliente: só status HTTP, código e
+// mensagem — nunca token, e-mail ou corpo cru da resposta.
+function mpErrorInfo(body: any, httpStatus = 0) {
+  const clean = (v: unknown) => String(v ?? "")
+    .replace(/(TEST|APP_USR)-[A-Za-z0-9._-]+/g, "[token]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [token]")
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]")
+    .replace(/\s+/g, " ").trim().slice(0, 200);
+  const cause = Array.isArray(body?.cause) ? body.cause[0] : null;
+  const code = clean(cause?.code ?? body?.error ?? body?.status_detail ?? "").slice(0, 60);
+  const message = clean(cause?.description ?? body?.message ?? "");
+  const status = Number(body?.status) || httpStatus || 0;
+  return { status, code, message,
+    detail: [code, message].filter(Boolean).join(": ").slice(0, 240) };
+}
+
 // ---- criar-checkout/index.ts ----
 // Checkout premium: Pix no próprio site (QR + copia e cola) ou cartão via
 // página segura do Mercado Pago. Preço vem do mapa travado, nunca do navegador.
@@ -202,10 +218,13 @@ Deno.serve(async (req) => {
     const pay = await r.json().catch(() => ({}));
     const tx = pay?.point_of_interaction?.transaction_data ?? {};
     if (!r.ok || !tx.qr_code) {
+      const e = mpErrorInfo(pay, r.status);
+      console.error("mp pix falhou", JSON.stringify({ order_id: order.id, ...e }));
       await admin.from("orders").update({ state: "rejected",
-        provider_status: pay?.status ?? "error",
-        status_detail: pay?.status_detail ?? "pix_create_failed" }).eq("id", order.id);
-      return json({ error: "mercado_pago_error" }, 502);
+        provider_status: String(e.status || pay?.status || "error"),
+        status_detail: e.detail || "pix_create_failed" }).eq("id", order.id);
+      return json({ error: "mercado_pago_error", mp_status: e.status,
+        mp_code: e.code, mp_message: e.message }, 502);
     }
     await admin.from("orders").update({
       provider_payment_id: String(pay.id), provider_status: pay.status ?? "pending",
@@ -238,7 +257,15 @@ Deno.serve(async (req) => {
     ? String(pref.sandbox_init_point) : String(pref.init_point ?? "");
   let ok = false; try { const u = new URL(init);
     ok = u.protocol === "https:" && /(^|\.)mercadopago\.com(\.br)?$/i.test(u.hostname); } catch { /* */ }
-  if (!r.ok || !ok) return json({ error: "mercado_pago_error" }, 502);
+  if (!r.ok || !ok) {
+    const e = mpErrorInfo(pref, r.status);
+    console.error("mp cartao falhou", JSON.stringify({ order_id: order.id, ...e }));
+    await admin.from("orders").update({ state: "rejected",
+      provider_status: String(e.status || "error"),
+      status_detail: e.detail || "preference_create_failed" }).eq("id", order.id);
+    return json({ error: "mercado_pago_error", mp_status: e.status,
+      mp_code: e.code, mp_message: e.message }, 502);
+  }
   await admin.from("orders").update({ provider_preference_id: pref.id }).eq("id", order.id);
   return json({ method: "card", checkout_url: init, order_id: order.id, mode: gate.mode });
 });

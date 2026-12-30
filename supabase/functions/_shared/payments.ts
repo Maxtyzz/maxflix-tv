@@ -1,0 +1,136 @@
+// Lógica pura de pagamentos Mercado Pago (testável sem rede/banco).
+// Preço sempre do mapa travado; navegador nunca define valor.
+import { PLANS, addMonths } from "./plans.ts";
+
+export type OrderState = "pending" | "processing" | "paid" | "rejected" |
+  "cancelled" | "expired" | "refunded" | "contested";
+
+// Status Mercado Pago -> estado interno do pedido.
+export function mapStatus(mpStatus: string, statusDetail = ""): OrderState {
+  switch (String(mpStatus || "").toLowerCase()) {
+    case "approved": return "paid";
+    case "pending": return "pending";
+    case "in_process": case "in_mediation": case "authorized": return "processing";
+    case "rejected": return "rejected";
+    case "cancelled":
+      return /expir/i.test(statusDetail) ? "expired" : "cancelled";
+    case "refunded": return "refunded";
+    case "charged_back": return "contested";
+    default: return "pending";
+  }
+}
+
+export interface PayLike {
+  id?: unknown; status?: string; status_detail?: string;
+  transaction_amount?: number; currency_id?: string;
+  external_reference?: string; collector_id?: unknown;
+  payment_method_id?: string; payment_type_id?: string;
+  fee_details?: Array<{ amount?: number }>;
+  transaction_details?: { net_received_amount?: number };
+  date_last_updated?: string;
+}
+export interface OrderLike {
+  id: string; user_id: string; plan_id: string;
+  expected_cents: number; currency?: string; state: string;
+  provider_payment_id?: string | null; applied_at?: string | null;
+  reseller_id?: string | null; ref_code?: string | null;
+}
+
+// Valida valor/moeda/plano/referência/conta recebedora. Retorna motivo ou "".
+export function validatePayment(pay: PayLike, order: OrderLike, collectorId = ""): string {
+  const plan = PLANS[order.plan_id];
+  if (!plan) return "invalid_plan";
+  if (String(pay.external_reference ?? "") !== order.id) return "reference_mismatch";
+  if (Math.round(Number(pay.transaction_amount) * 100) !== order.expected_cents)
+    return "amount_mismatch";
+  if (order.expected_cents !== plan.price_cents) return "plan_price_mismatch";
+  if (pay.currency_id !== "BRL" || (order.currency && order.currency !== "BRL"))
+    return "currency_mismatch";
+  if (collectorId && String(pay.collector_id ?? "") !== String(collectorId))
+    return "collector_mismatch";
+  return "";
+}
+
+export function computeFees(pay: PayLike, amountCents: number) {
+  const fees = (pay.fee_details ?? [])
+    .reduce((s, f) => s + Math.round(Number(f.amount || 0) * 100), 0);
+  const netFromMp = pay.transaction_details?.net_received_amount;
+  const net = netFromMp != null
+    ? Math.round(Number(netFromMp) * 100)
+    : amountCents - fees;
+  return { fee_cents: Math.max(0, fees), net_cents: net };
+}
+
+// Renovação antecipada soma ao vencimento futuro; vencida conta da confirmação.
+export function renewalExpiry(currentExpiresAt: string | null | undefined,
+  months: number, now = new Date()): Date {
+  const cur = currentExpiresAt ? new Date(currentExpiresAt) : null;
+  const base = cur && cur > now ? cur : now;
+  return addMonths(base, months);
+}
+
+export type Decision =
+  | { action: "activate"; state: "paid" }
+  | { action: "revoke"; state: "refunded" | "contested" }
+  | { action: "update"; state: OrderState }
+  | { action: "ignore"; state: OrderState; reason: string };
+
+// Decide a transição sem tocar no banco. Idempotência: pedido já pago e
+// aplicado nunca ativa de novo (notificação duplicada não prolonga).
+export function decideTransition(order: OrderLike, pay: PayLike,
+  collectorId = ""): Decision {
+  const state = mapStatus(pay.status ?? "", pay.status_detail ?? "");
+  const invalid = validatePayment(pay, order, collectorId);
+  if (invalid) return { action: "ignore", state, reason: invalid };
+  if (state === "paid") {
+    if (order.state === "paid" && order.applied_at)
+      return { action: "ignore", state, reason: "duplicate_approved" };
+    if (["refunded", "contested"].includes(order.state))
+      return { action: "ignore", state, reason: "already_refunded" };
+    return { action: "activate", state };
+  }
+  if (state === "refunded" || state === "contested") {
+    if (order.state === state)
+      return { action: "ignore", state, reason: "duplicate_refund" };
+    return { action: "revoke", state };
+  }
+  // Estados finais não voltam para pendente/recusado por notificação atrasada.
+  if (order.state === "paid" && order.applied_at)
+    return { action: "ignore", state, reason: "already_paid" };
+  return { action: "update", state };
+}
+
+// Trava de produção: cobrança real só com MP_LIVE_APPROVED=true após sandbox.
+// Token de teste (TEST-) é sempre sandbox.
+export function paymentsMode(token: string, envMode = "", liveApproved = ""):
+  { mode: "sandbox" | "production"; allowed: boolean; reason: string } {
+  if (!token) return { mode: "sandbox", allowed: false, reason: "payments_not_configured" };
+  const sandbox = token.startsWith("TEST-") || envMode === "sandbox";
+  if (sandbox) return { mode: "sandbox", allowed: true, reason: "" };
+  if (liveApproved !== "true")
+    return { mode: "production", allowed: false, reason: "live_not_approved" };
+  return { mode: "production", allowed: true, reason: "" };
+}
+
+// Manifest da assinatura do webhook (documentação Mercado Pago).
+export function signatureManifest(dataId: string, requestId: string, ts: string) {
+  let m = `id:${dataId.toLowerCase()};`;
+  if (requestId) m += `request-id:${requestId};`;
+  return m + `ts:${ts};`;
+}
+
+// Erro Mercado Pago sanitizado p/ log/order/cliente: só status HTTP, código e
+// mensagem — nunca token, e-mail ou corpo cru da resposta.
+export function mpErrorInfo(body: any, httpStatus = 0) {
+  const clean = (v: unknown) => String(v ?? "")
+    .replace(/(TEST|APP_USR)-[A-Za-z0-9._-]+/g, "[token]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [token]")
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]")
+    .replace(/\s+/g, " ").trim().slice(0, 200);
+  const cause = Array.isArray(body?.cause) ? body.cause[0] : null;
+  const code = clean(cause?.code ?? body?.error ?? body?.status_detail ?? "").slice(0, 60);
+  const message = clean(cause?.description ?? body?.message ?? "");
+  const status = Number(body?.status) || httpStatus || 0;
+  return { status, code, message,
+    detail: [code, message].filter(Boolean).join(": ").slice(0, 240) };
+}
