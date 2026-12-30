@@ -451,3 +451,71 @@ input,select,textarea{background:#12151E}
 /* Resultado da busca nos addons: grade (não trilho), card na largura da célula */
 .show-grid .poster{width:auto}
 .show-grid .poster-art{height:auto;aspect-ratio:2/3}
+
+/* Detalhe cinematográfico estilo Stremio: backdrop tela cheia, logo do
+   título, ficha embaixo à esquerda e painel de episódios em vidro à direita */
+dialog:has(.cine-modal){width:min(1180px,calc(100% - 24px));padding:0;border-radius:24px;overflow:auto}
+dialog:has(.cine-modal) .modal-head{position:absolute;top:10px;right:12px;z-index:5;margin:0}
+dialog:has(.cine-modal) .modal-brand{display:none}
+dialog:has(.cine-modal) .close{background:#0009;backdrop-filter:blur(10px)}
+.cine-detail{position:relative;border-radius:22px;overflow:hidden;background:#0b0b14;isolation:isolate}
+.cine-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 18%;z-index:-2}
+.cine-shade{position:absolute;inset:0;z-index:-1;background:
+  linear-gradient(90deg,#07070fe8 0%,#07070f9e 42%,#07070f33 72%,#07070f66 100%),
+  linear-gradient(0deg,#07070ff5 0%,transparent 52%),
+  linear-gradient(180deg,#07070f80 0%,transparent 30%)}
+.cine-content{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;
+  padding:clamp(22px,4vw,48px);min-height:min(82vh,760px);align-content:end}
+.cine-detail.has-episodes .cine-content{grid-template-columns:minmax(0,1fr) 380px;align-content:stretch}
+.cine-info{align-self:end;max-width:640px;min-width:0}
+.cine-logo{max-width:min(420px,80%);max-height:150px;object-fit:contain;object-position:left bottom;
+  filter:drop-shadow(0 6px 24px #000);margin-bottom:14px}
+.cine-title{font-family:Outfit;font-size:clamp(38px,5.5vw,64px);line-height:1.02;
+  letter-spacing:-1px;margin:6px 0 14px;text-shadow:0 4px 30px #000;overflow-wrap:break-word}
+.cine-original{color:#d4d4d8;margin:0 0 8px}
+.cine-facts{display:flex;gap:26px;flex-wrap:wrap;align-items:center;font-weight:800;font-size:17px;margin:10px 0}
+.cine-rating{display:inline-flex;gap:7px;align-items:center}
+.imdb-badge{background:#f5c518;color:#000;border-radius:5px;padding:1px 6px;font-size:12px;font-weight:900}
+.cine-overview{color:#e7e7ee;font-size:16.5px;line-height:1.6;max-width:580px;margin:12px 0 18px;
+  text-shadow:0 2px 14px #000}
+.cine-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.cine-label{color:#a7a7b8;font-size:12px;font-weight:800;letter-spacing:1.6px;width:74px;flex:0 0 auto}
+.cine-pill{background:#ffffff1c;border:1px solid #ffffff14;color:#fff;border-radius:99px;
+  padding:7px 16px;font-size:14px;font-weight:600;backdrop-filter:blur(8px)}
+.cine-actions{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:24px}
+.cine-btn{display:inline-flex;align-items:center;gap:9px;background:#ffffff1f;color:#fff;
+  border:1px solid #ffffff14;border-radius:99px;padding:15px 30px;font-weight:800;font-size:16px;
+  cursor:pointer;backdrop-filter:blur(12px);transition:.2s;text-decoration:none}
+.cine-btn:hover{background:#ffffff33;transform:translateY(-2px)}
+.cine-btn.primary{background:linear-gradient(135deg,var(--red2),var(--red));border-color:transparent;
+  box-shadow:0 10px 34px #ef233c55}
+.cine-btn.primary:hover{box-shadow:0 14px 42px #ef233c77}
+.cine-source{color:#a7a7b8;font-size:13px;font-weight:700}
+.cine-episodes{align-self:start;max-height:min(76vh,720px);overflow:auto;padding:16px;border-radius:20px;
+  background:#0d0d1acc;border:1px solid #ffffff1f;box-shadow:inset 0 1px 0 #ffffff26,0 24px 60px #000a;
+  -webkit-backdrop-filter:blur(22px) saturate(1.4);backdrop-filter:blur(22px) saturate(1.4);
+  scrollbar-width:thin;display:flex;flex-direction:column;gap:10px}
+.cine-ep-search{background:#ffffff12;border:1px solid #ffffff1a;border-radius:12px;padding:12px 16px}
+.cine-episodes .season-glass{padding:13px 16px;font-size:15px}
+.cine-episodes .season-panel{padding:0}
+.episode-rows{display:flex;flex-direction:column;gap:6px}
+.episode-row{display:flex;gap:14px;align-items:center;width:100%;text-align:left;cursor:pointer;
+  background:transparent;border:1px solid transparent;border-radius:14px;padding:8px;color:#fff;font:inherit;transition:.18s}
+.episode-row:hover:not(:disabled){background:#ffffff14;border-color:#ffffff1f}
+.episode-row:disabled{opacity:.55;cursor:not-allowed}
+.episode-row img,.episode-thumb-fallback{width:112px;aspect-ratio:16/9;object-fit:cover;flex:0 0 auto;
+  border-radius:10px;background:#1c1c2a;display:grid;place-items:center;color:#8b8ba3}
+.episode-text{min-width:0}.episode-text b{display:block;line-height:1.3;overflow-wrap:break-word}
+.episode-text small{color:#a7a7b8;font-weight:600}
+.upcoming-badge{background:#4f46e5;color:#fff;border-radius:5px;padding:1px 6px;
+  font-size:10px;font-weight:900;letter-spacing:.6px;vertical-align:middle}
+.cine-player{position:relative;padding:0 clamp(22px,4vw,48px)}
+.cine-player:not(:empty){padding-bottom:28px}
+@media(max-width:900px){
+  .cine-detail.has-episodes .cine-content{grid-template-columns:1fr;align-content:end}
+  .cine-content{min-height:70vh}
+  .cine-episodes{max-height:none;width:100%}
+  .cine-logo{max-height:100px}
+  .episode-row img,.episode-thumb-fallback{width:92px}
+  .cine-label{width:auto}
+}

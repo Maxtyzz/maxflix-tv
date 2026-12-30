@@ -1073,31 +1073,34 @@ async function pageShowcaseDetail(type, id) {
     i.genres.some(g => item.genres.includes(g))).slice(0, 12);
   return `<section class="page wrap section">
     <p><a href="${back}" class="muted">← Voltar para ${type === "movie" ? "filmes" : "séries"}</a></p>
-    <div class="show-detail">
-      <div class="show-detail-back"><img src="${esc(tmdbBackdrop(item))}" alt="" onerror="this.remove()">
-        <span class="show-hero-shade"></span></div>
-      <div class="show-detail-main">
-        <img class="show-detail-poster" src="${esc(tmdbPoster(item, "w500"))}" alt="Capa de ${esc(item.title)}" onerror="this.remove()">
-        <div><p class="show-actions show-watch-top">${canWatch
-          ? `<button class="btn" id="show-watch" data-cat-id="${esc(auth.id)}">▶ Assistir agora</button>`
-          : isAdmin()
-            ? `<a class="btn" href="#/${type === "movie" ? "filmes" : "series"}">▶ Assistir nos catálogos liberados</a>`
-            : auth
-            ? `<a class="btn" href="#/planos">▶ Assinar para assistir</a>`
-            : `<button class="btn" disabled style="opacity:.45;cursor:not-allowed">▶ Assistir</button>`}</p>
-        <div class="eyebrow featured-eyebrow">${type === "movie" ? "Filme em destaque" : "Série em destaque"}</div>
-        <h2 class="page-title">${esc(item.title)}</h2>
-        ${item.originalTitle && item.originalTitle !== item.title
-          ? `<p class="muted">${esc(item.originalTitle)}</p>` : ""}
-        <p class="show-facts">${item.year ? `<span>${item.year}</span>` : ""}
-          ${item.rating ? `<span class="show-rating-inline">★ ${String(item.rating).replace(".", ",")} / 10</span>` : ""}
-          ${item.genres.map(g => `<span class="genre-tag">${esc(g)}</span>`).join("")}</p>
-        ${isAdmin() && !canWatch ? `<p class="muted">Admin vitalício: acesso liberado, sem pagamento. Escolha o título com capa nos catálogos da guia.</p>`
-          : !auth ? `<p class="muted">Este título ainda não está na lista autorizada da MAXFLIX TV. <a class="outline" href="#/planos">Ver planos</a></p>` : ""}
-        <p class="fine">Ficha informativa TMDB nº ${esc(item.id)} · reprodução somente de conteúdo com distribuição autorizada.</p>
+    <div class="cine-detail">
+      <img class="cine-bg" src="${esc(tmdbBackdrop(item))}" alt="" onerror="this.remove()">
+      <span class="cine-shade"></span>
+      <div class="cine-content">
+        <div class="cine-info">
+          <div class="eyebrow">${type === "movie" ? "Filme" : "Série"}</div>
+          <h2 class="cine-title">${esc(item.title)}</h2>
+          ${item.originalTitle && item.originalTitle !== item.title
+            ? `<p class="cine-original">${esc(item.originalTitle)}</p>` : ""}
+          <p class="cine-facts">${item.year ? `<span>${item.year}</span>` : ""}
+            ${item.rating ? `<span class="cine-rating">${String(item.rating).replace(".", ",")} <b class="imdb-badge">TMDB</b></span>` : ""}</p>
+          <p class="cine-overview">${esc(item.overview || "Sinopse ainda não disponível em português.")}</p>
+          ${item.genres.length ? `<div class="cine-row"><span class="cine-label">GÊNEROS</span>
+            ${item.genres.map(g => `<span class="cine-pill">${esc(g)}</span>`).join("")}</div>` : ""}
+          ${isAdmin() && !canWatch ? `<p class="muted">Admin vitalício: acesso liberado, sem pagamento. Escolha o título com capa nos catálogos da guia.</p>`
+            : !auth ? `<p class="muted">Este título ainda não está na lista autorizada da MAXFLIX TV.</p>` : ""}
+          <div class="cine-actions">${canWatch
+            ? `<button class="cine-btn primary" id="show-watch" data-cat-id="${esc(auth.id)}">▶ Assistir</button>`
+            : isAdmin()
+              ? `<a class="cine-btn primary" href="#/${type === "movie" ? "filmes" : "series"}">▶ Assistir nos catálogos</a>`
+              : auth
+              ? `<a class="cine-btn primary" href="#/planos">▶ Assinar para assistir</a>`
+              : `<a class="cine-btn" href="#/planos">Ver planos</a>`}
+            <a class="cine-btn" href="${back}">← Voltar</a></div>
+          <p class="fine">Ficha informativa TMDB nº ${esc(item.id)} · reprodução somente de conteúdo com distribuição autorizada.</p>
         </div>
-        <p class="show-overview">${esc(item.overview || "Sinopse ainda não disponível em português.")}</p>
-        </div></div>
+      </div>
+    </div>
     ${similar.length ? `<h3 class="rail-title">Você também pode gostar</h3>
       <div class="rail show-rail">${similar.map(showcaseCard).join("")}</div>` : ""}
     ${tmdbAttribution()}
@@ -2033,38 +2036,81 @@ function bindAddonMetaButtons(rails, addons) {
       const videos = m.videos || [];
       const seasons = [...new Set(videos.map(v => v.season).filter(Boolean))].sort((x, y) => x - y);
       const reason = a.searchOnly ? "" : addonBlockReason(a);
-      openModal(`<div class="show-detail show-detail-modal">
-        ${m.poster ? `<img class="show-detail-poster" src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}">` : ""}
-        <div class="show-detail-body">${!reason && !videos.length
-          ? `<p class="show-watch-top"><button class="btn" data-addon-stream="${esc(m.id || id)}">▶ Assistir</button></p>` : ""}
-        <div class="eyebrow">${esc(a.name)}</div><h2>${esc(m.name || "Sem título")}</h2>
-        <p class="muted">${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}${(m.genres || []).length ? " · " + esc(m.genres.join(", ")) : ""}</p>
+      const trailer = (m.trailers || []).find(t => t && (t.source || t.url));
+      const trailerUrl = trailer
+        ? (trailer.url || "https://www.youtube.com/watch?v=" + encodeURIComponent(trailer.source)) : "";
+      const pills = (label, list) => (list || []).filter(Boolean).length
+        ? `<div class="cine-row"><span class="cine-label">${label}</span>${
+            list.filter(Boolean).slice(0, 8).map(x =>
+              `<span class="cine-pill">${esc(x)}</span>`).join("")}</div>` : "";
+      const epDate = (v) => {
+        const d = v.released ? new Date(v.released) : null;
+        return d && !isNaN(d) ? d.toLocaleDateString("pt-BR",
+          { day: "numeric", month: "short", year: "numeric" }) : ""; };
+      const epUpcoming = (v) => v.released && new Date(v.released) > new Date();
+      openModal(`<div class="cine-detail cine-modal ${videos.length ? "has-episodes" : ""}">
+        ${(m.background || m.poster) ? `<img class="cine-bg" src="${esc(m.background || m.poster)}" alt="" onerror="this.remove()">` : ""}
+        <span class="cine-shade"></span>
+        <div class="cine-content">
+          <div class="cine-info">
+            ${m.logo ? `<img class="cine-logo" src="${esc(m.logo)}" alt="${esc(m.name || "")}" onerror="this.remove()">`
+              : `<h2 class="cine-title">${esc(m.name || "Sem título")}</h2>`}
+            <p class="cine-facts">
+              ${m.releaseInfo || m.year ? `<span>${esc(m.releaseInfo || m.year)}</span>` : ""}
+              ${m.runtime ? `<span>${esc(m.runtime)}</span>` : ""}
+              ${m.imdbRating ? `<span class="cine-rating">${esc(m.imdbRating)} <b class="imdb-badge">IMDb</b></span>` : ""}
+            </p>
+            <p class="cine-overview">${esc(m.description || "Sinopse não informada pelo addon.")}</p>
+            ${pills("GÊNEROS", m.genres)}
+            ${pills("ELENCO", m.cast)}
+            ${pills("DIREÇÃO", Array.isArray(m.director) ? m.director : [m.director])}
+            <div class="cine-actions">
+              ${!reason && !videos.length
+                ? `<button class="cine-btn primary" data-addon-stream="${esc(m.id || id)}">▶ Assistir</button>` : ""}
+              ${trailerUrl ? `<a class="cine-btn" href="${esc(trailerUrl)}" target="_blank" rel="noopener">🎬 Trailer</a>` : ""}
+              <span class="cine-source">${esc(a.name)}</span>
+            </div>
+            ${reason ? `<p class="muted">🔒 ${esc(reason)}</p>
+              ${!activeSub() && !isAdmin() ? '<a class="btn" href="#/planos">Ver planos</a>' : ""}` : ""}
+          </div>
+          ${videos.length ? `<aside class="cine-episodes">
+            <input type="search" class="cine-ep-search" data-ep-search
+              placeholder="Buscar episódio..." aria-label="Buscar episódio">
+            ${(() => {
+              // Temporadas de vidro: clica abre só os episódios dela,
+              // clica de novo fecha; abrir outra fecha a anterior.
+              const epBtn = v => `<button class="episode-row" data-addon-stream="${esc(v.id)}"
+                  data-ep-name="${esc(normTitle((v.title || v.name || "") + " " + (v.episode || "")))}"
+                  ${reason || epUpcoming(v) ? "disabled" : ""}>
+                ${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="" loading="lazy" onerror="this.remove()">`
+                  : `<span class="episode-thumb-fallback">▶</span>`}
+                <span class="episode-text"><b>${v.episode ? v.episode + ". " : ""}${esc(v.title || v.name || "Episódio")}</b>
+                <small>${esc(epDate(v))}${epUpcoming(v) ? ' <span class="upcoming-badge">EM BREVE</span>' : ""}</small></span>
+              </button>`;
+              const groups = seasons.map(sn => ({ label: `Temporada ${sn}`,
+                eps: videos.filter(v => v.season === sn)
+                  .sort((x, y) => (x.episode || 0) - (y.episode || 0)) }));
+              const extras = videos.filter(v => !v.season);
+              if (extras.length && seasons.length) groups.push({ label: "Extras", eps: extras });
+              if (!groups.length) return `<div class="episode-rows">${videos.map(epBtn).join("")}</div>`;
+              return groups.map((g, gi) => `
+                <button type="button" class="season-glass" data-season-toggle="${gi}" aria-expanded="false">
+                  <span>${esc(g.label)}</span><small>${g.eps.length} ep.</small>
+                  <span class="season-chevron" aria-hidden="true">▾</span></button>
+                <div class="season-panel" data-season-panel="${gi}" hidden>
+                  <div class="episode-rows">${g.eps.map(epBtn).join("")}</div></div>`).join("");
+            })()}
+          </aside>` : ""}
         </div>
-        <p class="show-overview">${esc(m.description || "Sinopse não informada pelo addon.")}</p>
-        <div class="show-detail-extra">
-        ${(() => {
-          // Temporadas de vidro clicáveis: clica abre só os episódios dela,
-          // clica de novo fecha; abrir outra fecha a anterior (menos informação).
-          const epBtn = v => `<button class="outline small episode-glass" data-addon-stream="${esc(v.id)}" ${reason ? "disabled" : ""}>
-            ${v.season ? `T${v.season}E${v.episode || ""} · ` : ""}${esc(v.title || v.name || "Episódio")}</button>`;
-          const groups = seasons.map(sn => ({ label: `Temporada ${sn}`,
-            eps: videos.filter(v => v.season === sn)
-              .sort((x, y) => (x.episode || 0) - (y.episode || 0)) }));
-          const extras = videos.filter(v => !v.season);
-          if (extras.length && seasons.length) groups.push({ label: "Extras", eps: extras });
-          if (!groups.length) return videos.length
-            ? `<div class="episode-list">${videos.map(epBtn).join("")}</div>` : "";
-          return `<div class="season-glass-wrap">${groups.map((g, gi) => `
-            <button type="button" class="season-glass" data-season-toggle="${gi}" aria-expanded="false">
-              <span>${esc(g.label)}</span><small>${g.eps.length} ep.</small>
-              <span class="season-chevron" aria-hidden="true">▾</span></button>
-            <div class="season-panel" data-season-panel="${gi}" hidden>
-              <div class="episode-list">${g.eps.map(epBtn).join("")}</div></div>`).join("")}</div>`;
-        })()}
-        ${reason ? `<p class="muted">🔒 ${esc(reason)}</p>
-          ${!activeSub() && !isAdmin() ? '<a class="btn" href="#/planos">Ver planos</a>' : ""}` : ""}
-        <div id="addon-player" style="margin-top:16px"></div>
-        </div></div>`);
+        <div id="addon-player" class="cine-player"></div>
+      </div>`);
+      const epSearch = document.querySelector("[data-ep-search]");
+      if (epSearch) epSearch.oninput = () => {
+        const q = normTitle(epSearch.value);
+        document.querySelectorAll(".episode-row").forEach(row => {
+          row.style.display = !q || row.dataset.epName.includes(q) ? "" : "none"; });
+        if (q) document.querySelectorAll("[data-season-panel]").forEach(x => x.hidden = false);
+      };
       document.querySelectorAll("[data-season-toggle]").forEach(btn => btn.onclick = () => {
         const panel = document.querySelector(`[data-season-panel="${btn.dataset.seasonToggle}"]`);
         const opening = panel.hidden;
@@ -2077,6 +2123,7 @@ function bindAddonMetaButtons(rails, addons) {
       document.querySelectorAll("[data-addon-stream]").forEach(btn => btn.onclick = async () => {
         const box = $("#addon-player");
         box.innerHTML = "<p class='muted'>Buscando transmissão autorizada…</p>";
+        box.scrollIntoView({ behavior: "smooth", block: "center" });
         try {
           if (a.searchOnly) {
             // Título achado na busca: transmissão só de addon autorizado

@@ -1,6 +1,6 @@
 // Service worker MaxFlix: cache só da casca do site. Nunca cacheia API, login,
 // checkout nem URL de material (lista continua só pra assinante ativo).
-const CACHE = "maxflix-v38-ordenacao-animes";
+const CACHE = "maxflix-v39-stremio-moderno";
 const SHELL = ["./", "./index.html", "./app.html", "./manifest.webmanifest",
   "./assets/style.css", "./assets/app.js", "./assets/config.js",
   "./assets/tmdb-cache.js", "./assets/hls.min.js", "./assets/icon-192.png", "./assets/icon-512.png"];
