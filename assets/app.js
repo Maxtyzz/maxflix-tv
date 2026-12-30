@@ -118,7 +118,7 @@ async function loadRefPrices() {
     const { data } = await supa.from("reseller_public_prices")
       .select("code,prices").eq("code", refCode()).maybeSingle();
     if (data?.prices) { refPrices = data.prices;
-      if (["planos","checkout","inicio","revendedores"].includes(route())) render(); }
+      if (["planos","checkout","tv","revendedores"].includes(route())) render(); }
   } catch { /* sem preços públicos: mostra o sugerido, servidor decide */ }
 }
 // Repasse do lucro: todo último dia do mês, no Pix cadastrado.
@@ -143,7 +143,7 @@ async function loadPlans() {
       new Promise((_, r) => setTimeout(() => r(new Error("timeout")), 4000))]);
     if (!error && Array.isArray(data) && data.length) plans = data;
   } catch { /* fallback local: planos aparecem sempre */ }
-  if (route() === "planos" || route() === "inicio") render();
+  if (route() === "planos" || route() === "tv") render();
 }
 const planById = (id) => plans.find(p => p.id === id) || FALLBACK_PLANS.find(p => p.id === id);
 function planCard(p) {
@@ -257,7 +257,7 @@ async function loadDemoConfig() {
   } catch {}
   try { const local = JSON.parse(localStorage.getItem("maxflix_demo_config") || "null");
     if (local && !demoChannels._fromServer) applyDemoConfig(local); } catch {}
-  if (["inicio","canais"].includes(route())) render();
+  if (["tv","canais"].includes(route())) render();
 }
 // Canal fechado sem licença nunca entra na demo, mesmo se ficou salvo
 // numa configuração antiga (servidor ou navegador): ex. Cartoon/History.
@@ -2268,155 +2268,6 @@ async function mountPlataforma(id) {
 }
 
 /* ---------- páginas ---------- */
-/* ---------- página inicial moderna (v47) ----------
-   Hero cinematográfico de ponta a ponta (igual Filmes/Séries aprovados),
-   trilhas em alta com capas limpas, plataformas, demonstração, benefícios,
-   planos e CTA final — feita para a pessoa querer assinar. Só metadado
-   real da vitrine; assistir continua só na lista autorizada. */
-function pageInicio() {
-  const member = activeSub() || isAdmin();
-  return `<section class="page home">
-  <div class="home-hero" id="home-hero">
-    <div class="hero-img home-hero-fallback" aria-hidden="true"></div>
-    <img class="home-hero-bg" id="home-hero-bg" alt="" hidden>
-    <span class="home-hero-shade" aria-hidden="true"></span>
-    <div class="home-hero-copy">
-      <div class="eyebrow"><span class="live-dot"></span>MAXFLIX TV · FILMES, SÉRIES E CANAIS AO VIVO</div>
-      <h1 id="home-hero-title">Seu entretenimento começa aqui.</h1>
-      <p class="home-hero-meta" id="home-hero-meta" hidden></p>
-      <p class="home-hero-overview" id="home-hero-overview">Explore o catálogo, experimente grátis e assista aos seus
-      conteúdos favoritos no celular, no computador e na TV — tudo em um só lugar.</p>
-      <div class="hero-actions">
-        ${member
-          ? `<a class="btn pulse-btn" href="#/canais">▶ Continuar assistindo</a>
-             <a class="outline glass-btn" href="#/filmes">Explorar catálogo</a>`
-          : `<button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
-             <a class="outline glass-btn" id="home-hero-secondary" href="#/planos">Ver planos</a>`}
-      </div>
-      ${member ? "" : `<div class="home-price-pill">A partir de <strong>${money(chargePrice(FALLBACK_PLANS[0]))}</strong>/mês
-        <span>· Pix e cartão · renovação manual, sem cobrança surpresa</span></div>`}
-    </div>
-    <div class="home-hero-dots" id="home-hero-dots" role="tablist" aria-label="Destaques"></div>
-  </div>
-  <div class="home-body">
-    <div id="home-rails"></div>
-    ${platformsSection()}
-    <div class="wrap section home-demo">
-      <div class="rail-head"><div><div class="eyebrow">Experimente antes de assinar</div>
-      <h2>Demonstração gratuita de ${DEMO_SECONDS} segundos</h2>
-      <p>Sem cadastro para começar. Canais públicos brasileiros, testados reproduzindo de verdade.</p></div>
-      <a class="rail-more" href="#/canais">Canais ao vivo →</a></div>
-      <div class="demo-grid">${demoChannels.map(d => `<article class="demo-card">
-        <div class="demo-logo" style="background:linear-gradient(140deg,hsl(${d.hue} 85% 45%),hsl(${d.hue} 85% 22%))">${d.logo ? `<img src="${esc(d.logo)}" alt="" onerror="this.remove()">` : esc(d.label)}</div>
-        <div class="demo-info"><b>${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
-        <p class="avail">● Disponível agora</p></div>
-        <button class="btn" data-demo="${d.id}" ${(!demoUnlimited() && demoUsed(d.id)) ? "disabled style='opacity:.5'" : ""}>${(!demoUnlimited() && demoUsed(d.id)) ? "Demonstração usada" : "▶ Assistir grátis"}</button>
-      </article>`).join("")}</div>
-    </div>
-    <div class="wrap home-benefits">
-      <article><span class="benefit-ico">▶</span><b>1 hora grátis</b>
-        <p>Teste a MaxFlix TV antes de pagar qualquer plano.</p></article>
-      <article><span class="benefit-ico">⚡</span><b>Liberação automática</b>
-        <p>Pagou no Pix ou cartão, o acesso libera sozinho após a confirmação.</p></article>
-      <article><span class="benefit-ico">▣</span><b>Multidispositivos</b>
-        <p>Celular, computador e TV com a mesma conta e assinatura.</p></article>
-      <article><span class="benefit-ico">◆</span><b>Sem cobrança surpresa</b>
-        <p>Renovação manual: você confirma cada período, nada renova sozinho.</p></article>
-    </div>
-    <div class="wrap section home-plans">
-      <div class="rail-head"><div><div class="eyebrow">Planos</div>
-      <h2>Mais entretenimento. Menos gastos.</h2>
-      <p>Valor total, período e renovação manual claros desde o começo.</p></div>
-      <a class="rail-more" href="#/planos">Comparar planos →</a></div>
-      <div class="plan-grid">${plans.map(planCard).join("")}</div>
-      <p class="fine center" style="margin-top:16px">Pagamento via Mercado Pago (Pix e cartão).
-      A liberação acontece somente após confirmação verificada do pagamento no servidor.</p>
-    </div>
-    ${member ? "" : `<div class="wrap"><div class="home-final-cta">
-      <h2>Pronto para assistir?</h2>
-      <p>Comece com 1 hora grátis e, se gostar, assine a partir de ${money(chargePrice(FALLBACK_PLANS[0]))}/mês.</p>
-      <div class="hero-actions" style="justify-content:center">
-        <button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
-        <a class="outline glass-btn" href="#/planos">Ver planos</a></div>
-    </div></div>`}
-    <div class="wrap">${tmdbAttribution()}</div>
-  </div></section>`;
-}
-let homeHeroTimer = null;
-async function mountHome() {
-  clearInterval(homeHeroTimer); homeHeroTimer = null;
-  const railsEl = $("#home-rails");
-  let movies = [], series = [];
-  try { [movies, series] = await Promise.all([tmdbItems("movie"), tmdbItems("tv")]); }
-  catch { /* home segue com hero da marca, plataformas, demo e planos */ }
-  if (route() !== "inicio" || !railsEl || !document.body.contains(railsEl)) return;
-  if ((activeSub() || isAdmin()) && !catalog.length) {
-    try { await ensureCatalog(); } catch { /* vitrine segue informativa */ } }
-  const byPop = (a, b) => (b.popularity || 0) - (a.popularity || 0);
-  const rail = (title, href, list) => list.length ? `
-    <div class="wrap home-rail">
-      <div class="rail-head"><h2>${esc(title)}</h2>
-      <a class="rail-more" href="${href}">Ver tudo →</a></div>
-      <div class="rail show-rail">${list.map(showcaseCard).join("")}</div>
-    </div>` : "";
-  railsEl.innerHTML =
-    rail("Filmes em alta", "#/filmes", [...movies].sort(byPop).slice(0, 14)) +
-    rail("Séries em alta", "#/series", [...series].sort(byPop).slice(0, 14));
-  // Hero rotativo com os destaques reais da vitrine (filme/série alternados)
-  const topM = [...movies].filter(i => i.poster || i.backdrop).sort(byPop);
-  const topS = [...series].filter(i => i.poster || i.backdrop).sort(byPop);
-  const featured = [];
-  for (let i = 0; featured.length < 5 && (topM[i] || topS[i]); i++) {
-    if (topS[i]) featured.push(topS[i]);
-    if (featured.length < 5 && topM[i]) featured.push(topM[i]);
-  }
-  const hero = $("#home-hero"), bg = $("#home-hero-bg"), title = $("#home-hero-title"),
-    meta = $("#home-hero-meta"), overview = $("#home-hero-overview"),
-    dots = $("#home-hero-dots"), secondary = $("#home-hero-secondary");
-  if (!hero || !bg || !featured.length) return;
-  let idx = 0;
-  const show = (n) => {
-    idx = (n + featured.length) % featured.length;
-    const f = featured[idx];
-    hero.classList.add("swap");
-    setTimeout(() => {
-      if (!document.body.contains(hero)) return;
-      bg.src = tmdbBackdrop(f); bg.hidden = false;
-      bg.onerror = () => { bg.hidden = true; };
-      title.textContent = f.title;
-      meta.hidden = false;
-      meta.textContent = [f.type === "movie" ? "Filme" : "Série", f.year || "",
-        f.rating ? "★ " + String(f.rating).replace(".", ",") : "",
-        (f.genres || []).join(", ")].filter(Boolean).join(" · ");
-      if (f.overview) overview.textContent = f.overview;
-      if (secondary) {
-        secondary.textContent = "Ver detalhes";
-        secondary.href = `#/${f.type === "movie" ? "filme" : "serie"}?id=${f.id}`;
-      }
-      dots.querySelectorAll("button").forEach((d, i) =>
-        d.classList.toggle("on", i === idx));
-      hero.classList.remove("swap");
-    }, 220);
-  };
-  dots.innerHTML = featured.map((f, i) =>
-    `<button role="tab" aria-label="Destaque: ${esc(f.title)}" data-home-dot="${i}"></button>`).join("");
-  dots.querySelectorAll("[data-home-dot]").forEach(d =>
-    d.onclick = () => { show(Number(d.dataset.homeDot)); restart(); });
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const restart = () => {
-    clearInterval(homeHeroTimer); homeHeroTimer = null;
-    if (reduced || featured.length < 2) return;
-    homeHeroTimer = setInterval(() => {
-      if (!document.body.contains(hero) || route() !== "inicio") {
-        clearInterval(homeHeroTimer); homeHeroTimer = null; return; }
-      show(idx + 1);
-    }, 7000);
-  };
-  hero.addEventListener("mouseenter", () => clearInterval(homeHeroTimer));
-  hero.addEventListener("mouseleave", restart);
-  show(0); restart();
-}
-
 function pagePlanos() {
   return `<section class="page wrap section">
     <div class="section-head"><div class="eyebrow">Nossos planos</div>
@@ -2440,8 +2291,8 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.1.1.apk";
-const APK_SHA256 = "ea39e099716fc7b81da52a3646768e46f4ac488e9eb0641c8e544fa7dcdb6846";
+const APK_FILE = "MaxFlix-TV-1.2.0.apk";
+const APK_SHA256 = "bfa6e85af976d21eaec59c5f8ab265e0146e0082be6b58003e299e5c37f40721";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -2473,8 +2324,8 @@ function pageApps() {
     <div class="eyebrow">Aplicativos</div><h2>Baixe o APK ou instale no celular</h2>
     <p>Um APK só para celular e Smart TV Android: no celular navega em pé (9:16) e o vídeo abre deitado; na Smart TV fica deitado (16:9), com player nativo e a mesma conta e assinatura do site. O site dentro do APK atualiza sozinho — planos, pagamento Pix/cartão e catálogo são os mesmos daqui, sem baixar de novo.</p></div>
     <div class="steps">
-    <article><h3>APK Android + TV (v1.1.1)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
-    <button class="btn" id="apk-btn">Baixar o APK · 3,8 MB</button>
+    <article><h3>APK Android + TV (v1.2.0)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
+    <button class="btn" id="apk-btn">Baixar o APK · 3,7 MB</button>
     <p class="fine">SHA-256: ${APK_SHA256}</p></article>
     <article><h3>Android sem APK (Chrome)</h3><p>Toque em instalar abaixo. Se o botão não aparecer, abra o menu ⋮ e toque em <b>Instalar aplicativo</b>.</p>
     <button class="btn" id="install-btn" hidden>Instalar o app</button></article>
@@ -2506,7 +2357,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem demonstração grátis nos canais demonstrativos, sem cadastro, e teste de 1 hora com cadastro (1 por conta)."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona), reabra o app e troque de rede. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.1.1) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.2.0) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço acima da base (mensal acima de R$ 9,99) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -5172,11 +5023,11 @@ async function mountEmbedAdmin() {
 }
 
 /* ---------- roteador SPA ---------- */
-const ROUTES = ["inicio","tv","canais","filmes","series","download","favoritos","configuracoes","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
+const ROUTES = ["tv","canais","filmes","series","download","favoritos","configuracoes","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
   "aplicativos","duvidas","suporte","revendedores","revendedor","cliente","checkout","teste","adulto"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
-  return ROUTES.includes(h) ? h : "inicio";
+  return ROUTES.includes(h) ? h : "tv"; // sem tela inicial: abre na TV
 }
 function routeParams() {
   const q = location.hash.split("?")[1] || "";
@@ -5193,12 +5044,7 @@ async function render() {
   document.querySelectorAll("[data-route]").forEach(a =>
     a.classList.toggle("active", a.dataset.route === activeRoute));
   window.scrollTo({ top: 0 });
-  if (r === "inicio") { app.innerHTML = pageInicio();
-    document.querySelectorAll("[data-demo]").forEach(b =>
-      b.onclick = () => openDemo(demoChannels.find(d => d.id === b.dataset.demo)));
-    document.querySelectorAll("[data-trial]").forEach(b => b.onclick = openTrialSignup);
-    bindPlans(); bindCatalog(); mountHome();
-  } else if (r === "tv" || r === "canais" || r === "favoritos") {
+  if (r === "tv" || r === "canais" || r === "favoritos") {
     if (r === "favoritos") pendingTvGuide = "Favoritos";
     app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
   else if (r === "filmes") { app.innerHTML = showcaseSection("Filmes"); mountShowcase("Filmes"); }
@@ -5256,9 +5102,9 @@ $("#top-search")?.addEventListener("submit", (e) => { e.preventDefault();
   const dest = ["canais", "series"].includes(route()) ? route() : "filmes";
   if (route() === dest) render(); else location.hash = "#/" + dest; });
 $("#year").textContent = new Date().getFullYear();
-if (!location.hash) history.replaceState(null, "", "#/inicio");
+if (!location.hash) history.replaceState(null, "", "#/tv");
 render();
 loadRefPrices();
-loadMe().then(() => { if (["inicio","cliente","configuracoes","revendedor","checkout","tv","canais","favoritos","download","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
+loadMe().then(() => { if (["cliente","configuracoes","revendedor","checkout","tv","canais","favoritos","download","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
 loadPlans();
 loadDemoConfig();
