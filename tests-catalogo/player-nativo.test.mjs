@@ -33,13 +33,12 @@ test("APK expoe a ponte e toca com ExoPlayer", () => {
   assert.match(player, /DefaultHttpDataSource\.Factory/);
   assert.match(player, /onRouteFailed/);
 });
-test("APK sempre horizontal, nunca 9:16 vertical (30/12 18:52)", () => {
-  assert.equal((manifest.match(/screenOrientation="sensorLandscape"/g) || []).length, 2);
-  assert.doesNotMatch(manifest, /screenOrientation="(unspecified|portrait|sensorPortrait)"/);
-  assert.match(main, /SCREEN_ORIENTATION_SENSOR_LANDSCAPE/);
+test("celular 9:16 em pe, Smart TV/player 16:9 deitados (30/12 19:40)", () => {
+  assert.equal((manifest.match(/screenOrientation="sensorLandscape"/g) || []).length, 1);
+  assert.match(main, /isTelevision\(\)[\s\S]*SCREEN_ORIENTATION_SENSOR_LANDSCAPE[\s\S]*SCREEN_ORIENTATION_SENSOR_PORTRAIT/);
   assert.match(player, /SCREEN_ORIENTATION_SENSOR_LANDSCAPE/);
-  assert.match(manifest, /versionName="1\.1\.1"/);
+  assert.match(manifest, /versionName="1\.2\.1"/);
 });
 test("cache novo", () => {
-  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download/);
+  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo/);
 });

@@ -1,6 +1,10 @@
 package br.com.maxflix.tv;
 
 import android.app.Activity;
+import android.app.UiModeManager;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.content.pm.ActivityInfo;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -33,8 +37,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // APK sempre na horizontal (16:9), nunca 9:16 vertical.
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        // Celular navega em pe (9:16); Smart TV fica deitada (16:9).
+        // O PlayerActivity continua sempre deitado para o video.
+        setRequestedOrientation(isTelevision()
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root = new FrameLayout(this);
         root.setBackgroundColor(0xFF101014);
@@ -53,7 +60,7 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         s.setSupportZoom(false);
-        s.setUserAgentString(s.getUserAgentString() + " MaxFlixTV/1.1.1");
+        s.setUserAgentString(s.getUserAgentString() + " MaxFlixTV/1.2.1");
         web.addJavascriptInterface(new NativeBridge(), "MaxFlixNative");
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
@@ -101,6 +108,16 @@ public class MainActivity extends Activity {
         else web.loadUrl(HOME);
     }
 
+    private boolean isTelevision() {
+        UiModeManager ui = (UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
+        if (ui != null && ui.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) return true;
+        PackageManager pm = getPackageManager();
+        if (pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) return true;
+        // TV Box sem leanback declarado: tela grande e sem toque.
+        return !pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+                && getResources().getConfiguration().smallestScreenWidthDp >= 600;
+    }
+
     /** Ponte site -> player nativo. So aceita payload do proprio site
      *  (a WebView so carrega o dominio oficial e links http/https). */
     public class NativeBridge {
@@ -108,7 +125,7 @@ public class MainActivity extends Activity {
         public boolean isNative() { return true; }
 
         @JavascriptInterface
-        public String version() { return "1.1.1"; }
+        public String version() { return "1.2.1"; }
 
         @JavascriptInterface
         public void play(String payloadJson) {
@@ -126,9 +143,15 @@ public class MainActivity extends Activity {
         if (requestCode != 41 || data == null) return;
         long pos = data.getLongExtra("position_ms", 0);
         long dur = data.getLongExtra("duration_ms", 0);
-        web.evaluateJavascript(
-                "window.MaxFlixNativeResult&&window.MaxFlixNativeResult("
-                        + "{position_ms:" + pos + ",duration_ms:" + dur + "})", null);
+        // Canal escolhido na aba esquerda do player: o site pede a
+        // fonte ao servidor e reabre o player ja no canal novo.
+        String channelId = data.getStringExtra("channel_id");
+        String js = "window.MaxFlixNativeResult&&window.MaxFlixNativeResult("
+                + "{position_ms:" + pos + ",duration_ms:" + dur
+                + (channelId == null || channelId.isEmpty() ? ""
+                    : ",channel_id:" + org.json.JSONObject.quote(channelId))
+                + "})";
+        web.evaluateJavascript(js, null);
     }
 
     @Override

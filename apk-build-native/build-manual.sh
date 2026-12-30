@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build manual do APK 1.1.1 (player nativo) sem Gradle: aapt2 + javac + d8,
+# Build manual do APK 1.2.1 (player nativo) sem Gradle: aapt2 + javac + d8,
 # igual ao build do 1.0.1. Dependencias Media3 resolvidas por resolve_deps.py
 # direto do Maven (google + central) pra manual-deps/.
 set -e
@@ -112,8 +112,8 @@ mkdir -p ~/workspace/your_files
 $JAVA_HOME/bin/java -jar $BT/lib/apksigner.jar sign \
   --ks ../apk-build/maxflix-release.keystore --ks-key-alias maxflix \
   --ks-pass pass:$PASS --key-pass pass:$PASS \
-  --out ~/workspace/your_files/MaxFlix-TV-1.1.1.apk out/aligned.apk
-$JAVA_HOME/bin/java -jar $BT/lib/apksigner.jar verify --verbose ~/workspace/your_files/MaxFlix-TV-1.1.1.apk | head -8
-$BT/aapt2 dump badging ~/workspace/your_files/MaxFlix-TV-1.1.1.apk | head -6
-sha256sum ~/workspace/your_files/MaxFlix-TV-1.1.1.apk
-ls -lh ~/workspace/your_files/MaxFlix-TV-1.1.1.apk
+  --out ~/workspace/your_files/MaxFlix-TV-1.2.1.apk out/aligned.apk
+$JAVA_HOME/bin/java -jar $BT/lib/apksigner.jar verify --verbose ~/workspace/your_files/MaxFlix-TV-1.2.1.apk | head -8
+$BT/aapt2 dump badging ~/workspace/your_files/MaxFlix-TV-1.2.1.apk | head -6
+sha256sum ~/workspace/your_files/MaxFlix-TV-1.2.1.apk
+ls -lh ~/workspace/your_files/MaxFlix-TV-1.2.1.apk

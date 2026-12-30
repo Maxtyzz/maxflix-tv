@@ -1,0 +1,57 @@
+// Player aberto (30/12 19:51-19:56): aba de canais a esquerda p/
+// selecionar outro canal, info do canal no canto esquerdo inferior
+// (numero/nome/programa) e logo no meio brilhando enquanto carrega.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const app = readFileSync(new URL("../maxflix-publish/assets/app.js", import.meta.url), "utf8");
+const css = readFileSync(new URL("../maxflix-publish/assets/style.css", import.meta.url), "utf8");
+const sw = readFileSync(new URL("../maxflix-publish/sw.js", import.meta.url), "utf8");
+const player = readFileSync(new URL("../apk-build-native/app/src/main/java/br/com/maxflix/tv/PlayerActivity.java", import.meta.url), "utf8");
+const main = readFileSync(new URL("../apk-build-native/app/src/main/java/br/com/maxflix/tv/MainActivity.java", import.meta.url), "utf8");
+const manifest = readFileSync(new URL("../apk-build-native/app/src/main/AndroidManifest.xml", import.meta.url), "utf8");
+
+test("site manda lista (sem url) + info do canal pro player nativo", () => {
+  assert.match(app, /function nativeChannelWindow/);
+  assert.match(app, /channels: chans/);
+  assert.match(app, /info: \{/);
+  assert.match(app, /program: epgNow\?\.title/);
+  assert.match(app, /nativeChannels: \(id\) =>/);
+  // lista nao carrega fonte/url: so id/nome/numero/categoria
+  assert.doesNotMatch(app, /nativeChannels:[\s\S]{0,600}url:/);
+});
+test("escolher canal na aba volta o id e o site toca (entrega no servidor)", () => {
+  assert.match(player, /data\.putExtra\("channel_id", ch\.id\)/);
+  assert.match(main, /channel_id/);
+  assert.match(app, /window\.MaxFlixNativeResult/);
+  assert.match(app, /playChannelInline\(r\.channel_id\)/);
+});
+test("aba esquerda no player: abre junto, busca, CH+/CH-, voltar fecha a aba", () => {
+  assert.match(player, /buildChannelPanel/);
+  assert.match(player, /setPanelVisible\(true\)/);
+  assert.match(player, /Buscar canal/);
+  assert.match(player, /KEYCODE_CHANNEL_UP/);
+  assert.match(player, /KEYCODE_DPAD_LEFT/);
+  assert.match(player, /pickChannel/);
+});
+test("info canto esquerdo inferior: logo/numero/nome/programa + AO VIVO", () => {
+  assert.match(player, /buildInfoBox/);
+  assert.match(player, /Gravity\.BOTTOM \| Gravity\.START/);
+  assert.match(player, /Sem programa/);
+  assert.match(player, /AO VIVO/);
+  assert.match(player, /onVideoSizeChanged/);
+  assert.match(player, /showInfoTemporarily/);
+});
+test("logo no meio brilhando enquanto carrega (nativo + web)", () => {
+  assert.match(player, /buildLoadingBox/);
+  assert.match(player, /RADIAL_GRADIENT/);
+  assert.match(player, /setLoadingVisible\(true\)/);
+  assert.match(player, /setLoadingVisible\(false\)/);
+  assert.match(app, /tv-loading-logo/);
+  assert.match(css, /@keyframes logoGlow/);
+});
+test("versao/cache novos", () => {
+  assert.match(manifest, /versionName="1\.2\.1"/);
+  assert.match(manifest, /versionCode="6"/);
+  assert.match(sw, /maxflix-v76-player-lista-info-logo/);
+});
