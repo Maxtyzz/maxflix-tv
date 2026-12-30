@@ -571,12 +571,16 @@ async function deliverMaterial(id) {
 }
 function attachPlayer(video, url, type) {
   if (hls) { hls.destroy(); hls = null; }
-  if (type === "hls" && window.Hls?.isSupported()) {
+  video.onerror = () => toast("Não deu play: fonte fora do ar ou formato incompatível neste navegador.");
+  if ((type === "hls" || isHlsUrl(url)) && window.Hls?.isSupported()) {
     hls = new window.Hls(); hls.loadSource(url); hls.attachMedia(video);
     hls.on(window.Hls.Events.ERROR, (e, d) => {
       if (d.fatal) toast("Transmissão indisponível agora. Tente outro canal."); });
   } else video.src = url;
-  return video.play().catch(() => {});
+  return video.play().catch(err => {
+    if (err?.name !== "NotAllowedError")
+      toast("Não deu play: fonte fora do ar ou formato incompatível neste navegador.");
+  });
 }
 function bindCatalog(root = document) {
   root.querySelectorAll("[data-locked]").forEach(b => b.onclick = () => {
@@ -1471,6 +1475,85 @@ async function addonFetch(a, path) {
   if (!r.ok) throw new Error("addon respondeu " + r.status);
   return r.json();
 }
+/* Player de transmissão de addon autorizado. O addon costuma devolver VÁRIAS
+   fontes e a primeira pode estar fora do ar, bloquear o site (hotlink) ou
+   vir num formato que o navegador não toca (mkv/avi) — antes o player
+   pegava só a primeira e ficava preto em 0:00 sem dizer nada. Agora ordena
+   as fontes tocáveis no navegador, tenta uma a uma com timeout e, se
+   nenhuma tocar, mostra o motivo na tela. Sem DRM bypass: fonte com DRM,
+   torrent (infoHash) ou que exige cabeçalhos especiais (proxyHeaders, que o
+   navegador não pode enviar) vai para o fim da fila. */
+function streamCandidates(streams) {
+  const score = (st) => {
+    const url = String(st.url || "");
+    let s = 0;
+    if (/\.(mp4|webm|m4v)($|\?)/i.test(url) || /\.m3u8($|\?)/i.test(url)) s += 3;
+    if (/\.(mkv|avi|ts|flv|wmv|mpg|mpeg)($|\?)/i.test(url)) s -= 5;
+    if (st.behaviorHints?.proxyHeaders?.request) s -= 4;
+    if (st.behaviorHints?.notWebReady) s -= 2;
+    return s;
+  };
+  const seen = new Set();
+  return (streams || [])
+    .filter(st => /^https:\/\//.test(st.url || "") && !st.drm && !st.infoHash)
+    .filter(st => !seen.has(st.url) && seen.add(st.url))
+    .sort((a, b) => score(b) - score(a));
+}
+const isHlsUrl = (url) => /\.m3u8($|\?)/i.test(url) || /[?&](format|type)=m3u8/i.test(url);
+function playStreamCandidates(box, streams, { onPlaying } = {}) {
+  const candidates = streamCandidates(streams);
+  if (!candidates.length) {
+    box.innerHTML = "<p class='muted'>Nenhuma transmissão HTTPS direta autorizada para este título.</p>";
+    return;
+  }
+  let idx = 0, hlsInst = null, timer = null, settled = false;
+  const cleanup = () => { clearTimeout(timer);
+    if (hlsInst) { hlsInst.destroy(); hlsInst = null; } };
+  const failAll = () => {
+    cleanup();
+    box.innerHTML = `<div class="panel"><h3>Não deu play 😕</h3>
+      <p class="muted">Tentamos ${candidates.length} fonte(s) autorizada(s) e nenhuma tocou
+      neste navegador. Pode ser fonte fora do ar, bloqueio do servidor da fonte
+      ou formato incompatível. Tente de novo em alguns minutos ou escolha outro título.</p>
+      <button class="btn" data-retry-stream>Tentar de novo</button></div>`;
+    box.querySelector("[data-retry-stream]").onclick = () =>
+      playStreamCandidates(box, streams, { onPlaying });
+  };
+  const attempt = () => {
+    if (idx >= candidates.length) return failAll();
+    const stream = candidates[idx];
+    settled = false;
+    box.innerHTML = `<div class="player-wrap"><video controls playsinline preload="auto"></video></div>
+      <p class="fine">${esc(stream.title || stream.name || "Transmissão do addon autorizado")}
+      ${candidates.length > 1 ? `· fonte ${idx + 1} de ${candidates.length}` : ""}</p>
+      <p class="muted" data-stream-status>Carregando transmissão…</p>`;
+    const v = box.querySelector("video");
+    const status = box.querySelector("[data-stream-status]");
+    const next = (why) => {
+      if (settled) return; settled = true; cleanup();
+      console.warn("MAXFLIX fonte falhou", idx + 1, why);
+      idx++; attempt();
+    };
+    const ok = () => {
+      if (settled) return; settled = true; clearTimeout(timer);
+      status.remove(); onPlaying?.();
+    };
+    timer = setTimeout(() => { if (v.readyState < 2) next("timeout"); }, 15000);
+    v.addEventListener("canplay", ok, { once: true });
+    v.addEventListener("playing", ok, { once: true });
+    v.addEventListener("error", () => next("video-error-" + (v.error?.code || "?")), { once: true });
+    if (isHlsUrl(stream.url) && window.Hls?.isSupported()) {
+      hlsInst = new window.Hls();
+      hlsInst.on(window.Hls.Events.ERROR, (e, d) => { if (d.fatal) next("hls-" + d.type); });
+      hlsInst.loadSource(stream.url); hlsInst.attachMedia(v);
+    } else v.src = stream.url;
+    v.play().catch(err => {
+      // Autoplay barrado não é fonte quebrada: deixa o play na mão do usuário.
+      if (err?.name === "NotAllowedError") { status.textContent = "Toque no ▶ para assistir."; ok(); }
+    });
+  };
+  attempt();
+}
 async function mountAddonCatalog(type) {
   const slot = $("#addon-catalog"); if (!slot) return;
   const addons = (await loadAddons()).filter(a => a.enabled);
@@ -1532,16 +1615,7 @@ async function mountAddonCatalog(type) {
         box.innerHTML = "<p class='muted'>Buscando transmissão autorizada…</p>";
         try {
           const sd = await addonFetch(a, `/stream/${mtype}/${encodeURIComponent(btn.dataset.addonStream)}.json`);
-          const stream = (sd.streams || []).find(st =>
-            /^https:\/\//.test(st.url || "") && !st.drm && !st.infoHash);
-          if (!stream) { box.innerHTML = "<p class='muted'>Nenhuma transmissão HTTPS direta autorizada para este título.</p>"; return; }
-          box.innerHTML = `<div class="player-wrap"><video id="addon-video" controls playsinline></video></div>
-            <p class="fine">${esc(stream.title || stream.name || "Transmissão do addon autorizado")}</p>`;
-          const v = $("#addon-video");
-          if (/\.m3u8($|\?)/i.test(stream.url) && window.Hls?.isSupported()) {
-            const h = new window.Hls(); h.loadSource(stream.url); h.attachMedia(v);
-          } else v.src = stream.url;
-          v.play().catch(() => {});
+          playStreamCandidates(box, sd.streams || []);
         } catch (e) { box.innerHTML = `<p class="muted">Falha: ${esc(e.message)}</p>`; }
       });
     } catch (e) { openModal(`<div class="panel"><h3>Detalhes indisponíveis</h3><p class="muted">${esc(e.message)}</p></div>`); }
@@ -2575,12 +2649,9 @@ async function mountAdultCatalog(box) {
         try {
           const s = await fn("area-adulta", { action: "stream", session_token: adultToken,
             addon_id: addonId, type, meta_id: id });
-          slot.innerHTML = `<div class="player-wrap"><video id="adult-video" controls playsinline></video></div>`;
-          const v = $("#adult-video");
-          if (/\.m3u8($|\?)/i.test(s.url) && window.Hls?.isSupported()) {
-            const h = new window.Hls(); h.loadSource(s.url); h.attachMedia(v);
-          } else v.src = s.url;
-          v.play().catch(() => {}); armAdultIdle();
+          playStreamCandidates(slot, s.streams || [{ url: s.url, title: s.title }],
+            { onPlaying: armAdultIdle });
+          armAdultIdle();
         } catch { slot.innerHTML = "<p class='muted'>Transmissão autorizada indisponível agora.</p>"; }
       };
     });
