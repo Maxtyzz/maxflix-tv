@@ -4029,14 +4029,20 @@ async function mountPayHistory() {
     const { data } = await supa.from("orders").select("*")
       .eq("user_id", user.id).order("created_at", { ascending: false }).limit(20);
     if (!data?.length) return;
-    box.innerHTML += `<h3 style="margin-top:30px">Histórico de pagamentos</h3>
-      <div class="table-wrap"><table class="fin-table"><thead><tr>
+    // Histórico recolhido por padrão (guia de minimizar): a tabela enorme
+    // não empurra mais o painel/admin (addons) pra baixo. Clica pra abrir,
+    // clica de novo pra minimizar. Status de pagamento pendente fica fora,
+    // sempre visível. Aberto, rola dentro da caixa sem crescer a página.
+    box.innerHTML += `<details class="pay-history-box">
+      <summary><span>Histórico de pagamentos <small>(${data.length})</small></span>
+      <span class="pay-history-hint">clique para abrir / minimizar</span></summary>
+      <div class="table-wrap pay-history-scroll"><table class="fin-table"><thead><tr>
       <th>Data</th><th>Plano</th><th>Valor</th><th>Método</th><th>Status</th></tr></thead>
       <tbody>${data.map(o => `<tr><td>${dateBR(o.created_at)}</td>
         <td>${esc(planById(o.plan_id)?.name || o.plan_id)}</td><td>${money(o.expected_cents)}</td>
         <td>${esc(o.payment_method || "—")}</td>
         <td><span class="status-tag">${esc(PAY_STATE_LABEL[o.state] || o.state)}</span></td></tr>`).join("")}
-      </tbody></table></div>`;
+      </tbody></table></div></details>`;
   } catch { /* histórico aparece após migração de pagamentos */ }
 }
 async function mountFinanceiro() {
