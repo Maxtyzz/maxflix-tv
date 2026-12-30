@@ -64,13 +64,55 @@ function bindPlans(root = document) {
   });
 }
 function goCheckout(planId) { location.hash = "#/checkout?plano=" + encodeURIComponent(planId); }
-async function checkout(planId) {
+const PAY_STATE_LABEL = { pending: "Aguardando pagamento", processing: "Em processamento",
+  paid: "Aprovado", rejected: "Recusado", cancelled: "Cancelado", expired: "Expirado",
+  refunded: "Estornado", contested: "Contestado" };
+let payPoll = null;
+function setPayStatus(msg, kind = "") {
+  const el = $("#pay-status"); if (!el) return;
+  el.hidden = false; el.className = "pay-status " + kind; el.innerHTML = msg;
+}
+async function pollPayment(orderId) {
+  clearInterval(payPoll);
+  const tick = async () => {
+    try {
+      const r = await fn("status-pagamento", { order_id: orderId });
+      if (r.state === "paid") {
+        clearInterval(payPoll); localStorage.removeItem("maxflix_pending_order");
+        setPayStatus("<b>Pagamento aprovado!</b> Sua assinatura foi liberada. Redirecionando…", "ok");
+        await loadMe(); setTimeout(() => { location.hash = "#/cliente"; }, 1200);
+      } else if (["rejected","cancelled","expired","refunded","contested"].includes(r.state)) {
+        clearInterval(payPoll); localStorage.removeItem("maxflix_pending_order");
+        setPayStatus(`<b>${PAY_STATE_LABEL[r.state] || r.state}.</b> Nenhum acesso foi liberado. Você pode tentar de novo.`, "bad");
+      } else setPayStatus(`<b>${PAY_STATE_LABEL[r.state] || "Aguardando pagamento"}…</b> Assim que o Mercado Pago confirmar, o acesso libera sozinho aqui.`, "wait");
+    } catch { /* tenta no próximo ciclo */ }
+  };
+  tick(); payPoll = setInterval(tick, 4000);
+}
+async function checkout(planId, method = "pix") {
   if (!user) { openAccount("signup"); toast("Crie sua conta para assinar este plano."); return; }
+  setPayStatus(method === "pix" ? "Gerando seu Pix…" : "Abrindo o pagamento seguro do Mercado Pago…", "wait");
   try {
-    const { checkout_url } = await fn("criar-checkout",
-      { plan_id: planId, ref_code: localStorage.getItem("maxflix_ref") || "" });
-    location.href = checkout_url;
-  } catch { toast("Não foi possível abrir o pagamento agora. Tente de novo em instantes."); }
+    const r = await fn("criar-checkout",
+      { plan_id: planId, method, ref_code: localStorage.getItem("maxflix_ref") || "" });
+    if (r.order_id) localStorage.setItem("maxflix_pending_order", r.order_id);
+    if (method === "pix" && r.qr_code) {
+      const box = $("#pix-box");
+      if (box) { box.hidden = false;
+        $("#pix-qr").src = r.qr_code_base64 ? "data:image/png;base64," + r.qr_code_base64 : "";
+        $("#pix-code").value = r.qr_code;
+        $("#pix-expires").textContent = "Válido até " + new Date(r.expires_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) + ".";
+      }
+      setPayStatus("<b>Aguardando pagamento…</b> Pague o Pix e o acesso libera sozinho, sem mandar comprovante.", "wait");
+      pollPayment(r.order_id);
+    } else if (r.checkout_url) location.href = r.checkout_url;
+    else setPayStatus("Não foi possível abrir o pagamento agora. Tente de novo.", "bad");
+  } catch (e) {
+    const m = String(e.message || "");
+    setPayStatus(m.includes("live_not_approved") || m.includes("payments_not_configured")
+      ? "<b>Pagamentos em ativação.</b> Estamos validando o Mercado Pago em ambiente de teste; nenhuma cobrança real foi feita."
+      : "Não foi possível abrir o pagamento agora. Tente de novo em instantes.", "bad");
+  }
 }
 async function loadMe() {
   const { data: { user: u } } = await supa.auth.getUser(); user = u;
@@ -982,14 +1024,26 @@ function pageRevendedores() {
 }
 function pageCheckout(params) {
   const p = planById(params.get("plano") || "mensal") || FALLBACK_PLANS[0];
+  const save = 999 * p.duration_months - p.price_cents;
   return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Checkout</div><h2>Finalizar assinatura</h2>
-    <p>Pagamento seguro via Mercado Pago. A liberação acontece somente após confirmação real do pagamento no servidor.</p></div>
+    <p>Pagamento seguro via Mercado Pago. A liberação acontece somente após confirmação real do pagamento no servidor — nunca só pelo retorno da página.</p></div>
     <div class="checkout-grid">
-    <div class="panel"><h3>Seus dados</h3>
+    <div class="panel"><h3>Como você quer pagar?</h3>
       ${user ? `<p>Conta: <b>${esc(profile?.name || user.email)}</b><br><span class="muted">${esc(user.email)}</span></p>
-        <button class="btn" id="pay-btn" style="width:100%">Pagar com Mercado Pago · ${money(p.price_cents)}</button>
-        <p class="fine">Pix e cartão, conforme disponibilidade do Mercado Pago. Você será redirecionado para concluir.</p>`
+        <div class="pay-methods" role="tablist">
+          <button class="pay-method active" data-method="pix">⚡ Pix<br><small>Liberação automática</small></button>
+          <button class="pay-method" data-method="card">💳 Cartão<br><small>Página do Mercado Pago</small></button>
+        </div>
+        <button class="btn" id="pay-btn" style="width:100%">Gerar Pix · ${money(p.price_cents)}</button>
+        <div id="pix-box" hidden>
+          <img id="pix-qr" alt="QR Code Pix" width="220" height="220">
+          <label>Pix copia e cola<textarea id="pix-code" rows="3" readonly></textarea></label>
+          <button class="outline" id="pix-copy" type="button">Copiar código Pix</button>
+          <p class="fine" id="pix-expires"></p>
+        </div>
+        <div id="pay-status" class="pay-status" hidden></div>
+        <p class="fine">Renovação manual, sem cobrança automática escondida. Pix e cartão conforme disponibilidade da conta Mercado Pago.</p>`
       : `<p class="muted">Crie sua conta ou entre para continuar. Seu plano escolhido fica guardado.</p>
         <button class="btn" id="checkout-signup" style="width:100%">Criar conta e continuar</button>
         <button class="outline" id="checkout-login" style="width:100%;margin-top:10px">Já tenho conta</button>`}
@@ -998,6 +1052,7 @@ function pageCheckout(params) {
       <div class="summary-row"><span>Plano</span><b>${esc(p.name)}</b></div>
       <div class="summary-row"><span>Período de acesso</span><b>${p.duration_months} ${p.duration_months > 1 ? "meses" : "mês"}</b></div>
       <div class="summary-row"><span>Equivalente por mês</span><b>${money(Math.round(p.price_cents / p.duration_months))}</b></div>
+      ${save > 0 ? `<div class="summary-row"><span>Economia vs. mensal</span><b class="ok">${money(save)}</b></div>` : ""}
       <div class="summary-row"><span>Renovação</span><b>Manual</b></div>
       <div class="summary-row" style="border:0"><span>Valor total</span><b style="font-size:24px">${money(p.price_cents)}</b></div>
       <p class="fine">Trocar de plano: <a href="#/planos" style="color:var(--red2);font-weight:700">ver todos os planos</a></p>
@@ -1005,9 +1060,23 @@ function pageCheckout(params) {
 }
 function mountCheckout(params) {
   const p = planById(params.get("plano") || "mensal") || FALLBACK_PLANS[0];
-  const pay = $("#pay-btn"); if (pay) pay.onclick = () => checkout(p.id);
+  let method = "pix";
+  document.querySelectorAll("[data-method]").forEach(b => b.onclick = () => {
+    method = b.dataset.method;
+    document.querySelectorAll("[data-method]").forEach(x => x.classList.toggle("active", x === b));
+    const pay = $("#pay-btn");
+    if (pay) pay.textContent = (method === "pix" ? "Gerar Pix · " : "Pagar com cartão · ") + money(p.price_cents);
+  });
+  const pay = $("#pay-btn"); if (pay) pay.onclick = () => checkout(p.id, method);
+  const copy = $("#pix-copy"); if (copy) copy.onclick = async () => {
+    try { await navigator.clipboard.writeText($("#pix-code").value); toast("Código Pix copiado."); }
+    catch { $("#pix-code").select(); toast("Selecione e copie o código Pix."); } };
   const su = $("#checkout-signup"); if (su) su.onclick = () => openAccount("signup");
   const li = $("#checkout-login"); if (li) li.onclick = () => openAccount("login");
+  if (params.get("pagamento") === "falhou")
+    setPayStatus("<b>Pagamento não concluído.</b> Nenhuma cobrança foi confirmada; tente de novo.", "bad");
+  const pendingOrder = localStorage.getItem("maxflix_pending_order");
+  if (user && pendingOrder) pollPayment(pendingOrder);
 }
 
 /* ---------- admin: canais premium (fornecedor licenciado) ---------- */
@@ -1523,6 +1592,7 @@ function adminPanelHTML() {
       <button class="btn" data-admin-tab="addon">🧩 Adicionar addon</button>
       <button class="btn" data-admin-tab="demo">▶ Configurar demo</button>
       <button class="btn" data-admin-tab="tmdb">🎬 Metadados TMDB</button>
+      <button class="btn" data-admin-tab="financeiro">💰 Financeiro</button>
       <button class="outline" id="btn-clients-top">Clientes e revendedores</button>
     </div>
 
@@ -1582,6 +1652,27 @@ function adminPanelHTML() {
       <button class="btn" style="margin-top:14px">Salvar demonstração</button></form>
     </div>
 
+
+    <div class="admin-tab" id="admin-tab-financeiro" hidden>
+      <h4>Painel financeiro</h4>
+      <p class="muted">Indicadores reais do Mercado Pago: assinantes, receita bruta, taxas, líquido, vendas por plano e comissões. Cobrança real só após sandbox validado e aprovação.</p>
+      <form id="fin-filter" class="fin-filter">
+        <label>De<input type="date" name="since"></label>
+        <label>Até<input type="date" name="until"></label>
+        <label>Buscar cliente<input type="search" name="q" placeholder="nome ou e-mail"></label>
+        <button class="btn">Atualizar</button>
+      </form>
+      <div id="fin-box"><p class="muted">Abra esta aba para carregar o financeiro.</p></div>
+      <h4 style="margin-top:26px">Ajuste de acesso (com auditoria)</h4>
+      <form id="fin-adjust">
+        <label>E-mail do cliente<input name="email" type="email" required></label>
+        <label>Dias (+ concede, − retira)<input name="days" type="number" required placeholder="Ex.: 30"></label>
+        <label>Motivo<input name="reason" required maxlength="300" placeholder="Ex.: cortesia / correção"></label>
+        <button class="btn" style="margin-top:12px">Aplicar ajuste</button>
+        <span class="muted" id="fin-adjust-status"></span>
+      </form>
+    </div>
+
     <div class="admin-tab" id="admin-tab-tmdb" hidden>
       <h4>Metadados TMDB (Filmes e Séries)</h4>
       <p class="muted">A vitrine já funciona com o cache gerado. Para atualizar capas, notas e busca direto do TMDB em pt-BR, cole <b>sua chave de API TMDB</b>. Ela fica <b>só neste navegador</b>, nunca no código público do site.</p>
@@ -1613,6 +1704,7 @@ async function pageCliente() {
       <div class="stat"><small>Plano</small><b>${esc(plan?.name || "—")}</b></div>
       <div class="stat"><small>Status</small><b class="${activeSub()||isAdmin() ? "ok" : "bad"}">${isAdmin() ? "Admin · Vitalícia" : activeSub() ? "Ativa" : "Inativa/vencida"}</b></div>
       <div class="stat"><small>Dias restantes</small><b>${isAdmin() ? "∞" : activeSub() ? days : 0}</b></div>
+      <div class="stat"><small>Ativação</small><b>${isAdmin() ? "Vitalícia" : dateBR(subscription?.starts_at)}</b></div>
       <div class="stat"><small>Vencimento</small><b>${isAdmin() ? "Nunca" : dateBR(subscription?.expires_at)}</b></div>
     </div>
     <p><a class="btn" href="#/planos">${activeSub() ? "Renovar assinatura" : "Assinar agora"}</a>
@@ -1620,6 +1712,9 @@ async function pageCliente() {
     <button class="outline" id="btn-reseller">Revendedor</button>
     ${isAdmin() ? '<button class="outline" id="btn-clients">Clientes e revendedores</button>' : ""}
     <button class="outline" id="logout">Sair</button></p>
+    ${!isAdmin() && activeSub() && days <= 7 ? `<div class="pay-status wait"><b>Sua assinatura vence em ${days} ${days === 1 ? "dia" : "dias"}.</b> Renove quando quiser; o novo período soma ao que ainda resta.</div>` : ""}
+    ${!isAdmin() && !activeSub() && subscription?.expires_at ? `<div class="pay-status bad"><b>Assinatura vencida.</b> Sua conta e histórico estão preservados; renove para liberar de novo.</div>` : ""}
+    <div id="pay-history"></div>
     ${isAdmin() ? adminPanelHTML() : ""}
     ${activeSub() || isAdmin() ? `
       <h3 style="margin-top:34px">Assistir agora</h3>
@@ -1639,12 +1734,14 @@ async function mountCliente() {
   const su = $("#cli-signup"); if (su) su.onclick = () => openAccount("signup");
   const lo = $("#logout"); if (lo) lo.onclick = async () => {
     await supa.auth.signOut(); user = profile = subscription = null; catalog = []; render(); };
+  mountPayHistory();
   const br = $("#btn-reseller"); if (br) br.onclick = openReseller;
   const bc = $("#btn-clients"); if (bc) bc.onclick = openAdminClients;
   document.querySelectorAll("[data-admin-tab]").forEach(b => b.onclick = () => {
     document.querySelectorAll(".admin-tab").forEach(t => t.hidden = t.id !== "admin-tab-" + b.dataset.adminTab);
     if (b.dataset.adminTab === "canais") mountAdminChannels();
     if (b.dataset.adminTab === "addon") mountAddonAdmin();
+    if (b.dataset.adminTab === "financeiro") mountFinanceiro();
     $("#admin-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
   const bct = $("#btn-clients-top"); if (bct) bct.onclick = openAdminClients;
   const up = $("#upload-form");
@@ -1925,6 +2022,86 @@ async function openAdminClients() {
     await supa.from("settings").update({ value: String(v) }).eq("key", "reseller_percent");
     await supa.from("settings").update({ value: String(100 - v) }).eq("key", "owner_percent");
     toast("Comissão salva: revendedor " + v + "%, MaxFlix " + (100 - v) + "%."); };
+}
+
+
+/* ---------- pagamentos: histórico do assinante + financeiro admin ---------- */
+async function mountPayHistory() {
+  const box = $("#pay-history"); if (!box || !user) return;
+  const pendingOrder = localStorage.getItem("maxflix_pending_order");
+  if (pendingOrder && !isAdmin()) {
+    box.innerHTML = `<div class="pay-status wait" id="pay-status"><b>Pagamento pendente…</b> Conferindo a confirmação no servidor.</div>`;
+    pollPayment(pendingOrder);
+  }
+  try {
+    const { data } = await supa.from("orders").select("*")
+      .eq("user_id", user.id).order("created_at", { ascending: false }).limit(20);
+    if (!data?.length) return;
+    box.innerHTML += `<h3 style="margin-top:30px">Histórico de pagamentos</h3>
+      <div class="table-wrap"><table class="fin-table"><thead><tr>
+      <th>Data</th><th>Plano</th><th>Valor</th><th>Método</th><th>Status</th></tr></thead>
+      <tbody>${data.map(o => `<tr><td>${dateBR(o.created_at)}</td>
+        <td>${esc(planById(o.plan_id)?.name || o.plan_id)}</td><td>${money(o.expected_cents)}</td>
+        <td>${esc(o.payment_method || "—")}</td>
+        <td><span class="status-tag">${esc(PAY_STATE_LABEL[o.state] || o.state)}</span></td></tr>`).join("")}
+      </tbody></table></div>`;
+  } catch { /* histórico aparece após migração de pagamentos */ }
+}
+async function mountFinanceiro() {
+  const box = $("#fin-box"); if (!box) return;
+  const form = $("#fin-filter");
+  const load = async () => {
+    box.innerHTML = "<p class='muted'>Carregando financeiro…</p>";
+    const f = form ? new FormData(form) : new FormData();
+    try {
+      const r = await fn("admin-financeiro", {
+        since: f.get("since") ? new Date(f.get("since")).toISOString() : undefined,
+        until: f.get("until") ? new Date(f.get("until") + "T23:59:59").toISOString() : undefined });
+      const q = String(f.get("q") || "").toLowerCase();
+      const tx = (r.purchases || []).filter(x => !q ||
+        (x.customer_name + " " + x.customer_email).toLowerCase().includes(q));
+      const k = r.kpis;
+      box.innerHTML = `<div class="dash">
+        ${[["Assinantes ativos", k.active_subscribers], ["Novos (período)", k.new_subscribers],
+           ["Vencidas", k.expired], ["Pagamentos pendentes", k.pending_payments],
+           ["Pagamentos aprovados", k.approved_payments], ["Receita bruta", money(k.gross_cents)],
+           ["Taxas", money(k.fee_cents)], ["Receita líquida", money(k.net_cents)],
+           ["Comissões revendedores", money(k.commission_cents)],
+           ["Comissão a repassar", money(k.commission_pending_cents)]]
+          .map(([l, v]) => `<div class="stat"><small>${l}</small><b>${v}</b></div>`).join("")}
+        </div>
+        <h4>Vendas por plano</h4>
+        <div class="table-wrap"><table class="fin-table"><thead><tr><th>Plano</th><th>Vendas</th><th>Bruto</th></tr></thead>
+        <tbody>${Object.entries(r.by_plan).map(([id, v]) =>
+          `<tr><td>${esc(planById(id)?.name || id)}</td><td>${v.sales}</td><td>${money(v.gross_cents)}</td></tr>`).join("")}</tbody></table></div>
+        <h4>Transações</h4>
+        <div class="table-wrap"><table class="fin-table"><thead><tr>
+        <th>Data</th><th>Cliente</th><th>Plano</th><th>Bruto</th><th>Taxa</th><th>Líquido</th><th>Status</th></tr></thead>
+        <tbody>${tx.map(x => `<tr><td>${dateBR(x.paid_at)}</td>
+          <td>${esc(x.customer_name || "—")}<br><small>${esc(x.customer_email)}</small></td>
+          <td>${esc(planById(x.plan_id)?.name || x.plan_id)}</td><td>${money(x.amount_cents)}</td>
+          <td>${money(x.fee_cents || 0)}</td><td>${money(x.net_cents ?? x.amount_cents)}</td>
+          <td><span class="status-tag">${esc(x.status)}</span></td></tr>`).join("") ||
+          "<tr><td colspan='7'>Nenhuma transação no período.</td></tr>"}</tbody></table></div>
+        ${(r.audit || []).length ? `<h4>Auditoria recente</h4>${r.audit.slice(0, 10).map(a =>
+          `<p class="fine">${dateBR(a.created_at)} · ${esc(a.action)} · ${esc(JSON.stringify(a.detail || {}))}</p>`).join("")}` : ""}`;
+    } catch (e) {
+      box.innerHTML = `<p class="muted">Financeiro indisponível: publique a Edge Function admin-financeiro e rode a migração de pagamentos. (${esc(e.message)})</p>`;
+    }
+  };
+  if (form) form.onsubmit = (e) => { e.preventDefault(); load(); };
+  const adj = $("#fin-adjust");
+  if (adj) adj.onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(adj);
+    const st = $("#fin-adjust-status");
+    try {
+      const r = await fn("admin-financeiro", { action: "adjust",
+        email: f.get("email"), days: Number(f.get("days")), reason: f.get("reason") });
+      if (st) st.textContent = ` Ajuste aplicado: ${r.email} vence ${dateBR(r.expires_at)}.`;
+      toast("Ajuste de acesso registrado na auditoria."); load();
+    } catch (err) { if (st) st.textContent = " Falhou: " + err.message; }
+  };
+  load();
 }
 
 /* ---------- roteador SPA ---------- */
