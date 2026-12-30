@@ -27,7 +27,7 @@ test("grade vazia tenta de novo uma vez antes de só demo", () => {
 test("guia avisa carregando e some quando canais chegam", () => {
   assert.match(app, /Carregando seus canais…/);
   assert.match(app, /\} else note\.hidden = true;/);
-  assert.match(sw, /maxflix-v63-canais-voltam/);
+  assert.match(sw, /maxflix-v64-sem-download/);
 });
 
 test("direto p/ não-admin não vaza canal só-admin na grade", () => {
