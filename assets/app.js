@@ -1126,6 +1126,25 @@ function nativePlayer() {
   try { return window.MaxFlixNative?.isNative?.() ? window.MaxFlixNative : null; }
   catch { return null; }
 }
+// Lista de canais que vai JUNTO pro player nativo (aba esquerda do
+// player aberto, pedido 30/12 19:51): so id/nome/numero/categoria,
+// NENHUMA url -- a fonte do canal escolhido continua sendo entregue
+// pelo servidor quando ele toca no canal (volta pra ca e playSources
+// pede a entrega). Janela de 400 em volta do atual p/ nao estourar o
+// limite do Intent com a grade inteira (2,5 mil canais).
+function nativeChannelWindow(item) {
+  try {
+    const fromGuide = tvGuide?.nativeChannels?.(item?.id);
+    if (fromGuide?.length) return fromGuide;
+  } catch { /* guia ainda nao montada */ }
+  const all = (channelCatalog || []).filter((i) => i.accessible !== false);
+  const idx = all.findIndex((i) => String(i.id) === String(item?.id));
+  if (idx < 0) return [];
+  const start = Math.max(0, Math.min(idx - 200, all.length - 400));
+  return all.slice(start, start + 400).map((i, n) => ({
+    id: String(i.id), name: i.name || "Canal", number: start + n + 1,
+    category: i.category || "", current: String(i.id) === String(item?.id) }));
+}
 async function playNativeSources(item, sources, order) {
   const deliveries = await Promise.all(order.map(async (idx) => {
     try { return await deliverMaterial(sources[idx].id); } catch { return null; }
@@ -1134,9 +1153,26 @@ async function playNativeSources(item, sources, order) {
     original_url: d.original_url || "", url: d.url || "",
     proxy_url: d.proxy_url || "", type: d.type || "", proxied: !!d.proxied }));
   if (!list.length) throw new Error("sem_fonte");
+  const chans = item?.kind === "channel" ? nativeChannelWindow(item) : [];
+  const cur = chans.find((c) => c.current) || {};
+  const hm = (d) => { try { return new Date(d).toLocaleTimeString("pt-BR",
+    { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
+  const epgNow = (item?.epg || [])[0], epgNext = (item?.epg || [])[1];
   nativePlayer().play(JSON.stringify({
     title: item?.name || deliveries.find(Boolean)?.name || "MaxFlix TV",
-    live: item?.kind === "channel", sources: list }));
+    live: item?.kind === "channel", sources: list,
+    current_id: item?.id != null ? String(item.id) : "",
+    channels: chans,
+    // Info do canto esquerdo inferior do player (numero/nome/programa):
+    info: {
+      number: cur.number || 0,
+      category: item?.category || cur.category || "",
+      logo_url: item?.logo_url || "",
+      program: epgNow?.title || "",
+      program_time: epgNow ? hm(epgNow.starts_at) + "\u2013" + hm(epgNow.ends_at) : "",
+      program_next: epgNext?.title || "",
+      source_count: sources.length,
+    } }));
   return { index: order[0], total: sources.length,
     source: sources[order[0]], name: item?.name };
 }
@@ -1313,6 +1349,11 @@ function catalogSection(kind) {
     </div>
   </section>`;
 }
+// Volta do player nativo: se ele escolheu outro canal na aba esquerda,
+// toca esse canal (a entrega da fonte e pedida de novo ao servidor).
+window.MaxFlixNativeResult = (r) => {
+  if (r?.channel_id) playChannelInline(r.channel_id);
+};
 async function playChannelInline(id) {
   if (tvGuide && $("#channel-video")) return tvGuide.playCatalog(id);
   location.hash = "#/canais";
@@ -1522,6 +1563,12 @@ function mountCatalog(kind) {
     if (play) playEntry(e);
     else if (changed) showState(idleState(e));
   }
+  // Logo do canal no meio, brilhando, enquanto carrega (30/12 19:56).
+  const loadingHTML = (e, extra = "") => `<div class="tv-loading">
+    ${e.logo_url ? `<img class="tv-loading-logo" src="${esc(e.logo_url)}" alt=""
+        onerror="this.outerHTML='<div class=&quot;tv-loading-logo tv-loading-letter&quot;>${esc((e.name || "C")[0])}</div>'">`
+      : `<div class="tv-loading-logo tv-loading-letter">${esc((e.name || "C")[0])}</div>`}
+    <b>${esc(e.name)}</b><p class="muted">Carregando transmissão…${esc(extra)}</p></div>`;
   async function playEntry(e, { startAfterId = null, wrap = false } = {}) {
     if (!e) return;
     if (current?.uid !== e.uid) { select(e, false); }
@@ -1534,7 +1581,7 @@ function mountCatalog(kind) {
       stopPlayback(); showState(idleState(e));
       toast("Canal exclusivo para assinantes."); return;
     }
-    showState(`<div class="tv-loading"><b>${esc(e.name)}</b><p class="muted">Carregando transmissão…</p></div>`);
+    showState(loadingHTML(e));
     video.muted = $("#tv-vol").value == 0;
     video.volume = $("#tv-vol").value / 100;
     try {
@@ -1547,8 +1594,7 @@ function mountCatalog(kind) {
           startAfterId, wrap, isCurrent: () => mySeq === seq,
           onAttempt: (idx, total) => {
             updateSourceBtn(e, idx, total);
-            if (total > 1) showState(`<div class="tv-loading"><b>${esc(e.name)}</b>
-              <p class="muted">Carregando transmissão… fonte ${idx + 1}/${total}</p></div>`);
+            if (total > 1) showState(loadingHTML(e, ` fonte ${idx + 1}/${total}`));
           },
           onSwitch: (failedId) => {
             if (mySeq === seq) playEntry(e, { startAfterId: failedId });
@@ -1642,6 +1688,19 @@ function mountCatalog(kind) {
     rows[(i + (ev.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
   });
   tvGuide = {
+    // Aba esquerda do player nativo: canais da guia/filtro atual
+    // (janela de 400 em volta do que esta tocando), sem url nenhuma.
+    nativeChannels: (id) => {
+      const pool = (filtered.some((e) => !e.demo && String(e.id) === String(id))
+        ? filtered : entries).filter((e) => !e.demo && e.accessible);
+      const idx = pool.findIndex((e) => String(e.id) === String(id));
+      if (idx < 0) return [];
+      const start = Math.max(0, Math.min(idx - 200, pool.length - 400));
+      return pool.slice(start, start + 400).map((e) => ({
+        id: String(e.id), name: e.name || "Canal",
+        number: e.number || 0, category: e.category || "",
+        current: String(e.id) === String(id) }));
+    },
     playCatalog: (id) => {
       const e = entries.find((x) => !x.demo && String(x.id) === String(id));
       if (e) select(e, true);
@@ -2291,8 +2350,8 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.2.0.apk";
-const APK_SHA256 = "bfa6e85af976d21eaec59c5f8ab265e0146e0082be6b58003e299e5c37f40721";
+const APK_FILE = "MaxFlix-TV-1.2.1.apk";
+const APK_SHA256 = "8fab4c9b7bc1cc8134229bb8f8797c2b3673b7d4267d2c11b51fc149619afc63";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -2324,7 +2383,7 @@ function pageApps() {
     <div class="eyebrow">Aplicativos</div><h2>Baixe o APK ou instale no celular</h2>
     <p>Um APK só para celular e Smart TV Android: no celular navega em pé (9:16) e o vídeo abre deitado; na Smart TV fica deitado (16:9), com player nativo e a mesma conta e assinatura do site. O site dentro do APK atualiza sozinho — planos, pagamento Pix/cartão e catálogo são os mesmos daqui, sem baixar de novo.</p></div>
     <div class="steps">
-    <article><h3>APK Android + TV (v1.2.0)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
+    <article><h3>APK Android + TV (v1.2.1)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
     <button class="btn" id="apk-btn">Baixar o APK · 3,7 MB</button>
     <p class="fine">SHA-256: ${APK_SHA256}</p></article>
     <article><h3>Android sem APK (Chrome)</h3><p>Toque em instalar abaixo. Se o botão não aparecer, abra o menu ⋮ e toque em <b>Instalar aplicativo</b>.</p>
@@ -2357,7 +2416,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem demonstração grátis nos canais demonstrativos, sem cadastro, e teste de 1 hora com cadastro (1 por conta)."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona), reabra o app e troque de rede. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.2.0) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.2.1) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço acima da base (mensal acima de R$ 9,99) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],

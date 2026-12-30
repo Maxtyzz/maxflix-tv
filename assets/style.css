@@ -984,3 +984,14 @@ body{background:#07070f}
   .top-nav a{padding:9px 10px;font-size:14px}
   .top-search{flex-basis:210px}
 }
+
+/* Logo do canal no meio, brilhando, enquanto carrega (30/12 19:56) */
+.tv-loading{display:grid;justify-items:center;gap:10px}
+.tv-loading-logo{width:150px;height:104px;object-fit:contain;background:#16161f;
+  border:1px solid rgba(229,9,20,.4);border-radius:18px;padding:14px;
+  animation:logoGlow .7s ease-in-out infinite alternate}
+.tv-loading-letter{display:grid;place-items:center;font-size:44px;font-weight:800;color:#fff}
+@keyframes logoGlow{from{opacity:.6;transform:scale(.96);
+  filter:drop-shadow(0 0 6px rgba(229,9,20,.4))}
+  to{opacity:1;transform:scale(1.04);
+  filter:drop-shadow(0 0 28px rgba(229,9,20,.95))}}
