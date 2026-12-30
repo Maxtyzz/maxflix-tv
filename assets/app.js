@@ -1129,8 +1129,8 @@ function nativePlayer() {
 // Lista de canais que vai JUNTO pro player nativo (aba esquerda do
 // player aberto, pedido 30/12 19:51): so id/nome/numero/categoria,
 // NENHUMA url -- a fonte do canal escolhido continua sendo entregue
-// pelo servidor quando ele toca no canal (volta pra ca e playSources
-// pede a entrega). Janela de 400 em volta do atual p/ nao estourar o
+// pelo servidor quando ele toca no canal (o player pede por
+// MaxFlixNativeChannelRequest e troca sem fechar). Janela de 400 em volta do atual p/ nao estourar o
 // limite do Intent com a grade inteira (2,5 mil canais).
 function nativeChannelWindow(item) {
   try {
@@ -1145,7 +1145,7 @@ function nativeChannelWindow(item) {
     id: String(i.id), name: i.name || "Canal", number: start + n + 1,
     category: i.category || "", current: String(i.id) === String(item?.id) }));
 }
-async function playNativeSources(item, sources, order) {
+async function buildNativePayload(item, sources, order) {
   const deliveries = await Promise.all(order.map(async (idx) => {
     try { return await deliverMaterial(sources[idx].id); } catch { return null; }
   }));
@@ -1158,7 +1158,7 @@ async function playNativeSources(item, sources, order) {
   const hm = (d) => { try { return new Date(d).toLocaleTimeString("pt-BR",
     { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
   const epgNow = (item?.epg || [])[0], epgNext = (item?.epg || [])[1];
-  nativePlayer().play(JSON.stringify({
+  return {
     title: item?.name || deliveries.find(Boolean)?.name || "MaxFlix TV",
     live: item?.kind === "channel", sources: list,
     current_id: item?.id != null ? String(item.id) : "",
@@ -1172,10 +1172,41 @@ async function playNativeSources(item, sources, order) {
       program_time: epgNow ? hm(epgNow.starts_at) + "\u2013" + hm(epgNow.ends_at) : "",
       program_next: epgNext?.title || "",
       source_count: sources.length,
-    } }));
+    } };
+}
+async function playNativeSources(item, sources, order) {
+  const payload = await buildNativePayload(item, sources, order);
+  nativePlayer().play(JSON.stringify(payload));
   return { index: order[0], total: sources.length,
     source: sources[order[0]], name: item?.name };
 }
+// Troca de canal DIRETO no player aberto (30/12 20:04): o player nativo
+// continua aberto tocando o canal atual e pede o novo por aqui; o site
+// (escondido atras do player) pede a fonte ao servidor e devolve pela
+// ponte deliverChannel -- sem fechar o player, sem voltar pra guia.
+let nativeChannelSeq = 0;
+if (typeof window !== "undefined")
+window.MaxFlixNativeChannelRequest = async (id) => {
+  const mySeq = ++nativeChannelSeq;
+  const bridge = nativePlayer();
+  try {
+    const item = tvGuide?.findChannelItem?.(id)
+      || (channelCatalog || []).find((i) => String(i.id) === String(id))
+      || catalog.find((i) => String(i.id) === String(id));
+    if (!item || item.accessible === false) throw new Error("sem_canal");
+    tvGuide?.syncCurrent?.(id);
+    const sources = orderedSources(item);
+    const order = sources.map((_, i) => i);
+    const payload = await buildNativePayload(
+      { ...item, kind: "channel" }, sources, order);
+    if (mySeq !== nativeChannelSeq) return; // ja pediu outro canal
+    bridge?.deliverChannel?.(JSON.stringify(payload));
+  } catch (e) {
+    if (mySeq !== nativeChannelSeq) return;
+    bridge?.channelError?.(JSON.stringify(
+      { channel_id: String(id), error: String(e?.message || e) }));
+  }
+};
 // Troca automática de fonte: tenta cada fonte vinculada ao canal
 // (direto -> proxy -> próxima fonte) até uma tocar, sem o usuário
 // fazer nada. startAfterId = continuar depois da fonte que caiu;
@@ -1705,6 +1736,27 @@ function mountCatalog(kind) {
       const e = entries.find((x) => !x.demo && String(x.id) === String(id));
       if (e) select(e, true);
       else toast("Canal ainda carregando na guia. Tente de novo em instantes.");
+    },
+    // Troca direta no player nativo: acha o canal e sincroniza a guia
+    // atras do player (sem tocar no video web nem mostrar a guia).
+    findChannelItem: (id) => {
+      const e = entries.find((x) => !x.demo && String(x.id) === String(id));
+      return e ? { ...e.raw, kind: "channel", sources: e.sources,
+        logo_url: e.logo_url, category: e.category, epg: e.epg,
+        accessible: e.accessible } : null;
+    },
+    syncCurrent: (id) => {
+      const e = entries.find((x) => !x.demo && String(x.id) === String(id));
+      if (!e) return;
+      current = e; seq++; currentSourceId = null;
+      stopPlayback(); updateInfo(e); updateSourceBtn(e);
+      grid.querySelectorAll(".tv-row.on").forEach((r) => {
+        r.classList.remove("on");
+        r.querySelector("[data-tv-uid]")?.setAttribute("aria-selected", "false"); });
+      const row = grid.querySelector(`[data-tv-row="${CSS.escape(e.uid)}"]`);
+      if (row) { row.classList.add("on");
+        row.querySelector("[data-tv-uid]")?.setAttribute("aria-selected", "true"); }
+      showState("");
     },
     key: (ev) => {
       if (route() !== "canais" || !$("#tv-layout")) return;
@@ -2350,7 +2402,7 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.2.1.apk";
+const APK_FILE = "MaxFlix-TV-1.2.2.apk";
 const APK_SHA256 = "8fab4c9b7bc1cc8134229bb8f8797c2b3673b7d4267d2c11b51fc149619afc63";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
@@ -2383,7 +2435,7 @@ function pageApps() {
     <div class="eyebrow">Aplicativos</div><h2>Baixe o APK ou instale no celular</h2>
     <p>Um APK só para celular e Smart TV Android: no celular navega em pé (9:16) e o vídeo abre deitado; na Smart TV fica deitado (16:9), com player nativo e a mesma conta e assinatura do site. O site dentro do APK atualiza sozinho — planos, pagamento Pix/cartão e catálogo são os mesmos daqui, sem baixar de novo.</p></div>
     <div class="steps">
-    <article><h3>APK Android + TV (v1.2.1)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
+    <article><h3>APK Android + TV (v1.2.2)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
     <button class="btn" id="apk-btn">Baixar o APK · 3,7 MB</button>
     <p class="fine">SHA-256: ${APK_SHA256}</p></article>
     <article><h3>Android sem APK (Chrome)</h3><p>Toque em instalar abaixo. Se o botão não aparecer, abra o menu ⋮ e toque em <b>Instalar aplicativo</b>.</p>
@@ -2416,7 +2468,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem demonstração grátis nos canais demonstrativos, sem cadastro, e teste de 1 hora com cadastro (1 por conta)."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona), reabra o app e troque de rede. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.2.1) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.2.2) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço acima da base (mensal acima de R$ 9,99) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
