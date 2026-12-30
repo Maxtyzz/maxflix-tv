@@ -184,12 +184,12 @@ function drawDemoScene(ctx, w, h, demo, t) {
   ctx.fillText("Demonstração MAXFLIX TV", cx, cy + h * .15); ctx.globalAlpha = 1;
 }
 function openDemo(demo) {
-  stopDemo();
+  stopDemo(); window.scrollTo(0, 0);
   const demoSeconds = Math.min(3600, Math.max(10, Number(demo.seconds) || DEMO_SECONDS));
   const used = !demoUnlimited() && demoUsed(demo.id);
   $("#app").innerHTML = `<section class="page wrap section">
     <p><a href="#/canais" class="muted">← Voltar aos canais</a></p>
-    <div class="player-wrap" id="player-wrap">
+    <div class="player-wrap${used ? " demo-ended" : ""}" id="player-wrap">
       <video id="demo-video" playsinline muted></video>
       <div class="player-top"><span class="live-tag">AO VIVO</span><span>${esc(demo.name)}</span>
         <span class="quality">HD · Demonstração</span></div>
