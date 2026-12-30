@@ -1040,11 +1040,12 @@ async function pageShowcaseDetail(type, id) {
         <p class="show-facts">${item.year ? `<span>${item.year}</span>` : ""}
           ${item.rating ? `<span class="show-rating-inline">★ ${String(item.rating).replace(".", ",")} / 10</span>` : ""}
           ${item.genres.map(g => `<span class="genre-tag">${esc(g)}</span>`).join("")}</p>
-        <p class="show-overview">${esc(item.overview || "Sinopse ainda não disponível em português.")}</p>
         ${isAdmin() && !canWatch ? `<p class="muted">Admin vitalício: acesso liberado, sem pagamento. Escolha o título com capa nos catálogos da guia.</p>`
           : !auth ? `<p class="muted">Este título ainda não está na lista autorizada da MAXFLIX TV. <a class="outline" href="#/planos">Ver planos</a></p>` : ""}
         <p class="fine">Ficha informativa TMDB nº ${esc(item.id)} · reprodução somente de conteúdo com distribuição autorizada.</p>
-        </div></div></div>
+        </div>
+        <p class="show-overview">${esc(item.overview || "Sinopse ainda não disponível em português.")}</p>
+        </div></div>
     ${similar.length ? `<h3 class="rail-title">Você também pode gostar</h3>
       <div class="rail show-rail">${similar.map(showcaseCard).join("")}</div>` : ""}
     ${tmdbAttribution()}
@@ -1870,7 +1871,9 @@ async function mountAddonCatalog(type) {
           ? `<p class="show-watch-top"><button class="btn" data-addon-stream="${esc(m.id || id)}">▶ Assistir</button></p>` : ""}
         <div class="eyebrow">${esc(a.name)}</div><h2>${esc(m.name || "Sem título")}</h2>
         <p class="muted">${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}${(m.genres || []).length ? " · " + esc(m.genres.join(", ")) : ""}</p>
-        <p>${esc(m.description || "Sinopse não informada pelo addon.")}</p>
+        </div>
+        <p class="show-overview">${esc(m.description || "Sinopse não informada pelo addon.")}</p>
+        <div class="show-detail-extra">
         ${seasons.length ? `<p><b>Temporadas:</b> ${seasons.map(s =>
           `<span class="genre-tag">${s}ª (${videos.filter(v => v.season === s).length} ep.)</span>`).join(" ")}</p>` : ""}
         ${videos.length ? `<div class="episode-list">${videos.slice(0, 60).map(v =>
@@ -3103,8 +3106,9 @@ async function mountAdultCatalog(box) {
         <div class="show-detail-body"><p class="show-watch-top"><button class="btn" id="adult-play">▶ Assistir</button></p>
         <div class="eyebrow">+18 · autorizado</div><h2>${esc(meta.name || "Sem título")}</h2>
         <p class="muted">${esc(meta.year || "")}${meta.rating ? " · ★ " + esc(meta.rating) : ""}${(meta.genres || []).length ? " · " + esc(meta.genres.join(", ")) : ""}</p>
-        <p>${esc(meta.description || "")}</p>
-        <div id="adult-player" style="margin-top:16px"></div></div></div>`);
+        </div>
+        ${meta.description ? `<p class="show-overview">${esc(meta.description)}</p>` : ""}
+        <div class="show-detail-extra"><div id="adult-player"></div></div></div>`);
       $("#adult-play").onclick = async () => {
         const slot = $("#adult-player");
         slot.innerHTML = "<p class='muted'>Buscando transmissão autorizada…</p>";
