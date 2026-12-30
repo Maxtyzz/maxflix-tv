@@ -30,7 +30,10 @@ async function fn(name, body = {}) {
     let detail = "";
     try { const j = await error.context?.json();
       if (j?.error) detail = j.error + (j.reason ? "/" + j.reason : "")
-        + (j.code ? " (" + j.code + ")" : ""); } catch { /* sem corpo JSON */ }
+        + (j.code ? " (" + j.code + ")" : "")
+        + (j.mp_status ? " MP " + j.mp_status : "")
+        + (j.mp_code ? " [" + j.mp_code + "]" : "")
+        + (j.mp_message ? ": " + j.mp_message : ""); } catch { /* sem corpo JSON */ }
     throw new Error(detail || error.message || name);
   }
   return data;
@@ -121,7 +124,8 @@ async function checkout(planId, method = "pix") {
     const m = String(e.message || "");
     setPayStatus(m.includes("live_not_approved") || m.includes("payments_not_configured")
       ? "<b>Pagamentos em ativação.</b> Estamos validando o Mercado Pago em ambiente de teste; nenhuma cobrança real foi feita."
-      : "Não foi possível abrir o pagamento agora. Tente de novo em instantes.", "bad");
+      : "Não foi possível abrir o pagamento agora. Tente de novo em instantes."
+        + (m.includes("mercado_pago_error") ? "<br><small>" + esc(m) + "</small>" : ""), "bad");
   }
 }
 async function loadMe() {
