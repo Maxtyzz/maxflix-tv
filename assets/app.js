@@ -47,11 +47,11 @@ function openAccount(mode = "login") {
   if (user) return openArea();
   openModal(`<h2>${mode === "login" ? "Entrar" : "Criar conta"}</h2>
     <form id="auth-form">
-    ${mode === "signup" ? '<label>Nome<input name="name" required maxlength="80"></label>' : ""}
-    <label>E-mail<input name="email" type="email" required></label>
-    <label>Senha<input name="password" type="password" required minlength="10"></label>
+    ${mode === "signup" ? '<label class="formfield">Nome<input placeholder="Seu nome" name="name" required maxlength="80"></label>' : ""}
+    <label class="formfield">E-mail<input placeholder="voce@email.com" name="email" type="email" required></label>
+    <label class="formfield">Senha<input placeholder="Mínimo 10 caracteres" name="password" type="password" required minlength="10"></label>
     ${mode === "signup" ? '<label class="check"><input type="checkbox" required> Aceito a política de privacidade</label>' : ""}
-    <button class="btn">${mode === "login" ? "Entrar" : "Cadastrar"}</button></form>
+    <button class="btn auth-submit">${mode === "login" ? "Entrar" : "Cadastrar"}</button></form>
     <button class="text-btn" id="auth-toggle">${mode === "login" ? "Criar conta" : "Já tenho conta"}</button>
     ${mode === "login" ? '<button class="text-btn" id="auth-reset">Esqueci a senha</button>' : ""}`);
   $("#auth-toggle").onclick = () => openAccount(mode === "login" ? "signup" : "login");
