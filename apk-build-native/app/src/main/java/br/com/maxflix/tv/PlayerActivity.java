@@ -105,6 +105,7 @@ public class PlayerActivity extends Activity {
     private int infoNumber;
     private String infoCategory = "";
     private String infoLogoUrl = "";
+    private final List<String> infoLogoUrls = new ArrayList<>();
     private String infoProgram = "";
     private String infoProgramTime = "";
     private String infoProgramNext = "";
@@ -169,6 +170,9 @@ public class PlayerActivity extends Activity {
         titleView.setText(title);
         titleView.setTextColor(Color.WHITE);
         titleView.setTextSize(18);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titleView.setVisibility(View.GONE);
         titleView.setPadding(channels.isEmpty() ? 48 : dp(150), 36, 48, 12);
         titleView.setShadowLayer(6, 0, 2, Color.BLACK);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(
@@ -243,11 +247,11 @@ public class PlayerActivity extends Activity {
     private void parsePayload(String payload) {
         routes.clear();
         channels.clear();
-        infoNumber = 0; infoCategory = ""; infoLogoUrl = "";
+        infoNumber = 0; infoCategory = ""; infoLogoUrl = ""; infoLogoUrls.clear();
         infoProgram = ""; infoProgramTime = ""; infoProgramNext = "";
         try {
             JSONObject o = new JSONObject(payload == null ? "{}" : payload);
-            title = o.optString("title", o.optString("name", "MaxFlix TV"));
+            title = cleanTitle(o.optString("title", o.optString("name", "MaxFlix TV")));
             live = o.optBoolean("live", false);
             maxSeconds = o.optLong("max_seconds", 0);
             resumePositionMs = o.optLong("start_position_ms", 0);
@@ -272,6 +276,13 @@ public class PlayerActivity extends Activity {
                 infoNumber = info.optInt("number", 0);
                 infoCategory = info.optString("category", "");
                 infoLogoUrl = info.optString("logo_url", "");
+                JSONArray logoUrls = info.optJSONArray("logo_urls");
+                if (logoUrls != null) for (int i = 0; i < logoUrls.length(); i++) {
+                    String u = logoUrls.optString(i, "");
+                    if (!u.isEmpty() && !infoLogoUrls.contains(u)) infoLogoUrls.add(u);
+                }
+                if (!infoLogoUrl.isEmpty() && !infoLogoUrls.contains(infoLogoUrl))
+                    infoLogoUrls.add(0, infoLogoUrl);
                 infoProgram = info.optString("program", "");
                 infoProgramTime = info.optString("program_time", "");
                 infoProgramNext = info.optString("program_next", "");
@@ -319,11 +330,12 @@ public class PlayerActivity extends Activity {
         attemptStartedAt = System.currentTimeMillis();
         lastAdvanceAt = attemptStartedAt;
         Route route = routes.get(index);
-        statusView.setText(routes.size() > 1
-                ? "Carregando… fonte " + (index + 1) + " de " + routes.size()
-                : "Carregando…");
-        statusView.setVisibility(View.VISIBLE);
-        titleView.setVisibility(View.VISIBLE);
+        // "Carregando fonte x de y" invisivel (pedido 30/12 20:13):
+        // quem mostra o carregamento e a logo brilhando no meio.
+        statusView.setVisibility(View.GONE);
+        // Nome uma vez so: no loading ele fica embaixo da logo; o
+        // titulo do canto so aparece quando o video toca.
+        titleView.setVisibility(View.GONE);
         updateBadge();
         setLoadingVisible(true);
 
@@ -331,7 +343,7 @@ public class PlayerActivity extends Activity {
 
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(route.userAgent.isEmpty()
-                        ? "MaxFlixTV/1.2.2 (Android) ExoPlayer" : route.userAgent)
+                        ? "MaxFlixTV/1.2.3 (Android) ExoPlayer" : route.userAgent)
                 .setConnectTimeoutMs(12000)
                 .setReadTimeoutMs(20000)
                 .setAllowCrossProtocolRedirects(true);
@@ -383,6 +395,7 @@ public class PlayerActivity extends Activity {
                     statusView.setVisibility(View.GONE);
                     updateBadge();
                     showInfoTemporarily();
+                    titleView.setVisibility(View.VISIBLE);
                     handler.postDelayed(() -> titleView.setVisibility(View.GONE), 4000);
                 }
             }
@@ -502,33 +515,68 @@ public class PlayerActivity extends Activity {
         updateBadge();
     }
 
-    private void loadLogo(ImageView logo, int seq) {
-        final String url = infoLogoUrl;
-        if (logo == null || url == null
-                || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+    private void loadLogo(ImageView logo, TextView letter, int seq) {
+        if (logo == null) return;
+        final List<String> urls = new ArrayList<>(infoLogoUrls);
+        if (urls.isEmpty() && !infoLogoUrl.isEmpty()) urls.add(infoLogoUrl);
+        if (urls.isEmpty()) return;
         new Thread(() -> {
-            try {
-                java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
-                        new java.net.URL(url).openConnection();
-                conn.setConnectTimeout(6000);
-                conn.setReadTimeout(6000);
-                conn.setRequestProperty("User-Agent", "MaxFlixTV/1.2.2 (Android)");
-                java.io.InputStream in = conn.getInputStream();
-                android.graphics.Bitmap bmp =
-                        android.graphics.BitmapFactory.decodeStream(in);
-                in.close();
-                // Logo de canal anterior nao sobrescreve a do novo.
-                if (bmp != null) runOnUiThread(() -> {
-                    if (seq == logoSeq) logo.setImageBitmap(bmp);
-                });
-            } catch (Exception ignored) { /* fica a letra do canal */ }
+            for (String url : urls) {
+                if (!(url.startsWith("http://") || url.startsWith("https://")))
+                    continue;
+                try {
+                    java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
+                            new java.net.URL(url).openConnection();
+                    conn.setConnectTimeout(6000);
+                    conn.setReadTimeout(6000);
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setRequestProperty("User-Agent", "MaxFlixTV/1.2.3 (Android)");
+                    java.io.InputStream in = conn.getInputStream();
+                    android.graphics.Bitmap bmp =
+                            android.graphics.BitmapFactory.decodeStream(in);
+                    in.close();
+                    if (bmp != null) {
+                        // Logo de canal anterior nao sobrescreve a do novo.
+                        runOnUiThread(() -> {
+                            if (seq != logoSeq) return;
+                            logo.setImageBitmap(bmp);
+                            if (letter != null) letter.setVisibility(View.GONE);
+                        });
+                        return;
+                    }
+                } catch (Exception ignored) { /* tenta a proxima (capa/fundo) */ }
+            }
         }).start();
+    }
+
+    /** Titulo de uma linha, sem emoji/simbolo na frente: a fonte do
+     *  filme manda varias linhas e isso duplicava o nome na tela. */
+    private static String cleanTitle(String raw) {
+        if (raw == null) return "MaxFlix TV";
+        for (String line : raw.split("\n")) {
+            String t = line.trim();
+            int i = 0;
+            while (i < t.length() && !Character.isLetterOrDigit(t.codePointAt(i)))
+                i += Character.charCount(t.codePointAt(i));
+            t = t.substring(i).trim();
+            if (!t.isEmpty()) return t;
+        }
+        return "MaxFlix TV";
+    }
+
+    private static String firstLetter(String t) {
+        if (t != null) for (int i = 0; i < t.length();) {
+            int cp = t.codePointAt(i);
+            if (Character.isLetterOrDigit(cp))
+                return new String(Character.toChars(cp)).toUpperCase();
+            i += Character.charCount(cp);
+        }
+        return "M";
     }
 
     /** Atualiza titulo/info/logo p/ o canal atual (troca direto). */
     private void updateChannelUi() {
-        String letter = title == null || title.isEmpty() ? "M"
-                : title.substring(0, 1).toUpperCase();
+        String letter = firstLetter(title);
         if (titleView != null) titleView.setText(title);
         if (infoLetterView != null) infoLetterView.setText(letter);
         if (loadingLetterView != null) loadingLetterView.setText(letter);
@@ -552,13 +600,15 @@ public class PlayerActivity extends Activity {
                     infoCategory.isEmpty() ? View.GONE : View.VISIBLE);
         }
         int seq = ++logoSeq;
+        if (infoLetterView != null) infoLetterView.setVisibility(View.VISIBLE);
+        if (loadingLetterView != null) loadingLetterView.setVisibility(View.VISIBLE);
         if (infoLogoView != null) {
             infoLogoView.setImageBitmap(null);
-            loadLogo(infoLogoView, seq);
+            loadLogo(infoLogoView, infoLetterView, seq);
         }
         if (loadingLogoView != null) {
             loadingLogoView.setImageBitmap(null);
-            loadLogo(loadingLogoView, seq);
+            loadLogo(loadingLogoView, loadingLetterView, seq);
         }
         updateBadge();
     }
@@ -566,8 +616,7 @@ public class PlayerActivity extends Activity {
     private void updateBadge() {
         if (badgeView == null) return;
         String quality = videoHeight > 0 ? videoHeight + "p \u00b7 " : "";
-        badgeView.setText(quality + "fonte " + (routeIndex + 1) + "/"
-                + Math.max(1, routes.size()) + "   \u25cf AO VIVO");
+        badgeView.setText(quality + "\u25cf AO VIVO");
     }
 
     private void showInfoTemporarily() {
@@ -605,12 +654,8 @@ public class PlayerActivity extends Activity {
         stage.addView(glow, glowLp);
 
         FrameLayout logoBox = new FrameLayout(this);
-        android.graphics.drawable.GradientDrawable boxBg =
-                new android.graphics.drawable.GradientDrawable();
-        boxBg.setColor(0xE616161F);
-        boxBg.setCornerRadius(dp(18));
-        boxBg.setStroke(dp(1), 0x66E50914);
-        logoBox.setBackground(boxBg);
+        // Sem caixa escura: a logo do filme (transparente) brilha
+        // direto sobre o halo, igual a referencia dele.
         logoBox.setPadding(dp(16), dp(12), dp(16), dp(12));
         loadingLetterView = new TextView(this);
         loadingLetterView.setTextColor(Color.WHITE);
@@ -625,7 +670,7 @@ public class PlayerActivity extends Activity {
         logoBox.addView(loadingLogoView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-        FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(dp(150), dp(104));
+        FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(dp(300), dp(140));
         logoLp.gravity = Gravity.CENTER;
         stage.addView(logoBox, logoLp);
         loadingBox.addView(stage, new LinearLayout.LayoutParams(dp(230), dp(230)));
@@ -635,6 +680,8 @@ public class PlayerActivity extends Activity {
         loadingNameView.setTextSize(20);
         loadingNameView.setTypeface(null, android.graphics.Typeface.BOLD);
         loadingNameView.setGravity(Gravity.CENTER);
+        loadingNameView.setSingleLine(true);
+        loadingNameView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         loadingNameView.setShadowLayer(6, 0, 2, Color.BLACK);
         loadingBox.addView(loadingNameView);
         TextView loading = new TextView(this);
@@ -723,7 +770,8 @@ public class PlayerActivity extends Activity {
         head.addView(headTitle, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         Button close = new Button(this);
-        close.setText("\u2715");
+        close.setText("\u2039");
+        close.setTextSize(30);
         close.setTextColor(Color.WHITE);
         close.setBackgroundColor(Color.TRANSPARENT);
         close.setOnClickListener(v -> setPanelVisible(false));
