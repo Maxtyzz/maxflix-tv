@@ -60,6 +60,7 @@ function addMonths(date: Date, months: number): Date {
   const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
   d.setUTCDate(Math.min(day, last)); return d;
 }
+
 // ---- embutido: _shared/catalog.ts ----
 // Parser de catálogo autorizado .m3u/.m3u8/.json (fornecedor licenciado):
 // só stream HTTPS sem credencial na URL, teto de 2000 itens, categoria
@@ -176,10 +177,11 @@ function classifyRaw(raw: Record<string, unknown>, seenInList: Set<string>,
     return { ...base, status: "incompatible", reason: "URL inválida: " + urlText.slice(0, 120) }; }
   if (u.username || u.password) return { ...base, status: "incompatible",
     reason: "URL com usuário/senha embutidos não é aceita; peça ao fornecedor uma URL limpa ou token seguro." };
-  if (u.protocol === "http:") return { ...base, status: "incompatible",
-    reason: "Transmissão HTTP insegura: o navegador bloqueia (mixed content) em site HTTPS. Peça a mesma transmissão em HTTPS ao fornecedor." };
-  if (u.protocol !== "https:") return { ...base, status: "incompatible",
-    reason: "Protocolo incompatível (" + u.protocol + "); só HTTPS é aceito." };
+  // HTTP é aceito: lista IPTV é quase toda HTTP e a entrega passa pelo
+  // proxy HTTPS (stream-proxy), então o navegador não bloqueia.
+  if (u.protocol !== "https:" && u.protocol !== "http:")
+    return { ...base, status: "incompatible",
+      reason: "Protocolo incompatível (" + u.protocol + "); só HTTP/HTTPS." };
   if (seenInList.has(u.href)) return { ...base, url: u.href, status: "duplicate",
     reason: "URL duplicada dentro da própria lista; ignorada, mantida só a primeira ocorrência." };
   seenInList.add(u.href);
@@ -191,7 +193,8 @@ function classifyRaw(raw: Record<string, unknown>, seenInList: Set<string>,
   if (alreadyExists) return { ...base, url: u.href, status: "updated",
     reason: "Já existia na grade: atualizado via UPSERT pela URL (materials_url_unique preservada, sem duplicar nem apagar)." };
   return { ...base, url: u.href, status: "imported",
-    reason: "Adicionado: HTTPS válido e autorização confirmada pelo admin." };
+    reason: "Adicionado: autorização confirmada pelo admin" +
+      (u.protocol === "http:" ? " (HTTP via proxy HTTPS da MaxFlix)." : ".") };
 }
 function parseM3uReport(text: string, rightsConfirmed: boolean,
   existingUrls: Set<string> = new Set()): Classified[] {
@@ -249,6 +252,7 @@ function summarize(items: Classified[]) {
     incompatible, unavailable, pending_authorization: pending,
     excluded: ignored };
 }
+
 // Várias listas importadas AO MESMO TEMPO: junta os relatórios de todas,
 // somando os canais. URL repetida entre listas entra uma vez só (fica a
 // ocorrência com mais dados: logo/tvg-id). Canal igual com URL diferente

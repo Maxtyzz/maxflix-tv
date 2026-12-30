@@ -60,6 +60,7 @@ function addMonths(date: Date, months: number): Date {
   const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
   d.setUTCDate(Math.min(day, last)); return d;
 }
+
 // ---- embutido: _shared/catalog.ts ----
 // Parser de catálogo autorizado .m3u/.m3u8/.json (fornecedor licenciado):
 // só stream HTTPS sem credencial na URL, teto de 2000 itens, categoria
@@ -176,10 +177,11 @@ function classifyRaw(raw: Record<string, unknown>, seenInList: Set<string>,
     return { ...base, status: "incompatible", reason: "URL inválida: " + urlText.slice(0, 120) }; }
   if (u.username || u.password) return { ...base, status: "incompatible",
     reason: "URL com usuário/senha embutidos não é aceita; peça ao fornecedor uma URL limpa ou token seguro." };
-  if (u.protocol === "http:") return { ...base, status: "incompatible",
-    reason: "Transmissão HTTP insegura: o navegador bloqueia (mixed content) em site HTTPS. Peça a mesma transmissão em HTTPS ao fornecedor." };
-  if (u.protocol !== "https:") return { ...base, status: "incompatible",
-    reason: "Protocolo incompatível (" + u.protocol + "); só HTTPS é aceito." };
+  // HTTP é aceito: lista IPTV é quase toda HTTP e a entrega passa pelo
+  // proxy HTTPS (stream-proxy), então o navegador não bloqueia.
+  if (u.protocol !== "https:" && u.protocol !== "http:")
+    return { ...base, status: "incompatible",
+      reason: "Protocolo incompatível (" + u.protocol + "); só HTTP/HTTPS." };
   if (seenInList.has(u.href)) return { ...base, url: u.href, status: "duplicate",
     reason: "URL duplicada dentro da própria lista; ignorada, mantida só a primeira ocorrência." };
   seenInList.add(u.href);
@@ -191,7 +193,8 @@ function classifyRaw(raw: Record<string, unknown>, seenInList: Set<string>,
   if (alreadyExists) return { ...base, url: u.href, status: "updated",
     reason: "Já existia na grade: atualizado via UPSERT pela URL (materials_url_unique preservada, sem duplicar nem apagar)." };
   return { ...base, url: u.href, status: "imported",
-    reason: "Adicionado: HTTPS válido e autorização confirmada pelo admin." };
+    reason: "Adicionado: autorização confirmada pelo admin" +
+      (u.protocol === "http:" ? " (HTTP via proxy HTTPS da MaxFlix)." : ".") };
 }
 function parseM3uReport(text: string, rightsConfirmed: boolean,
   existingUrls: Set<string> = new Set()): Classified[] {
@@ -249,6 +252,7 @@ function summarize(items: Classified[]) {
     incompatible, unavailable, pending_authorization: pending,
     excluded: ignored };
 }
+
 // Várias listas importadas AO MESMO TEMPO: junta os relatórios de todas,
 // somando os canais. URL repetida entre listas entra uma vez só (fica a
 // ocorrência com mais dados: logo/tvg-id). Canal igual com URL diferente
@@ -277,6 +281,71 @@ function mergeReports(reports: Classified[][]): Classified[] {
   }
   return out;
 }
+
+// ---- embutido: _shared/stream-proxy.ts ----
+// Proxy HTTPS para transmissões HTTP (listas IPTV são quase todas HTTP e o
+// navegador bloqueia mixed content em site HTTPS). A URL real nunca vai ao
+// cliente: entregar-material devolve URL do proxy assinada (HMAC, expira) e
+// stream-proxy busca no fornecedor e reescreve a playlist HLS para os
+// segmentos também passarem pelo proxy. Segmento só é aceito do MESMO host
+// do canal (sem proxy aberto/SSRF para terceiros).
+function proxyEnvKey(legacy: string, jsonName: string): string {
+  const direct = Deno.env.get(legacy);
+  if (direct) return direct;
+  try {
+    const dict = JSON.parse(Deno.env.get(jsonName) ?? "{}");
+    return String(dict.default ?? Object.values(dict)[0] ?? "");
+  } catch { return ""; }
+}
+const proxyServiceKey = () =>
+  proxyEnvKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS");
+
+async function hmacHex(secret: string, msg: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw",
+    new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" },
+    false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key,
+    new TextEncoder().encode(msg));
+  return [...new Uint8Array(sig)]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+// Token vale 6h (sessão de TV longa); amarrado ao material, não ao usuário.
+async function signedProxyUrl(materialId: string): Promise<string> {
+  const exp = Math.floor(Date.now() / 1000) + 6 * 3600;
+  const sig = await hmacHex(proxyServiceKey(), materialId + "." + exp);
+  const base = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, "");
+  return base + "/functions/v1/stream-proxy?id=" +
+    encodeURIComponent(materialId) + "&exp=" + exp + "&sig=" + sig;
+}
+async function validProxyToken(id: string, exp: string,
+  sig: string): Promise<boolean> {
+  if (!id || !/^\d+$/.test(exp) || Number(exp) < Date.now() / 1000)
+    return false;
+  const expected = await hmacHex(proxyServiceKey(), id + "." + exp);
+  if (expected.length !== sig.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++)
+    diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);
+  return diff === 0;
+}
+// Reescreve playlist HLS: toda URI (segmento, variante, chave, mapa) vira
+// URL do proxy com o mesmo token; makeUrl recebe a URL absoluta do fornecedor.
+function rewritePlaylist(text: string, upstream: string,
+  makeUrl: (absolute: string) => string): string {
+  const abs = (v: string) => {
+    try { return makeUrl(new URL(v, upstream).href); } catch { return v; }
+  };
+  return text.split(/\r?\n/).map((line) => {
+    const t = line.trim();
+    if (!t) return line;
+    if (t.startsWith("#"))
+      return line.replace(/URI="([^"]+)"/g, (_m, uri) => `URI="${abs(uri)}"`);
+    return abs(t);
+  }).join("\n");
+}
+const isPlaylist = (url: string, contentType: string) =>
+  /\.m3u8($|\?)/i.test(url) ||
+  /mpegurl|vnd\.apple/i.test(contentType);
 
 // ---- entregar-material/index.ts ----
 // URL só sai aqui, um item por vez, para quem can_access_material libera:
@@ -337,6 +406,12 @@ Deno.serve(async (req) => {
     return json({ error: "material_lookup_failed", code: matError.code ?? null }, 500);
   }
   if (!mat) return json({ error: "not_found" }, 404);
-  return json({ name: mat.name, url: mat.url, type: streamType(mat.url),
+  // HTTP não toca em site HTTPS (mixed content): sai pelo proxy assinado.
+  // .ts vira HLS (proxy tenta a variante .m3u8 do fornecedor).
+  const viaProxy = /^http:\/\//i.test(mat.url);
+  const url = viaProxy ? await signedProxyUrl(String(material_id)) : mat.url;
+  const type = viaProxy && /\.ts($|\?)/i.test(mat.url)
+    ? "hls" : streamType(mat.url);
+  return json({ name: mat.name, url, type, proxied: viaProxy,
     availability: (mat as Record<string, unknown>).availability ?? "unknown" });
 });

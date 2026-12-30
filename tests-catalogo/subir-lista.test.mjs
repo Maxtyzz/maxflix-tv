@@ -28,12 +28,15 @@ http://cdn.exemplo.com/http.m3u8
 test("novo adiciona, existente atualiza, repetido na lista ignora", () => {
   const items = parseM3uReport(M3U, true,
     new Set(["https://cdn.exemplo.com/existente.m3u8"]));
+  // HTTP importa (entrega via proxy HTTPS); não é mais incompatível
   assert.deepEqual(items.map((i) => i.status),
-    ["imported", "updated", "duplicate", "incompatible"]);
+    ["imported", "updated", "duplicate", "imported"]);
+  assert.match(items[3].reason, /proxy HTTPS/);
   const s = summarize(items);
-  assert.equal(s.added, 1); assert.equal(s.updated, 1);
-  assert.equal(s.ignored, 2); assert.equal(s.imported, 2);
-  assert.equal(s.excluded, 2); assert.equal(s.found, 4);
+  assert.equal(s.added, 2); assert.equal(s.updated, 1);
+  assert.equal(s.ignored, 1); assert.equal(s.imported, 3);
+  assert.equal(s.excluded, 1); assert.equal(s.found, 4);
+  assert.equal(s.incompatible, 0);
 });
 
 test("URL existente sem normalização no banco ainda casa (update)", () => {
@@ -103,10 +106,10 @@ test("várias listas ao mesmo tempo somam, sem duplicar URL entre listas", () =>
   // lista1: novo+existente+repetido+http; lista2: mesmo novo (dup entre
   // listas, fica a ocorrência com logo), outro novo, reserva do existente
   assert.equal(s.found, 7);
-  assert.equal(s.added, 3);      // novo, outro, reserva
+  assert.equal(s.added, 4);      // novo, http, outro, reserva
   assert.equal(s.updated, 1);    // existente
   assert.equal(s.duplicates, 2); // repetido na lista1 + URL repetida entre listas
-  assert.equal(s.incompatible, 1);
+  assert.equal(s.incompatible, 0);
   const novo = items.find((i) => i.url.endsWith("/novo.m3u8") && i.status === "imported");
   assert.equal(novo.logo_url, "https://x.com/c.png"); // melhor ocorrência
 });

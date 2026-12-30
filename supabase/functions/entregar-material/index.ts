@@ -1,6 +1,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { cors, json } from "../_shared/plans.ts";
 import { streamType } from "../_shared/catalog.ts";
+import { signedProxyUrl } from "../_shared/stream-proxy.ts";
 
 // URL só sai aqui, um item por vez, para quem can_access_material libera:
 // admin, canal grátis, permissão individual ou assinatura paga ativa
@@ -60,6 +61,12 @@ Deno.serve(async (req) => {
     return json({ error: "material_lookup_failed", code: matError.code ?? null }, 500);
   }
   if (!mat) return json({ error: "not_found" }, 404);
-  return json({ name: mat.name, url: mat.url, type: streamType(mat.url),
+  // HTTP não toca em site HTTPS (mixed content): sai pelo proxy assinado.
+  // .ts vira HLS (proxy tenta a variante .m3u8 do fornecedor).
+  const viaProxy = /^http:\/\//i.test(mat.url);
+  const url = viaProxy ? await signedProxyUrl(String(material_id)) : mat.url;
+  const type = viaProxy && /\.ts($|\?)/i.test(mat.url)
+    ? "hls" : streamType(mat.url);
+  return json({ name: mat.name, url, type, proxied: viaProxy,
     availability: (mat as Record<string, unknown>).availability ?? "unknown" });
 });

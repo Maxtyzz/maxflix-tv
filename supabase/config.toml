@@ -26,3 +26,5 @@ verify_jwt = true
 verify_jwt = true
 [functions.suporte]
 verify_jwt = true
+[functions.stream-proxy]
+verify_jwt = false
