@@ -617,14 +617,35 @@ function parseM3UReport(content, rightsConfirmed, existingUrls = new Set()) {
   const summary = { found: items.length, imported: count("imported"),
     duplicates: count("duplicate"), incompatible: count("incompatible"),
     unavailable: count("unavailable"), pending_authorization: count("pending_authorization") };
-  summary.excluded = summary.found - summary.imported;
+  // Pendente de autorização é cadastrado (invisível ao cliente), não é
+  // ignorado: ignorado/excluded é só duplicado + incompatível + indisponível.
+  summary.ignored = summary.found - summary.imported
+    - summary.pending_authorization;
+  summary.excluded = summary.ignored;
   return { items, summary };
+}
+// Relatório gerado antes da correção HTTP/proxy marcava canal HTTP como
+// incompatível/ignorado (mixed content). Isso é histórico: HTTP hoje entra
+// via proxy HTTPS e, sem licença confirmada, cadastra pendente invisível.
+// O relatório antigo não muda sozinho — reimportar a lista gera um novo.
+function outdatedHttpReport(items) {
+  return (items || []).filter(i => i.status === "incompatible" &&
+    /URL HTTP insegura|mixed content/i.test(i.reason || "")).length;
+}
+function outdatedHttpBanner(items) {
+  const n = outdatedHttpReport(items);
+  return n ? `<p class="pay-status wait"><b>Relatório antigo:</b> ${n} canal(is)
+    foram ignorados pela regra velha de HTTP (mixed content). HTTP não é mais
+    ignorado — toca via proxy HTTPS e, sem licença confirmada, entra
+    cadastrado como pendente de autorização, invisível ao cliente.
+    Reimporte a mesma lista (uma por vez) para gerar o relatório novo.</p>` : "";
 }
 function importReportHTML(r) {
   if (!r) return "";
   const items = r.items || [];
   return `<div class="panel import-report" style="margin-top:18px">
     <h4>Relatório de importação — transparência total</h4>
+    ${outdatedHttpBanner(items)}
     <div class="dash" style="margin:12px 0">
       <div class="stat"><small>Encontrados</small><b>${r.found}</b></div>
       <div class="stat"><small>Adicionados</small><b class="ok">${r.added ?? r.imported}</b></div>
@@ -1890,7 +1911,8 @@ async function mountImportAdmin(container) {
     <p class="muted">Nenhuma importação registrada ainda. Importe uma lista M3U/M3U8 e o relatório completo aparece aqui: encontrados, importados, excluídos, duplicados, incompatíveis, indisponíveis e pendentes de autorização, cada um com motivo.</p>`; return; }
   const pendingItems = items.filter(i => i.status === "pending_authorization");
   container.innerHTML = `<h4>Relatório de importação — transparência total</h4>
-    <p class="muted">${esc(report.filename || "lista")} ${report.provider ? "· " + esc(report.provider) : ""}</p>
+    <p class="muted">${esc(report.filename || "lista")} ${report.provider ? "· " + esc(report.provider) : ""}${report.created_at ? " · " + new Date(report.created_at).toLocaleString("pt-BR") : ""}</p>
+    ${outdatedHttpBanner(items)}
     ${pendingItems.length ? `<div class="panel" style="margin:12px 0">
       <h4>Direitos de distribuição — ${pendingItems.length} pendente(s)${report.provider ? " de " + esc(report.provider) : ""}</h4>
       <p class="muted">Os canais já estão cadastrados tecnicamente (categorias, EPG e verificação andam), mas invisíveis ao cliente. Uma licença por fornecedor libera todos os pendentes dele de uma vez — sem pedir canal por canal.</p>
@@ -3104,7 +3126,7 @@ async function mountCliente() {
         const slot = $("#import-report-slot");
         if (slot) { slot.innerHTML = importReportHTML(report); mountImportReport(report); }
         toast(`Importação: ${report.added ?? report.imported} publicados, ${report.updated || 0} atualizados, ${report.pending_authorization || 0} pendentes de autorização (invisíveis ao cliente), ${report.ignored ?? report.excluded} ignorados.`);
-        if (status) status.textContent = ` Relatório${report.lists ? ` (${report.lists} listas)` : ""}: ${report.found} encontrados · ${report.added ?? report.imported} adicionados · ${report.updated || 0} atualizados · ${report.ignored ?? report.excluded} ignorados.`;
+        if (status) status.textContent = ` Relatório${report.lists ? ` (${report.lists} listas)` : ""}: ${report.found} encontrados · ${report.added ?? report.imported} publicados · ${report.updated || 0} atualizados · ${report.pending_authorization || 0} pendentes de autorização (cadastrados, invisíveis ao cliente) · ${report.ignored ?? report.excluded} ignorados.`;
         if (f.get("verify_after") === "on" && (report.imported || report.pending_authorization))
           verifyChannels().catch(() => {});
       } else {
