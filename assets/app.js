@@ -776,7 +776,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
     let settled = false, netRetries = 0, mediaRetries = 0, usedFallback = false;
     let currentSrc = url;
     const ok = () => { if (!settled) { settled = true;
-      opts.onRoute?.(currentSrc === fallbackUrl && fallbackUrl !== url
+      opts.onRoute?.(/\/stream-proxy\?/.test(currentSrc || "")
         ? "proxy" : "direct"); resolve(); } };
     let fatalNotified = false;
     const fail = () => {
@@ -795,7 +795,12 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
     const tryPlay = () => video.play().then(ok).catch(err => {
       if (err?.name === "NotAllowedError") ok(); // autoplay barrado: usuário aperta play
     });
-    const load = (src) => { currentSrc = src;
+    let deadline = null;
+    const armDeadline = () => { clearTimeout(deadline);
+      deadline = setTimeout(() => {
+        if (!settled && video.readyState < 2) fail();
+      }, opts.timeoutMs || 30000); };
+    const load = (src) => { currentSrc = src; armDeadline();
       if ((type === "hls" || isHlsUrl(src)) && window.Hls?.isSupported()) {
         if (hls) hls.destroy();
         hls = new window.Hls({ capLevelToPlayerSize: true,
@@ -848,7 +853,6 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
       } else { video.src = src; tryPlay(); }
     };
     load(url);
-    setTimeout(() => { if (!settled && video.readyState < 2) fail(); }, opts.timeoutMs || 30000);
   });
 }
 // Rota que funcionou neste aparelho (direto x proxy) entra primeiro:
@@ -890,15 +894,17 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
     try {
       const d = await deliverMaterial(src.id);
       if (!isCurrent()) return null;
-      // Se neste aparelho a fonte só pegou pelo proxy, já começa por ele.
+      // IPTV direto quase nunca manda CORS: proxy primeiro, salvo se
+      // neste aparelho o direto já provou que toca (economiza banda).
       const proxyFirst = d.proxy_url && d.proxy_url !== d.url &&
-        routePref(src.id) === "proxy";
+        routePref(src.id) !== "direct";
       await attachPlayer(video, proxyFirst ? d.proxy_url : d.url, d.type,
         proxyFirst ? d.url : d.proxy_url, {
         // Com reserva esperando, não fica preso numa fonte morta.
-        timeoutMs: sources.length > 1 ? 7000 : 15000,
-        onRoute: (route) => saveRoutePref(src.id,
-          proxyFirst ? (route === "proxy" ? "direct" : "proxy") : route),
+        // Por rota (proxy e direto têm prazo próprio): o teto antigo de
+        // 7s matava a fonte antes do proxy responder (playlist até 8s).
+        timeoutMs: sources.length > 1 ? 12000 : 20000,
+        onRoute: (route) => saveRoutePref(src.id, route),
         onFatal: () => { if (isCurrent()) onSwitch?.(src.id); },
       });
       if (!isCurrent()) return null;
