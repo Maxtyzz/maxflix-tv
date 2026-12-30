@@ -1,0 +1,37 @@
+// Remover adultos invalidos (30/12 17:56): 568 canais adultos na lista,
+// todos unknown. Admin testa 2x via verificar-canais e so apaga quem
+// falhar nas duas; parcial/sem resultado nunca apaga.
+// Rodar: node --test tests-catalogo/adultos-invalidos.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const app = readFileSync(new URL(
+  "../maxflix-publish/assets/app.js", import.meta.url), "utf8");
+const sw = readFileSync(new URL(
+  "../maxflix-publish/sw.js", import.meta.url), "utf8");
+
+test("adultos identificados por grupo/categoria, so canais", () => {
+  assert.match(app, /const adultChannels = adminChannels\.filter\(i => i\.kind === "channel"/);
+  assert.match(app, /\(adultos\?\|xxx\|\\\+18\|onlyfans\|privacy\)\/i/);
+  assert.match(app, /id="remove-invalid-adult"/);
+});
+
+test("testa duas vezes e so apaga offline nas duas", () => {
+  assert.match(app, /fn\("verificar-canais"/);
+  assert.match(app, /const failedOnce = ids\.filter\(id => first\.get\(id\) === "offline"\)/);
+  assert.match(app, /const invalid = failedOnce\.filter\(id => second\.get\(id\) === "offline"\)/);
+  // parcial: quem nao voltou resultado e tentado de novo, nao apagado
+  assert.match(app, /const missing = \[\]/);
+  assert.match(app, /queue = missing/);
+});
+
+test("exclusao em lotes: import_items antes de materials", () => {
+  const i1 = app.indexOf('supa.from("import_items")\n          .delete().in("material_id", batch)');
+  const i2 = app.indexOf('supa.from("materials")\n          .delete().in("id", batch).select("id")');
+  assert.ok(i1 > 0 && i2 > i1);
+});
+
+test("cache novo p/ admin atualizar", () => {
+  assert.match(sw, /maxflix-v68-adultos-invalidos/);
+});
