@@ -513,16 +513,51 @@ function normalizeChannel(i) {
     accessible: isAdmin() || activeSub() ? true : (i.accessible ?? false), epg: i.epg || [] };
 }
 // Paginado 1000/lote: PostgREST corta em 1000 e a grade truncava calada.
-async function fetchAllMaterials(select, { enabledOnly = false, legacy = false, kind = null } = {}) {
+async function fetchAllMaterials(select,
+  { enabledOnly = false, legacy = false, kind = null, light = false,
+    onProgress = null } = {}) {
   const page = (from, withCount = false) => {
     let q = supa.from("materials")
       .select(select, withCount ? { count: "exact" } : undefined);
     if (enabledOnly) q = q.eq("enabled", true);
     if (kind) q = q.eq("kind", kind);
-    q = legacy ? q.order("group_name").order("name").order("id")
+    // light (admin): ordem pela PK. Ordenar por sort_order/category/name
+    // obrigava varrer+ordenar os ~21 mil itens a cada pagina, avaliando
+    // RLS linha a linha, e com count exact em cima dava
+    // "canceling statement due to statement timeout" no Canais premium
+    // (30/12 20:30). Quem chama ordena no cliente depois de ler.
+    q = light ? q.order("id")
+      : legacy ? q.order("group_name").order("name").order("id")
       : q.order("sort_order").order("category").order("name").order("id");
     return q.range(from, from + 999);
   };
+  if (light) {
+    // Sem count exact (contar tambem varre tudo com RLS): lotes de 4
+    // paginas em paralelo ate vir pagina curta. Pagina que estourar o
+    // prazo do banco tenta 1 vez mais antes de desistir.
+    const fetchPage = async (from) => {
+      let r = await page(from);
+      if (r.error) {
+        await new Promise((ok) => setTimeout(ok, 800));
+        r = await page(from);
+      }
+      return r;
+    };
+    const all = [];
+    for (let base = 0; ; base += 4000) {
+      const starts = [base, base + 1000, base + 2000, base + 3000];
+      const batch = await Promise.all(starts.map(fetchPage));
+      let short = false;
+      for (const r of batch) {
+        if (r.error) return { data: null, error: r.error };
+        all.push(...(r.data || []));
+        if ((r.data || []).length < 1000) short = true;
+      }
+      if (onProgress) onProgress(all.length);
+      if (short) break;
+    }
+    return { data: all, error: null };
+  }
   const first = await page(0, true);
   if (first.error) return { data: null, error: first.error };
   const all = [...(first.data || [])];
@@ -550,7 +585,10 @@ async function fetchGradeDirect(kind = null) {
       fetchAllMaterials(user ? GRADE_COLS : GRADE_COLS_PUBLIC,
         { enabledOnly: true, kind }), 20000, "grade_timeout");
     if (error) ({ data, error } = await withTimeout(
-      fetchAllMaterials("id,name,group_name,logo_url", { enabledOnly: true, legacy: true }),
+      // Fallback com o mesmo kind: sem filtro ele varria os ~21 mil
+      // itens (filmes junto) e estourava o timeout do banco.
+      fetchAllMaterials("id,name,group_name,logo_url,enabled,category,kind",
+        { enabledOnly: true, kind, light: true }),
       20000, "grade_timeout"));
     if (error) throw error;
     const items = (data || []).map(normalizeChannel);
@@ -3059,27 +3097,39 @@ function mountCheckout(params) {
 
 /* ---------- admin: canais premium (fornecedor licenciado) ---------- */
 let adminChannels = [], adminPlansByChannel = {}, adminPermsByChannel = {};
-async function loadAdminChannels() {
+async function loadAdminChannels(onProgress = null) {
   // Tudo em paralelo e só as colunas usadas: antes eram 3 idas
   // sequenciais ao banco (canais -> planos -> permissões, select *).
   const [main, mp, perm] = await Promise.all([
-    // Só canais: arrastar os 17 mil filmes da lista nova dava
-    // "statement timeout" e Canais premium não abria (30/12 17:57).
+    // Só canais e só colunas com grant de leitura: license_note e
+    // check_error NÃO têm grant (de propósito) e pedir as duas derrubava
+    // a consulta principal; o fallback antigo, sem filtro de kind e
+    // ordenando os ~21 mil itens, estourava o statement timeout e a
+    // tela mostrava só o erro (30/12 20:30). light = ordem por id,
+    // sem count exact, lotes paralelos (ver fetchAllMaterials).
     fetchAllMaterials(
-      GRADE_COLS + ",license_note,provider,check_error,import_status,block_reason,rights_verified_at",
-      { kind: "channel" }),
+      "id,name,group_name,logo_url,enabled,epg_id,tvg_id,category,kind," +
+      "provider,demo_enabled,demo_seconds,access_level,import_status,block_reason",
+      { kind: "channel", light: true, onProgress }),
     supa.from("material_plans").select("material_id,plan_id")
       .then(r => r.data || [], () => []),
     supa.from("material_permissions").select("material_id,user_id")
       .then(r => r.data || [], () => []),
   ]);
   let { data, error } = main;
+  // Fallback mantém o filtro de canais: sem ele voltava a varrer filme/
+  // série junto e o timeout voltava junto.
   if (error) ({ data, error } = await fetchAllMaterials(
-    "id,name,group_name,logo_url,enabled", { legacy: true }));
+    "id,name,group_name,logo_url,enabled,category,kind,provider," +
+    "demo_enabled,demo_seconds,access_level,import_status",
+    { kind: "channel", light: true, onProgress }));
   if (error) throw error;
   // Admin vê TODOS os canais cadastrados, qualquer status (sem dedupe:
-  // reserva/duplicado também aparece p/ gerenciar).
-  adminChannels = (data || []).map(normalizeChannel);
+  // reserva/duplicado também aparece p/ gerenciar). Leitura veio por id
+  // (rápido); a ordem de exibição categoria/nome é feita aqui.
+  adminChannels = (data || []).map(normalizeChannel)
+    .sort((a, b) => (a.category || "").localeCompare(b.category || "", "pt-BR")
+      || (a.name || "").localeCompare(b.name || "", "pt-BR"));
   adminChannels.forEach(i => i._search =
     (i.name + " " + i.category + " " + (i.provider || "")).toLowerCase());
   adminPlansByChannel = {}; adminPermsByChannel = {};
@@ -3257,8 +3307,17 @@ async function mountImportAdmin(container) {
 async function mountAdminChannels() {
   const box = $("#admin-channels"); if (!box) return;
   box.innerHTML = "<p class='muted'>Carregando canais…</p>";
-  try { await loadAdminChannels(); }
-  catch (e) { box.innerHTML = `<p class="muted">Não consegui ler os canais: ${esc(e.message)}</p>`; return; }
+  try {
+    await loadAdminChannels((n) => {
+      box.innerHTML = `<p class='muted'>Carregando canais… ${n} lidos</p>`;
+    });
+  } catch (e) {
+    box.innerHTML = `<p class="muted">Não consegui ler os canais: ${esc(e.message)}</p>
+      <p><button class="btn small" id="admin-channels-retry">Tentar de novo</button></p>`;
+    const retry = $("#admin-channels-retry");
+    if (retry) retry.onclick = () => mountAdminChannels();
+    return;
+  }
   const stats = {
     total: adminChannels.length,
     demo: adminChannels.filter(i => i.demo_enabled).length,
