@@ -947,7 +947,8 @@ function pageInicio() {
     <div class="hero-copy"><div class="eyebrow"><span class="live-dot"></span>ENTRETENIMENTO SEM COMPLICAÇÃO</div>
     <h1>Seu entretenimento começa aqui.</h1>
     <p>Explore, experimente e descubra uma nova maneira de assistir aos seus conteúdos favoritos.</p>
-    <div class="hero-actions"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a>
+    <div class="hero-actions"><button class="btn pulse-btn" id="btn-trial">EXPERIMENTE 1 HORA GRÁTIS</button>
+    <a class="outline" href="#/canais">Demonstração 60s</a>
     <a class="outline" href="#/planos">CONHECER OS PLANOS</a></div>
     <div class="hero-price">A partir de <strong>R$ 9,99</strong>/mês · Pix e cartão · Multidispositivos</div>
     </div></div></div>
@@ -1593,6 +1594,7 @@ function adminPanelHTML() {
       <button class="btn" data-admin-tab="demo">▶ Configurar demo</button>
       <button class="btn" data-admin-tab="tmdb">🎬 Metadados TMDB</button>
       <button class="btn" data-admin-tab="financeiro">💰 Financeiro</button>
+      <button class="btn" data-admin-tab="testes">⏱ Testes gratuitos</button>
       <button class="outline" id="btn-clients-top">Clientes e revendedores</button>
     </div>
 
@@ -1673,6 +1675,23 @@ function adminPanelHTML() {
       </form>
     </div>
 
+
+    <div class="admin-tab" id="admin-tab-testes" hidden>
+      <h4>Testes gratuitos</h4>
+      <p class="muted">Teste de 1 hora por conta (separado da demonstração de 60 segundos). Contador começa na primeira reprodução; só canais demonstrativos autorizados.</p>
+      <form id="trial-config-form">
+        <label>Duração do teste<select name="minutes">
+          <option value="30">30 minutos</option>
+          <option value="60" selected>1 hora (padrão)</option>
+          <option value="120">2 horas</option>
+          <option value="360">6 horas</option></select></label>
+        <label class="check"><input type="checkbox" name="enabled" checked> Teste grátis ativado</label>
+        <button class="btn" style="margin-top:12px">Salvar configuração</button>
+        <span class="muted" id="trial-config-status"></span>
+      </form>
+      <div id="trial-metrics"><p class="muted">Abra esta aba para carregar as métricas.</p></div>
+    </div>
+
     <div class="admin-tab" id="admin-tab-tmdb" hidden>
       <h4>Metadados TMDB (Filmes e Séries)</h4>
       <p class="muted">A vitrine já funciona com o cache gerado. Para atualizar capas, notas e busca direto do TMDB em pt-BR, cole <b>sua chave de API TMDB</b>. Ela fica <b>só neste navegador</b>, nunca no código público do site.</p>
@@ -1742,6 +1761,7 @@ async function mountCliente() {
     if (b.dataset.adminTab === "canais") mountAdminChannels();
     if (b.dataset.adminTab === "addon") mountAddonAdmin();
     if (b.dataset.adminTab === "financeiro") mountFinanceiro();
+    if (b.dataset.adminTab === "testes") mountTrialAdmin();
     $("#admin-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
   const bct = $("#btn-clients-top"); if (bct) bct.onclick = openAdminClients;
   const up = $("#upload-form");
@@ -2104,9 +2124,193 @@ async function mountFinanceiro() {
   load();
 }
 
+
+/* ---------- teste grátis 1h (separado da demo 60s) ---------- */
+let trialTimer = null, trialWarned = {};
+function stopTrial() { clearInterval(trialTimer); trialTimer = null; }
+const fmtCountdown = (sec) => { sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60;
+  const mm = String(m).padStart(2, "0"), ss = String(x).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`; };
+function openTrialSignup() {
+  if (user) { location.hash = "#/teste"; return; }
+  openModal(`<h2>Experimente 1 hora grátis</h2>
+    <p class="muted">Crie sua conta e assista aos canais demonstrativos autorizados por 1 hora. O contador só começa quando o vídeo reproduzir pela primeira vez. Um teste por conta, sem cartão.</p>
+    <form id="trial-form">
+    <label class="formfield">Nome<input name="name" required maxlength="80" placeholder="Seu nome"></label>
+    <label class="formfield">E-mail<input name="email" type="email" required placeholder="voce@email.com"></label>
+    <label class="formfield">Senha<input name="password" type="password" required minlength="10" placeholder="Mínimo 10 caracteres"></label>
+    <label class="check"><input type="checkbox" required> Aceito a política de privacidade</label>
+    <button class="btn auth-submit">COMEÇAR MEU TESTE GRÁTIS</button></form>
+    <button class="text-btn" id="trial-login">Já tenho conta</button>`);
+  $("#trial-login").onclick = () => openAccount("login");
+  $("#trial-form").onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target);
+    let res = await supa.auth.signUp({ email: f.get("email"), password: f.get("password"),
+      options: { data: { name: f.get("name") } } });
+    if (res.error && /already|registered/i.test(res.error.message))
+      res = await supa.auth.signInWithPassword({ email: f.get("email"), password: f.get("password") });
+    if (res.error) return toast(res.error.message);
+    await loadMe();
+    if (!user) return toast("Conta criada. Confirme o e-mail e entre para começar o teste.");
+    localStorage.setItem("maxflix_trial_name", String(f.get("name") || ""));
+    $("#modal").close(); location.hash = "#/teste";
+  };
+}
+function pageTrial() {
+  return `<section class="page wrap section">
+    <div class="section-head"><div class="eyebrow">Teste grátis</div>
+    <h2>1 hora grátis na MAXFLIX TV</h2>
+    <p>Canais demonstrativos autorizados. O contador começa na primeira reprodução e fica salvo no servidor.</p></div>
+    <div id="trial-box"><p class="muted">Conferindo seu teste…</p></div>
+  </section>`;
+}
+async function mountTrial() {
+  const box = $("#trial-box"); if (!box) return;
+  if (!user) { box.innerHTML = `<p><button class="btn" id="trial-signup">EXPERIMENTE 1 HORA GRÁTIS</button></p>`;
+    $("#trial-signup").onclick = openTrialSignup; return; }
+  if (isAdmin() || activeSub()) {
+    box.innerHTML = `<div class="panel"><h3>Você já tem acesso completo</h3>
+      <p class="muted">${isAdmin() ? "Conta admin vitalícia." : "Assinatura ativa."} Não precisa de teste.</p>
+      <a class="btn" href="#/canais">Assistir agora</a></div>`; return;
+  }
+  let st;
+  try {
+    st = await fn("teste-gratis", { action: "start",
+      name: localStorage.getItem("maxflix_trial_name") || profile?.name || "",
+      ref_code: localStorage.getItem("maxflix_ref") || "",
+      fingerprint: navigator.userAgent.slice(0, 120) });
+  } catch (e) {
+    const m = String(e.message || "");
+    box.innerHTML = `<div class="panel"><h3>${m.includes("trial_already_used") ? "Teste já utilizado" : "Teste indisponível agora"}</h3>
+      <p class="muted">${m.includes("trial_already_used")
+        ? "Esta conta/e-mail já usou o teste grátis (1 por conta)."
+        : "Publique a Edge Function teste-gratis e rode a migração do teste para liberar."}</p>
+      ${convertHTML("")}</div>`; return;
+  }
+  if (st.status === "expired" || st.status === "converted") {
+    box.innerHTML = `<div class="player-wrap demo-ended"><div class="player-state">${convertHTML(
+      st.status === "converted" ? "Você já assinou. Obrigado!" : "Seu teste grátis terminou.")}</div></div>`;
+    return;
+  }
+  let remaining = st.remaining_seconds, begun = !!st.first_play_at, current = demoChannels[0];
+  trialWarned = {};
+  box.innerHTML = `
+    <div class="player-wrap" id="trial-wrap">
+      <video id="trial-video" playsinline></video>
+      <div class="player-top"><span class="live-tag">TESTE GRÁTIS</span><span id="trial-now">${esc(current.name)}</span>
+        <span class="quality" id="trial-count">${fmtCountdown(remaining)}</span></div>
+      <div class="demo-warn" id="trial-warn" hidden></div>
+      <div class="player-state" id="trial-state"><div>
+        <h2>${esc(current.name)}</h2>
+        <p class="muted">Seu teste de ${st.duration_minutes >= 60 ? (st.duration_minutes / 60) + " hora(s)" : st.duration_minutes + " minutos"} começa quando o vídeo reproduzir.</p>
+        <button class="btn pulse-btn" id="trial-play">▶ Começar a assistir</button></div></div>
+    </div>
+    <div class="demo-grid" style="margin-top:20px">${demoChannels.map((d, i) =>
+      `<article class="demo-card"><b>${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
+       <button class="outline" data-trial-ch="${i}">Assistir este canal</button></article>`).join("")}</div>
+    <p class="fine">Somente canais demonstrativos autorizados entram no teste. A demonstração de 60 segundos continua separada, sem cadastro.</p>`;
+  const video = $("#trial-video"), countEl = $("#trial-count"),
+    warnEl = $("#trial-warn"), stateEl = $("#trial-state");
+  let hlsT = null;
+  const attach = () => {
+    if (hlsT) { hlsT.destroy(); hlsT = null; }
+    if (window.Hls?.isSupported()) { hlsT = new window.Hls();
+      hlsT.loadSource(current.stream); hlsT.attachMedia(video); }
+    else if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = current.stream;
+  };
+  const finish = () => {
+    stopTrial(); video.pause(); video.removeAttribute("src"); video.load();
+    if (hlsT) { hlsT.destroy(); hlsT = null; }
+    $("#trial-wrap")?.classList.add("demo-ended");
+    countEl.textContent = "00:00"; warnEl.hidden = true;
+    stateEl.hidden = false; stateEl.innerHTML = convertHTML("Seu teste grátis terminou.");
+  };
+  const tick = () => {
+    countEl.textContent = fmtCountdown(remaining);
+    if (remaining <= 120 && remaining > 0 && !trialWarned["2min"]) {
+      trialWarned["2min"] = true;
+      warnEl.hidden = false; warnEl.textContent = "Faltam 2 minutos do seu teste grátis.";
+      toast("Faltam 2 minutos do seu teste grátis.");
+    } else if (remaining <= 600 && remaining > 120 && !trialWarned["10min"]) {
+      trialWarned["10min"] = true;
+      warnEl.hidden = false; warnEl.textContent = "Faltam 10 minutos do seu teste grátis.";
+      toast("Faltam 10 minutos do seu teste grátis.");
+    }
+    if (remaining <= 0) finish();
+  };
+  const startClock = (serverRemaining) => {
+    remaining = serverRemaining; stopTrial();
+    const t0 = Date.now(), r0 = remaining;
+    trialTimer = setInterval(() => {
+      remaining = r0 - Math.floor((Date.now() - t0) / 1000); tick();
+    }, 500); tick();
+  };
+  if (begun) startClock(remaining); else countEl.textContent = fmtCountdown(remaining);
+  video.addEventListener("playing", async () => {
+    stateEl.hidden = true;
+    if (begun) return;
+    begun = true;
+    try {
+      const r = await fn("teste-gratis", { action: "begin" });
+      startClock(r.remaining_seconds);
+    } catch { startClock(remaining); }
+  });
+  const play = () => { stateEl.hidden = true; attach(); video.play().catch(() => {
+    stateEl.hidden = false;
+    stateEl.innerHTML = `<div><h2>Canal indisponível agora</h2>
+      <p class="muted">Tente outro canal do teste; seu tempo só começa quando reproduzir.</p></div>`; }); };
+  $("#trial-play").onclick = play;
+  document.querySelectorAll("[data-trial-ch]").forEach(b => b.onclick = () => {
+    current = demoChannels[Number(b.dataset.trialCh)];
+    $("#trial-now").textContent = current.name; play();
+  });
+}
+async function mountTrialAdmin() {
+  const box = $("#trial-metrics"); if (!box) return;
+  const load = async () => {
+    try {
+      const r = await fn("teste-gratis", { action: "metrics" });
+      const form = $("#trial-config-form");
+      if (form) { form.minutes.value = String(r.config.minutes);
+        form.enabled.checked = r.config.enabled; }
+      const m = r.metrics;
+      box.innerHTML = `<div class="dash">
+        ${[["Testes criados", m.total], ["Ativos agora", m.active],
+           ["Aguardando 1ª reprodução", m.pending], ["Expirados", m.expired],
+           ["Convertidos em assinatura", m.converted],
+           ["Conversão", m.conversion_percent + "%"],
+           ["Via revendedor", m.by_reseller]]
+          .map(([l, v]) => `<div class="stat"><small>${l}</small><b>${v}</b></div>`).join("")}
+        </div>
+        <div class="table-wrap"><table class="fin-table"><thead><tr>
+        <th>Criado</th><th>Cliente</th><th>Status</th><th>Revendedor</th><th>Vence</th></tr></thead>
+        <tbody>${(r.trials || []).map(t => `<tr><td>${dateBR(t.created_at)}</td>
+          <td>${esc(t.name || "—")}<br><small>${esc(t.email)}</small></td>
+          <td><span class="status-tag">${esc(t.status)}</span></td>
+          <td>${esc(t.ref_code || "—")}</td><td>${dateBR(t.expires_at)}</td></tr>`).join("") ||
+          "<tr><td colspan='5'>Nenhum teste ainda.</td></tr>"}</tbody></table></div>`;
+    } catch (e) {
+      box.innerHTML = `<p class="muted">Métricas indisponíveis: publique a Edge Function teste-gratis e rode a migração. (${esc(e.message)})</p>`;
+    }
+  };
+  const form = $("#trial-config-form");
+  if (form) form.onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(form);
+    const st = $("#trial-config-status");
+    try {
+      const r = await fn("teste-gratis", { action: "config",
+        minutes: Number(f.get("minutes")), enabled: f.get("enabled") === "on" });
+      if (st) st.textContent = ` Salvo: ${r.config.minutes} min, ${r.config.enabled ? "ativado" : "desativado"}.`;
+      toast("Configuração do teste salva."); load();
+    } catch (err) { if (st) st.textContent = " Falhou: " + err.message; }
+  };
+  load();
+}
+
 /* ---------- roteador SPA ---------- */
 const ROUTES = ["inicio","canais","filmes","series","filme","serie","planos","como-funciona",
-  "aplicativos","duvidas","revendedores","cliente","checkout"];
+  "aplicativos","duvidas","revendedores","cliente","checkout","teste"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
   return ROUTES.includes(h) ? h : "inicio";
@@ -2119,7 +2323,7 @@ let deferredInstall = null;
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredInstall = e;
   const b = $("#install-btn"); if (b) b.hidden = false; });
 async function render() {
-  stopDemo();
+  stopDemo(); stopTrial();
   const r = route(), app = $("#app");
   document.querySelectorAll("[data-route]").forEach(a =>
     a.classList.toggle("active", a.dataset.route === r));
@@ -2127,6 +2331,7 @@ async function render() {
   if (r === "inicio") { app.innerHTML = pageInicio();
     document.querySelectorAll("[data-demo]").forEach(b =>
       b.onclick = () => openDemo(demoChannels.find(d => d.id === b.dataset.demo)));
+    const bt = $("#btn-trial"); if (bt) bt.onclick = openTrialSignup;
     bindCatalog();
   } else if (r === "canais") { app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
   else if (r === "filmes") { app.innerHTML = showcaseSection("Filmes"); mountShowcase("Filmes"); }
@@ -2144,6 +2349,7 @@ async function render() {
     $("#btn-reseller-page").onclick = openReseller; }
   else if (r === "checkout") { app.innerHTML = pageCheckout(routeParams()); mountCheckout(routeParams()); }
   else if (r === "cliente") { app.innerHTML = await pageCliente(); mountCliente(); }
+  else if (r === "teste") { app.innerHTML = pageTrial(); mountTrial(); }
 }
 addEventListener("hashchange", render);
 
