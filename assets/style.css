@@ -315,3 +315,4 @@ dialog::backdrop{background:#000c;backdrop-filter:blur(4px)}
 .stream-player-box:fullscreen video{width:100%;height:100vh;aspect-ratio:auto}
 .stream-player-box:fullscreen .fine,.stream-player-box:fullscreen [data-stream-fs]{display:none}
 [data-stream-fs].fs-fallback{background:var(--red,#ef233c);color:#fff;border-color:transparent;font-weight:700}
+#card-form{display:grid;gap:10px;margin-top:14px}.card-field{min-height:42px;border:1px solid #444;border-radius:10px;padding:10px;background:#111}

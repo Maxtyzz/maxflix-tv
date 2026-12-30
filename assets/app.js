@@ -102,12 +102,12 @@ async function pollPayment(orderId) {
   };
   tick(); payPoll = setInterval(tick, 4000);
 }
-async function checkout(planId, method = "pix") {
+async function checkout(planId, method = "pix", card = {}) {
   if (!user) { openAccount("signup"); toast("Crie sua conta para assinar este plano."); return; }
   setPayStatus(method === "pix" ? "Gerando seu Pix…" : "Abrindo o pagamento seguro do Mercado Pago…", "wait");
   try {
     const r = await fn("criar-checkout",
-      { plan_id: planId, method, ref_code: localStorage.getItem("maxflix_ref") || "" });
+      { plan_id: planId, method, ...card, ref_code: localStorage.getItem("maxflix_ref") || "" });
     if (r.order_id) localStorage.setItem("maxflix_pending_order", r.order_id);
     if (method === "pix" && r.qr_code) {
       const box = $("#pix-box");
@@ -117,6 +117,9 @@ async function checkout(planId, method = "pix") {
         $("#pix-expires").textContent = "Válido até " + new Date(r.expires_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) + ".";
       }
       setPayStatus("<b>Aguardando pagamento…</b> Pague o Pix e o acesso libera sozinho, sem mandar comprovante.", "wait");
+      pollPayment(r.order_id);
+    } else if (method === "card" && r.order_id) {
+      setPayStatus("<b>Confirmando cartão…</b> Aguarde a confirmação do Mercado Pago.", "wait");
       pollPayment(r.order_id);
     } else if (r.checkout_url) location.href = r.checkout_url;
     else setPayStatus("Não foi possível abrir o pagamento agora. Tente de novo.", "bad");
@@ -1065,9 +1068,18 @@ function pageCheckout(params) {
       ${user ? `<p>Conta: <b>${esc(profile?.name || user.email)}</b><br><span class="muted">${esc(user.email)}</span></p>
         <div class="pay-methods" role="tablist">
           <button class="pay-method active" data-method="pix">⚡ Pix<br><small>Liberação automática</small></button>
-          <button class="pay-method" data-method="card">💳 Cartão<br><small>Página do Mercado Pago</small></button>
+          <button class="pay-method" data-method="card">💳 Cartão<br><small>Sem sair do site</small></button>
         </div>
         <button class="btn" id="pay-btn" style="width:100%">Gerar Pix · ${money(p.price_cents)}</button>
+        <form id="card-form" hidden>
+          <label>Número do cartão<div id="card-number" class="card-field"></div></label>
+          <label>Validade<div id="card-expiration" class="card-field"></div></label>
+          <label>Código de segurança<div id="card-security" class="card-field"></div></label>
+          <label>Nome no cartão<input id="cardholder-name" autocomplete="cc-name"></label>
+          <select id="cardholder-doc-type" hidden><option value="CPF">CPF</option></select><label>CPF<input id="cardholder-doc" inputmode="numeric" autocomplete="off"></label>
+          <label>Parcelas<select id="card-installments"></select></label>
+          <button class="btn" id="card-pay" style="width:100%">Pagar com cartão · ${money(p.price_cents)}</button>
+        </form>
         <div id="pix-box" hidden>
           <img id="pix-qr" alt="QR Code Pix" width="220" height="220">
           <label>Pix copia e cola<textarea id="pix-code" rows="3" readonly></textarea></label>
@@ -1100,6 +1112,41 @@ function mountCheckout(params) {
     if (pay) pay.textContent = (method === "pix" ? "Gerar Pix · " : "Pagar com cartão · ") + money(p.price_cents);
   });
   const pay = $("#pay-btn"); if (pay) pay.onclick = () => checkout(p.id, method);
+  let cardForm = null;
+  document.querySelectorAll("[data-method]").forEach(b => b.addEventListener("click", async () => {
+    const isCard = b.dataset.method === "card";
+    $("#card-form").hidden = !isCard; if (pay) pay.hidden = isCard;
+    if (!isCard || cardForm) return;
+    try {
+      setPayStatus("Carregando pagamento seguro…", "wait");
+      const cfg = await fn("criar-checkout", { method: "card_config" });
+      if (!window.MercadoPago) await new Promise((ok, bad) => {
+        const sc = document.createElement("script");
+        sc.src = "https://sdk.mercadopago.com/js/v2"; sc.onload = ok; sc.onerror = bad;
+        document.head.appendChild(sc);
+      });
+      const mp = new window.MercadoPago(cfg.public_key, { locale: "pt-BR" });
+      cardForm = mp.cardForm({
+        amount: String(p.price_cents / 100), iframe: true,
+        form: { id: "card-form", cardNumber: { id: "card-number", placeholder: "0000 0000 0000 0000" },
+          expirationDate: { id: "card-expiration", placeholder: "MM/AA" },
+          securityCode: { id: "card-security", placeholder: "CVV" },
+          cardholderName: { id: "cardholder-name" },
+          identificationType: { id: "cardholder-doc-type" },
+          identificationNumber: { id: "cardholder-doc" },
+          installments: { id: "card-installments" } },
+        callbacks: {
+          onFormMounted: err => { if (err) setPayStatus("Não carregou o cartão. Atualize e tente de novo.", "bad");
+            else setPayStatus("Preencha o cartão. Os dados vão direto ao Mercado Pago.", "wait"); },
+          onSubmit: event => { event.preventDefault();
+            const d = cardForm.getCardFormData();
+            checkout(p.id, "card", { card_token: d.token,
+              payment_method_id: d.paymentMethodId, installments: Number(d.installments) || 1 }); },
+          onFetching: () => {},
+        },
+      });
+    } catch (e) { setPayStatus("Cartão em ativação: falta a chave pública do Mercado Pago.", "bad"); }
+  }));
   const copy = $("#pix-copy"); if (copy) copy.onclick = async () => {
     try { await navigator.clipboard.writeText($("#pix-code").value); toast("Código Pix copiado."); }
     catch { $("#pix-code").select(); toast("Selecione e copie o código Pix."); } };
