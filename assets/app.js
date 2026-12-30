@@ -570,10 +570,9 @@ function parseM3UReport(content, rightsConfirmed, existingUrls = new Set()) {
       return { ...base, status: "incompatible", reason: "URL inválida: " + url.slice(0, 80) }; }
     if (u.username || u.password) return { ...base, status: "incompatible",
       reason: "URL com usuário/senha embutidos não é aceita; peça ao fornecedor uma URL limpa ou token seguro." };
-    if (u.protocol === "http:") return { ...base, status: "incompatible",
-      reason: "Transmissão HTTP insegura: o navegador bloqueia (mixed content) em site HTTPS. Peça a mesma transmissão em HTTPS ao fornecedor." };
-    if (u.protocol !== "https:") return { ...base, status: "incompatible",
-      reason: "Protocolo incompatível (" + u.protocol + "); só HTTPS é aceito." };
+    if (u.protocol !== "https:" && u.protocol !== "http:")
+      return { ...base, status: "incompatible",
+        reason: "Protocolo incompatível (" + u.protocol + "); só HTTP/HTTPS." };
     const dupKey = channelDedupeKey(base);
     if (seen.has(u.href) || seen.has(dupKey)) return { ...base, url: u.href, status: "duplicate",
       reason: "Canal duplicado (mesmo nome/tvg-id ou URL já na lista/grade); mantida só a melhor ocorrência." };
