@@ -22,3 +22,5 @@ verify_jwt = true
 verify_jwt = true
 [functions.area-adulta]
 verify_jwt = true
+[functions.embeds]
+verify_jwt = true
