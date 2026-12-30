@@ -432,8 +432,13 @@ function posterCard(title, sub, cat, locked = true, id = "") {
     <span class="poster-art" style="background:linear-gradient(155deg,${a},${b})"><span>${esc(title)}</span></span>
     <span class="poster-meta"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button>`;
 }
-const GRADE_COLS = "id,name,group_name,logo_url,enabled,tvg_id,epg_id,category,kind,provider," +
-  "availability,last_checked_at,demo_enabled,demo_seconds,access_level,sort_order,import_status,rights_verified_at";
+// Colunas da grade publica: import_status/rights_verified_at so tem
+// grant p/ authenticated — pedir p/ visitante (anon) derrubava a grade
+// direta inteira com 401. RLS ja exclui pendente p/ anon/assinante;
+// admin logado pede as colunas extras p/ filtrar pendente na guia.
+const GRADE_COLS_PUBLIC = "id,name,group_name,logo_url,enabled,tvg_id,epg_id,category,kind,provider," +
+  "availability,last_checked_at,demo_enabled,demo_seconds,access_level,sort_order";
+const GRADE_COLS = GRADE_COLS_PUBLIC + ",import_status,rights_verified_at";
 const CAT_NORMALIZE = { animation:"Animação", animacao:"Animação", kids:"Infantil",
   children:"Infantil", infantil:"Infantil", sports:"Esportes", esporte:"Esportes",
   esportes:"Esportes", news:"Notícias", noticias:"Notícias", movies:"Filmes",
@@ -481,32 +486,50 @@ function normalizeChannel(i) {
     accessible: isAdmin() || activeSub() ? true : (i.accessible ?? false), epg: i.epg || [] };
 }
 // Paginado 1000/lote: PostgREST corta em 1000 e a grade truncava calada.
-async function fetchAllMaterials(select, { enabledOnly = false, legacy = false } = {}) {
-  const all = [];
-  for (let from = 0; ; from += 1000) {
-    let q = supa.from("materials").select(select);
+async function fetchAllMaterials(select, { enabledOnly = false, legacy = false, kind = null } = {}) {
+  const page = (from, withCount = false) => {
+    let q = supa.from("materials")
+      .select(select, withCount ? { count: "exact" } : undefined);
     if (enabledOnly) q = q.eq("enabled", true);
-    q = legacy ? q.order("group_name").order("name")
-      : q.order("sort_order").order("category").order("name");
-    const { data, error } = await q.range(from, from + 999);
-    if (error) return { data: null, error };
-    all.push(...(data || []));
-    if (!data || data.length < 1000) break;
+    if (kind) q = q.eq("kind", kind);
+    q = legacy ? q.order("group_name").order("name").order("id")
+      : q.order("sort_order").order("category").order("name").order("id");
+    return q.range(from, from + 999);
+  };
+  const first = await page(0, true);
+  if (first.error) return { data: null, error: first.error };
+  const all = [...(first.data || [])];
+  const total = first.count ?? all.length;
+  if (total > all.length) {
+    // Paginas restantes em paralelo: sequencial, lista com 21 mil
+    // itens (filmes da importacao nova) estourava o prazo e a guia
+    // de TV ficava so com a demonstracao ("nenhum canal").
+    const starts = [];
+    for (let from = 1000; from < total; from += 1000) starts.push(from);
+    const rest = await Promise.all(starts.map((from) => page(from)));
+    for (const r of rest) {
+      if (r.error) return { data: null, error: r.error };
+      all.push(...(r.data || []));
+    }
   }
   return { data: all, error: null };
 }
-async function fetchGradeDirect() {
+async function fetchGradeDirect(kind = null) {
   // Grade direto do banco (RLS: só publicado, sem URL). É o caminho
   // rápido quando a função catalogo demora com milhares de canais.
+  // kind="channel" (guia de TV) nao arrasta os 17 mil filmes da lista.
   {
     let { data, error } = await withTimeout(
-      fetchAllMaterials(GRADE_COLS, { enabledOnly: true }), 15000, "grade_timeout");
+      fetchAllMaterials(user ? GRADE_COLS : GRADE_COLS_PUBLIC,
+        { enabledOnly: true, kind }), 20000, "grade_timeout");
     if (error) ({ data, error } = await withTimeout(
       fetchAllMaterials("id,name,group_name,logo_url", { enabledOnly: true, legacy: true }),
-      15000, "grade_timeout"));
+      20000, "grade_timeout"));
     if (error) throw error;
     const items = (data || []).map(normalizeChannel);
     // EPG agora/a seguir (leitura pública, sem URL de transmissão)
+    if (kind && kind !== "channel") return isAdmin() ? items
+      : items.filter((i) => ["subscriber", "free"].includes(i.access_level));
     try {
       const { data: epg } = await supa.from("epg_programs")
         .select("material_id,epg_id,title,starts_at,ends_at")
@@ -524,16 +547,16 @@ async function fetchGradeDirect() {
       : items.filter((i) => ["subscriber", "free"].includes(i.access_level));
   }
 }
-async function fetchGrade() {
+async function fetchGrade(kind = null) {
   // Os DOIS caminhos em paralelo: função catalogo (accessible/EPG do
   // servidor) e grade direta (RLS). O primeiro que responder COM
   // canais vence. Antes era sequencial com timeout de 7s: com a lista
   // grande importando, a função estourava o prazo, o fallback demorava
   // outro tanto e a guia ficava só com os 2 de demonstração ("kd os
   // meus canais") como se a lista tivesse sumido.
-  const viaFn = withTimeout(fn("catalogo"), 20000, "catalogo_timeout")
+  const viaFn = withTimeout(fn("catalogo", kind ? { kind } : {}), 20000, "catalogo_timeout")
     .then((r) => (r.items || []).map(normalizeChannel));
-  const viaDirect = fetchGradeDirect();
+  const viaDirect = fetchGradeDirect(kind);
   // Corrida: resolve no primeiro caminho que trouxer canais; caminho
   // vazio/erro não vence. Só desiste quando os dois falharem/vierem
   // vazios (aí devolve [] e quem chamou tenta de novo uma vez).
@@ -617,6 +640,35 @@ function saveSourcePref(item, sourceId) {
     safeSetLocal("maxflix_source_pref", JSON.stringify(pref));
   } catch { /* preferência é só otimização */ }
 }
+const buildGrade = (items) => dedupeChannels(items.filter(i =>
+  i.availability !== "offline" &&
+  !(i.import_status === "pending_authorization" && !i.rights_verified_at) &&
+  i.enabled !== false));
+let channelCatalog = null, channelCatalogPromise = null;
+async function ensureChannels() {
+  // Guia de TV pede SO canais: a lista nova tem 21.618 itens
+  // (17.962 filmes, 12 MB na funcao catalogo) e esperar tudo
+  // estourava os prazos dos dois caminhos — sobrava so a demo.
+  if (channelCatalog?.length) return channelCatalog;
+  if (catalog.length) {
+    channelCatalog = catalog.filter((i) => i.kind === "channel");
+    if (channelCatalog.length) return channelCatalog;
+  }
+  if (!channelCatalogPromise) channelCatalogPromise = (async () => {
+    // Filtro kind tambem aqui: funcao catalogo antiga (antes do
+    // redeploy) ignora o kind e devolve filmes junto.
+    const onlyChannels = (list) =>
+      buildGrade(list.filter((i) => i.kind === "channel"));
+    let items = onlyChannels(await fetchGrade("channel"));
+    if (!items.length) {
+      await new Promise((r) => setTimeout(r, 1800));
+      items = onlyChannels(await fetchGrade("channel"));
+    }
+    channelCatalog = items;
+    return items;
+  })().finally(() => { channelCatalogPromise = null; });
+  return channelCatalogPromise;
+}
 async function ensureCatalog() {
   if (catalog.length) return catalog;
   // Limpeza da grade (ordem dele 30/12): duplicado/repetido sai ficando só
@@ -626,16 +678,12 @@ async function ensureCatalog() {
   // Filtrar ANTES de agrupar: se a melhor ocorrência estiver pendente/
   // offline mas outra lista tiver o mesmo canal publicado e online, o
   // canal aparece com a fonte boa (e as reservas boas vinculadas).
-  const build = (items) => dedupeChannels(items.filter(i =>
-    i.availability !== "offline" &&
-    !(i.import_status === "pending_authorization" && !i.rights_verified_at) &&
-    i.enabled !== false));
-  catalog = build(await fetchGrade());
+  catalog = buildGrade(await fetchGrade());
   if (!catalog.length) {
     // Grade vazia pode ser só o instante da importação/redeploy:
     // espera um pouco e tenta mais uma vez antes de mostrar só demo.
     await new Promise((r) => setTimeout(r, 1800));
-    catalog = build(await fetchGrade());
+    catalog = buildGrade(await fetchGrade());
   }
   return catalog;
 }
@@ -1538,10 +1586,10 @@ function mountCatalog(kind) {
   // Enquanto a grade não chega, a guia mostra só a demonstração —
   // avisar que está carregando p/ não parecer que os canais sumiram.
   { const n = $("#tv-load-note");
-    if (n && !catalog.length) { n.hidden = false;
+    if (n && !channelCatalog?.length) { n.hidden = false;
       n.textContent = "Carregando seus canais…"; } }
   (async () => {
-    try { catalogItems = (await ensureCatalog()).filter((i) => i.kind === "channel"); }
+    try { catalogItems = await ensureChannels(); }
     catch { catalogItems = []; loadFailed = true; }
     if (!$("#cat-grid")) return; // trocou de guia enquanto carregava
     loaded = true;
@@ -1557,7 +1605,7 @@ function mountCatalog(kind) {
       note.hidden = false;
       note.innerHTML = `A grade demorou para carregar; a demonstração ao lado já funciona.
         <button class="text-btn" id="tv-retry">Tentar de novo</button>`;
-      $("#tv-retry").onclick = () => { catalog = []; render(); };
+      $("#tv-retry").onclick = () => { catalog = []; channelCatalog = null; render(); };
     } else if (!catalogItems.length) {
       note.hidden = false;
       note.innerHTML = (isAdmin()
@@ -1567,7 +1615,7 @@ function mountCatalog(kind) {
         : `A grade completa aparece aqui assim que o fornecedor autorizado for publicado.
            Enquanto isso, assista à demonstração gratuita.`)
         + ` <button class="text-btn" id="tv-retry">Tentar de novo</button>`;
-      $("#tv-retry").onclick = () => { catalog = []; render(); };
+      $("#tv-retry").onclick = () => { catalog = []; channelCatalog = null; render(); };
     } else note.hidden = true;
     drawGuides(); draw();
     if (query && filtered.length && current?.demo) select(filtered[0], false);
