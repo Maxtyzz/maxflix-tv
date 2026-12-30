@@ -1,0 +1,24 @@
+project_id = "maxflix-tv"
+# mp-webhook precisa ser público (quem chama é o Mercado Pago; a proteção é a assinatura HMAC)
+[functions.mp-webhook]
+verify_jwt = false
+[functions.criar-checkout]
+verify_jwt = true
+[functions.catalogo]
+verify_jwt = true
+[functions.entregar-material]
+verify_jwt = true
+[functions.subir-lista]
+verify_jwt = true
+[functions.verificar-canais]
+verify_jwt = false
+[functions.demo-material]
+verify_jwt = false
+[functions.status-pagamento]
+verify_jwt = true
+[functions.admin-financeiro]
+verify_jwt = true
+[functions.teste-gratis]
+verify_jwt = true
+[functions.area-adulta]
+verify_jwt = true

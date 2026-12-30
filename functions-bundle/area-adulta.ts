@@ -50,6 +50,21 @@ const sessionExpiry = (now = new Date()) =>
 // confirmada + PIN de 4 dígitos com hash PBKDF2 no backend. Catálogo e
 // reprodução só com sessão curta validada aqui; nada +18 vai ao navegador
 // antes do desbloqueio. Só addon autorizado pelo admin, sem DRM/torrent.
+
+// Chaves novas do Supabase (sb_publishable_/sb_secret_): projetos novos podem
+// não injetar SUPABASE_ANON_KEY/SUPABASE_SERVICE_ROLE_KEY legados; nesse caso
+// as chaves vêm em SUPABASE_PUBLISHABLE_KEYS/SUPABASE_SECRET_KEYS (JSON).
+function envKey(legacy: string, jsonName: string): string {
+  const direct = Deno.env.get(legacy);
+  if (direct) return direct;
+  try {
+    const dict = JSON.parse(Deno.env.get(jsonName) ?? "{}");
+    return String(dict.default ?? Object.values(dict)[0] ?? "");
+  } catch { return ""; }
+}
+const anonKey = () => envKey("SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS");
+const serviceKey = () => envKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS");
+
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 async function hashPin(pin: string, saltHex: string) {
@@ -70,14 +85,41 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
   const auth = req.headers.get("Authorization") ?? "";
-  const supa = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!,
-    { global: { headers: { Authorization: auth } } });
-  const { data: { user } } = await supa.auth.getUser();
-  if (!user) return json({ error: "unauthorized" }, 401);
-  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const jwt = auth.replace(/^Bearer\s+/i, "").trim();
+  const supa = createClient(Deno.env.get("SUPABASE_URL")!, anonKey(),
+    { global: { headers: { Authorization: auth } },
+      auth: { persistSession: false, autoRefreshToken: false } });
+  // getUser() sem argumento depende de sessão local (inexistente na Edge
+  // Function); o JWT do usuário precisa ir explícito.
+  const { data: { user }, error: userError } = await supa.auth.getUser(jwt);
+  if (!user) {
+    console.error("area-adulta getUser falhou", userError?.code, userError?.message);
+    return json({ error: "unauthorized" }, 401);
+  }
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(),
+    { auth: { persistSession: false, autoRefreshToken: false } });
   const body = await req.json().catch(() => ({}));
   const action = String(body.action ?? "status");
-  const { data: prof } = await admin.from("profiles").select("name,role").eq("id", user.id).maybeSingle();
+  // Perfil: service_role primeiro; se a consulta falhar (ex.: tabela sem
+  // GRANT para service_role em projeto novo, erro 42501) ou não achar,
+  // tenta pelo cliente do próprio usuário (policy profiles_own_read).
+  // Erro de consulta NUNCA vira "não é admin" silencioso.
+  let { data: prof, error: profError } = await admin.from("profiles")
+    .select("name,role").eq("id", user.id).maybeSingle();
+  if (profError || !prof) {
+    if (profError) console.error("area-adulta profiles via service_role falhou",
+      profError.code, profError.message);
+    const own = await supa.from("profiles").select("name,role")
+      .eq("id", user.id).maybeSingle();
+    if (own.data) { prof = own.data; profError = null; }
+    else if (own.error) {
+      console.error("area-adulta profiles via usuário falhou",
+        own.error.code, own.error.message);
+      profError = profError ?? own.error;
+    }
+  }
+  if (!prof && profError)
+    return json({ error: "profile_lookup_failed", code: profError.code ?? null }, 500);
   const isAdmin = prof?.role === "admin";
   const { data: sub } = await admin.from("subscriptions").select("status,expires_at,plan_id")
     .eq("user_id", user.id).maybeSingle();
@@ -87,7 +129,8 @@ Deno.serve(async (req) => {
 
   // ---- painel admin: addons +18 autorizados ----
   if (action.startsWith("admin_")) {
-    if (!isAdmin) return json({ error: "forbidden" }, 403);
+    if (!isAdmin) return json({ error: "forbidden",
+      reason: prof ? "role_not_admin" : "profile_missing" }, 403);
     if (action === "admin_list") {
       const { data } = await admin.from("adult_addons").select("*").order("created_at");
       return json({ addons: data ?? [] });
@@ -106,7 +149,10 @@ Deno.serve(async (req) => {
         enabled: body.enabled === true, last_checked_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }, { onConflict: "manifest_url" }).select().single();
-      if (error) return json({ error: "save_failed" }, 500);
+      if (error) {
+        console.error("area-adulta admin_add upsert falhou", error.code, error.message);
+        return json({ error: "save_failed", code: error.code ?? null }, 500);
+      }
       return json({ ok: true, addon: data });
     }
     const id = String(body.id ?? "");
@@ -163,7 +209,7 @@ Deno.serve(async (req) => {
     // Recuperação só com reautenticação do titular (senha da conta).
     if (!validPin(body.pin) || body.pin !== body.pin_confirm)
       return json({ error: "pin_mismatch" }, 400);
-    const check = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!);
+    const check = createClient(Deno.env.get("SUPABASE_URL")!, anonKey());
     const { data: reauth, error } = await check.auth.signInWithPassword(
       { email: user.email ?? "", password: String(body.password ?? "") });
     if (error || reauth.user?.id !== user.id) return json({ error: "reauth_failed" }, 401);
