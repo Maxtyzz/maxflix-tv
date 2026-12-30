@@ -429,9 +429,9 @@ Deno.serve(async (req) => {
     return json({ error: "subscription_required" }, 403);
   }
   const { data: mat, error: matError } = await admin.from("materials")
-    .select("name,url,availability,import_status,rights_verified_at").eq("id", material_id).eq("enabled", true).maybeSingle()
+    .select("name,url,kind,availability,import_status,rights_verified_at").eq("id", material_id).eq("enabled", true).maybeSingle()
     .then((r) => r.error
-      ? admin.from("materials").select("name,url").eq("id", material_id).eq("enabled", true).maybeSingle()
+      ? admin.from("materials").select("name,url,kind").eq("id", material_id).eq("enabled", true).maybeSingle()
       : r);
   if (matError) { // ex.: 42501 sem GRANT p/ service_role — nunca virar 404 silencioso
     console.error("entregar-material materials falhou", matError.code, matError.message);
@@ -447,7 +447,13 @@ Deno.serve(async (req) => {
   const viaProxy = /^http:\/\//i.test(mat.url);
   const proxyUrl = await signedProxyUrl(String(material_id));
   const url = viaProxy ? proxyUrl : mat.url;
-  const type = viaProxy && /\.ts($|\?)/i.test(mat.url)
+  // .ts (HTTP ou HTTPS) e canal sem extensao tocam como HLS: o proxy
+  // entrega a variante .m3u8 e o player usa Hls.js. Antes, .ts HTTPS
+  // ia como "stream" para o player nativo, que nao toca, e a fonte
+  // viva era declarada indisponivel.
+  const type = /\.ts($|\?)/i.test(mat.url) ||
+      ((mat as Record<string, unknown>).kind === "channel" &&
+        streamType(mat.url) === "stream")
     ? "hls" : streamType(mat.url);
   // proxy_url vai sempre: HTTPS direto costuma falhar por CORS no
   // navegador; o player tenta direto e cai para o proxy se der erro.

@@ -56,14 +56,42 @@ Deno.serve(async (req) => {
       (target.protocol !== "http:" && target.protocol !== "https:"))
     return new Response("host não permitido", { status: 403, headers: cors });
 
-  const headers: Record<string, string> = {
-    "User-Agent": "Mozilla/5.0 (compatible; MaxFlixTV/1.0)",
-  };
+  // Fornecedor IPTV costuma barrar User-Agent de robo/datacenter:
+  // pede como navegador, com Referer da propria origem do canal.
+  const browserUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  const playerUA = "VLC/3.0.20 LibVLC/3.0.20";
   const range = req.headers.get("range");
-  if (range) headers.Range = range;
-  const fetchUp = (url: string) =>
-    fetch(url, { headers, redirect: "follow",
-      signal: AbortSignal.timeout(u ? 30000 : 8000) }).catch(() => null);
+  const fetchOnce = async (url: string, ua: string) => {
+    const headers: Record<string, string> = {
+      "User-Agent": ua,
+      "Accept": "*/*",
+      "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+    };
+    try { headers.Referer = new URL(url).origin + "/"; } catch { /* sem referer */ }
+    if (range) headers.Range = range;
+    // O prazo vale so ate os cabecalhos: AbortSignal.timeout matava o
+    // corpo no meio (stream .ts ao vivo morria com 8s de transmissao).
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), u ? 30000 : 12000);
+    try {
+      const r = await fetch(url, { headers, redirect: "follow",
+        signal: ctrl.signal });
+      clearTimeout(timer);
+      return r;
+    } catch { clearTimeout(timer); return null; }
+  };
+  const fetchUp = async (url: string) => {
+    let r = await fetchOnce(url, browserUA);
+    // Bloqueio por UA/IP (403/429/5xx) ou rede: uma segunda chance com
+    // UA de player antes de declarar o fornecedor fora do ar.
+    if (!r || [401, 403, 429].includes(r.status) || r.status >= 500) {
+      try { await r?.body?.cancel(); } catch { /* descarta */ }
+      const retry = await fetchOnce(url, playerUA);
+      if (retry && (!r || retry.ok || retry.status < r.status)) r = retry;
+    }
+    return r;
+  };
 
   let upstream = await fetchUp(target.href);
   // Canal .ts (Xtream): tenta a variante .m3u8 do mesmo servidor, que o
@@ -73,7 +101,10 @@ Deno.serve(async (req) => {
         upstream.headers.get("content-type") ?? ""))) {
     const m3u8 = target.href.replace(/\.ts($|\?)/i, ".m3u8$1");
     const alt = await fetchUp(m3u8);
-    if (alt?.ok) { upstream = alt; target = new URL(m3u8); }
+    if (alt?.ok) {
+      try { await upstream?.body?.cancel(); } catch { /* libera a conexao .ts */ }
+      upstream = alt; target = new URL(m3u8);
+    }
   }
   if (!upstream)
     return new Response("fornecedor fora do ar",
@@ -97,8 +128,11 @@ Deno.serve(async (req) => {
           "Cache-Control": "no-store" },
       });
     }
-    return new Response(text, { status: upstream.status,
-      headers: { ...cors, "Content-Type": type || "text/plain" } });
+    // Playlist esperada mas veio pagina de bloqueio/erro: 502 honesto
+    // para o player cair para a outra rota/fonte na hora, em vez de
+    // tentar tocar HTML como se fosse transmissao.
+    return new Response("fornecedor nao entregou a playlist",
+      { status: 502, headers: cors });
   }
   const out = new Headers(cors);
   for (const h of ["content-type", "content-length", "content-range",
