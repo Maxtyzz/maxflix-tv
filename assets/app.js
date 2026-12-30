@@ -35,6 +35,8 @@ async function fn(name, body = {}) {
   }
   return data;
 }
+const withTimeout = (promise, ms, label = "timeout") => Promise.race([promise,
+  new Promise((_, r) => setTimeout(() => r(new Error(label)), ms))]);
 const FALLBACK_PLANS = [
   { id: "mensal", name: "Mensal", price_cents: 999, duration_months: 1 },
   { id: "trimestral", name: "Trimestral", price_cents: 2690, duration_months: 3 },
@@ -160,10 +162,14 @@ async function loadDemoConfig() {
     if (local && !demoChannels._fromServer) applyDemoConfig(local); } catch {}
   if (["inicio","canais"].includes(route())) render();
 }
+// Canal fechado sem licença nunca entra na demo, mesmo se ficou salvo
+// numa configuração antiga (servidor ou navegador): ex. Cartoon/History.
+const DEMO_BLOCKED = /cartoon[\s_-]*network|\bcartoon\b|history\s*channel|discovery|globo/i;
 function applyDemoConfig(c) {
   if (Number(c.seconds) >= 10 && Number(c.seconds) <= 3600) DEMO_SECONDS = Number(c.seconds);
   if (Array.isArray(c.channels) && c.channels.length) {
-    demoChannels = c.channels.filter(x => x && x.name && /^https:\/\//.test(x.stream || ""))
+    demoChannels = c.channels.filter(x => x && x.name && /^https:\/\//.test(x.stream || "")
+      && !DEMO_BLOCKED.test(x.name + " " + (x.stream || "") + " " + (x.logo || "")))
       .map((x,i)=>({ id: x.id || "demo-custom-"+i, name:x.name, cat:x.cat||"Demonstração",
         hue: x.hue ?? 348, label:(x.name||"M")[0], logo:x.logo||"", stream:x.stream }));
     if (!demoChannels.length) demoChannels=[...DEMOS];
@@ -367,13 +373,16 @@ function normalizeChannel(i) {
     accessible: isAdmin() || activeSub() ? true : (i.accessible ?? false), epg: i.epg || [] };
 }
 async function fetchGrade() {
-  try { const r = await fn("catalogo"); return (r.items || []).map(normalizeChannel); }
+  // Timeout obrigatório: sem isso a grade ficava em skeleton infinito
+  // quando a função catalogo demorava (ex.: logado, centenas de canais).
+  try { const r = await withTimeout(fn("catalogo"), 7000, "catalogo_timeout");
+    return (r.items || []).map(normalizeChannel); }
   catch {
-    let { data, error } = await supa.from("materials").select(GRADE_COLS)
-      .eq("enabled", true).order("sort_order").order("category").order("name").limit(2000);
-    if (error) ({ data, error } = await supa.from("materials")
+    let { data, error } = await withTimeout(supa.from("materials").select(GRADE_COLS)
+      .eq("enabled", true).order("sort_order").order("category").order("name").limit(2000), 5000, "grade_timeout");
+    if (error) ({ data, error } = await withTimeout(supa.from("materials")
       .select("id,name,group_name,logo_url").eq("enabled", true)
-      .order("group_name").order("name").limit(2000));
+      .order("group_name").order("name").limit(2000), 5000, "grade_timeout"));
     if (error) throw error;
     const items = (data || []).map(normalizeChannel);
     // EPG agora/a seguir (leitura pública, sem URL de transmissão)
@@ -680,9 +689,10 @@ async function openChannelDemo(item) {
 async function mountCatalog(kind) {
   document.querySelectorAll("[data-demo]").forEach(b =>
     b.onclick = () => openDemo(demoChannels.find(d => d.id === b.dataset.demo)));
-  let items = [];
+  let items = [], loadFailed = false;
   try { items = await ensureCatalog(); }
-  catch { items = []; }
+  catch { items = []; loadFailed = true; }
+  if (!$("#cat-grid")) return; // trocou de guia enquanto carregava
   items = items.filter(i => i.kind === "channel");
   let filter = "Todos", query = "", avail = "";
   const cats = ["Todos", ...new Set([...CATEGORIES, ...items.map(i => i.category)])]
@@ -698,9 +708,14 @@ async function mountCatalog(kind) {
       .slice(0, 600);
     grid.innerHTML = list.map(channelCard).join("")
       || (items.length ? "<p class='muted'>Nada encontrado nesta categoria.</p>"
+        : loadFailed ? `<div class="panel"><h3>A grade demorou para carregar</h3>
+           <p class="muted">A demonstração gratuita acima já funciona. Toque em tentar de novo para buscar a lista de canais.</p>
+           <button class="btn" id="cat-retry">Tentar de novo</button></div>`
         : `<div class="panel"><h3>Nenhum canal publicado ainda</h3>
            <p class="muted">${isAdmin() ? "Importe a lista M3U/M3U8 do fornecedor autorizado no Painel administrativo → Canais premium." : "A grade aparece aqui assim que o fornecedor autorizado for publicado. Enquanto isso, experimente a demonstração gratuita."}</p>
            ${isAdmin() ? '<a class="btn" href="#/cliente">Abrir painel administrativo</a>' : '<a class="btn" href="#/planos">Ver planos</a>'}</div>`);
+    const retry = $("#cat-retry", grid);
+    if (retry) retry.onclick = () => { catalog = []; render(); };
     bindCatalog(grid);
     grid.querySelectorAll("[data-channel-demo]").forEach(b => b.onclick = () =>
       openChannelDemo(items.find(i => i.id === b.dataset.channelDemo)));
