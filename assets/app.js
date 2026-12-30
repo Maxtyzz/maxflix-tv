@@ -860,10 +860,6 @@ async function playItem(id) {
     } catch { toast("Não foi possível liberar este item. Confira sua assinatura."); }
   }, 350);
 }
-const availBadge = (i) => i.availability === "online"
-  ? '<span class="avail">● Online</span>'
-  : i.availability === "offline" ? '<span class="avail-off">● Offline</span>'
-  : '<span class="avail-unknown">● Disponibilidade a verificar</span>';
 const epgLine = (i) => {
   const now = (i.epg || [])[0], next = (i.epg || [])[1];
   if (!now) return "";
@@ -879,11 +875,11 @@ function channelCard(i) {
       ${locked ? '<span class="lock">🔒 Assinante</span>' : ""}</div>
     <b>${esc(i.name)}</b>
     <small class="muted">${esc(i.category)}${i.provider ? " · " + esc(i.provider) : ""}</small>
-    ${availBadge(i)}${epgLine(i)}
+    ${epgLine(i)}
     <div class="channel-actions">
       ${locked
         ? `<button class="btn small" data-locked="1">🔒 Assinar para assistir</button>`
-        : `<button class="btn small" data-cat-id="${esc(i.id)}" ${i.availability === "offline" ? "disabled style='opacity:.5'" : ""}>▶ Assistir</button>`}
+        : `<button class="btn small" data-cat-id="${esc(i.id)}">▶ Assistir</button>`}
       ${i.demo_enabled && locked
         ? `<button class="outline small" data-channel-demo="${esc(i.id)}">Demo ${i.demo_seconds}s grátis</button>` : ""}
     </div></article>`;
@@ -925,11 +921,6 @@ function catalogSection(kind) {
         <select id="tv-list" aria-label="Lista de canais">
           <option value="Todos">Lista: Todas</option></select>
         <div class="chips tv-guides" id="cat-chips" aria-label="Guias de canais"></div>
-        <select id="cat-avail" aria-label="Disponibilidade">
-          <option value="">Todos os canais</option>
-          <option value="online">Só online</option>
-          <option value="demo">Com demonstração grátis</option>
-        </select>
         <p class="tv-guide-label" id="tv-guide-label">MINHAS LISTAS</p>
         <div class="tv-channel-list" id="cat-grid" role="listbox" aria-label="Canais">
           ${'<div class="tv-row-skeleton"></div>'.repeat(6)}</div>
@@ -1013,7 +1004,7 @@ function mountCatalog(kind) {
     demo_seconds: DEMO_SECONDS, epg: [], stream: d.stream, raw: d }));
   let entries = [...demoEntries];
   let catalogItems = [], loadFailed = false, loaded = false;
-  let guide = "Todos", avail = "", query = normTv(pendingSearch);
+  let guide = "Todos", query = normTv(pendingSearch);
   let filtered = [], current = null, seq = 0, demoStartedFor = -1, currentSourceId = null;
   if (pendingSearch) { $("#cat-search").value = pendingSearch; pendingSearch = ""; }
 
@@ -1051,8 +1042,6 @@ function mountCatalog(kind) {
     filtered = entries.filter((e) =>
       (guide === "Todos" || (guide === "Favoritos" ? isFav(e)
         : guide === "Demonstração" ? e.demo : e.category === guide)) &&
-      (!avail || (avail === "demo" ? (e.demo || e.demo_enabled)
-        : e.availability === avail)) &&
       normTv(`${e.number} ${e.name} ${e.category} ${e.group_name || ""} ${e.provider || ""}`)
         .includes(query));
     $("#tv-count").textContent = filtered.length;
@@ -1065,8 +1054,6 @@ function mountCatalog(kind) {
           <span class="tv-num">${e.number}</span>
           ${tvLogoHTML(e, "tv-row-logo")}
           <span class="tv-row-text"><b>${esc(e.name)}</b><small>${esc(rowSub(e))}</small></span>
-          <span class="tv-dot ${e.availability === "online" ? "online" : ""}"
-            title="${e.availability === "online" ? "Online" : "Disponibilidade a verificar"}"></span>
         </button>
         <button class="tv-fav ${isFav(e) ? "on" : ""}" data-tv-fav="${esc(e.uid)}"
           aria-label="${isFav(e) ? "Desfavoritar" : "Favoritar"} ${esc(e.name)}"
@@ -1241,7 +1228,6 @@ function mountCatalog(kind) {
         !filtered.some((e) => e.uid === current?.uid)) select(filtered[0], false);
   };
   $("#cat-search").oninput = (ev) => { query = normTv(ev.target.value); draw(); maybeSelectFirst(); };
-  $("#cat-avail").onchange = (ev) => { avail = ev.target.value; draw(); };
   $("#tv-list").onchange = (ev) => { guide = ev.target.value; drawGuides(); draw(); maybeSelectFirst(); };
   $("#tv-prev").onclick = () => step(-1);
   $("#tv-next").onclick = () => step(1);
@@ -2334,18 +2320,6 @@ async function loadAdminChannels() {
   } catch { /* migração canais premium ainda não rodada */ }
   return adminChannels;
 }
-async function verifyChannels(ids) {
-  try {
-    const r = await fn("verificar-canais", ids?.length ? { ids } : { limit: 100 });
-    toast(`Verificação pronta: ${r.online} online, ${r.offline} offline de ${r.checked}.`
-      + (r.partial ? ` Restam ${r.remaining} p/ próxima rodada.` : ""));
-    safeSetLocal("maxflix_channels_checked_at", String(Date.now()));
-    return r;
-  } catch (e) {
-    toast("Verificação falhou (" + e.message + "). Tente de novo; se repetir, veja os logs da função verificar-canais no Supabase.");
-    throw e;
-  }
-}
 const EPG_BRASIL_URL = "https://raw.githubusercontent.com/globetvapp/epg/refs/heads/main/Brazil/brazil1.xml";
 const normEpgKey = (v) => String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
   .replace(/\.br$/,"").replace(/\b(hd|fhd|uhd|4k|sd)\b/g,"").replace(/[^a-z0-9]+/g," ").trim();
@@ -2392,7 +2366,7 @@ async function mountImportAdmin(container) {
     ${outdatedHttpBanner(items)}
     ${pendingItems.length ? `<div class="panel" style="margin:12px 0">
       <h4>Direitos de distribuição — ${pendingItems.length} pendente(s)${report.provider ? " de " + esc(report.provider) : ""}</h4>
-      <p class="muted">Os canais já estão cadastrados tecnicamente (categorias, EPG e verificação andam), mas invisíveis ao cliente. Uma licença por fornecedor libera todos os pendentes dele de uma vez — sem pedir canal por canal.</p>
+      <p class="muted">Os canais já estão cadastrados tecnicamente (categorias e EPG andam), mas invisíveis ao cliente. Uma licença por fornecedor libera todos os pendentes dele de uma vez — sem pedir canal por canal.</p>
       <label>Licença já cadastrada (reutilizar)<select id="imp-license-reuse">
         <option value="">Nova nota de licença…</option></select></label>
       <label>Nota de licença do fornecedor<input id="imp-license-note" maxlength="500"
@@ -2427,20 +2401,13 @@ async function mountImportAdmin(container) {
         : `<span>${esc((i.name || "C")[0])}</span>`}</div>
       <div style="flex:1"><b>${esc(i.name)}</b>
         <span class="status-tag st-${esc(i.status)}">${esc(IMPORT_STATUS[i.status] || i.status)}</span>
-        <br><small class="muted">${esc(i.category)}${i.availability && i.availability !== "unknown" ? " · " + esc(i.availability) : ""}${i.last_checked_at ? " · verificado " + new Date(i.last_checked_at).toLocaleString("pt-BR") : ""}</small>
+        <br><small class="muted">${esc(i.category)}</small>
         <br><small>${esc(i.reason)}</small>
         ${String(i.id).startsWith("local-") ? "" : `<p class="channel-actions">
-          <button class="outline small" data-imp-revalidate="${esc(i.id)}">Revalidar este item</button>
           ${i.status === "pending_authorization"
             ? `<button class="btn small" data-imp-approve="${esc(i.id)}">Regularizar autorização e liberar</button>` : ""}
         </p>`}
       </div></article>`).join("") || "<p class='muted'>Nada neste filtro.</p>";
-    listEl.querySelectorAll("[data-imp-revalidate]").forEach(b => b.onclick = async () => {
-      b.disabled = true; b.textContent = "Revalidando…";
-      try { const r = await fn("verificar-canais", { import_item_id: b.dataset.impRevalidate });
-        toast(`${r.name}: ${IMPORT_STATUS[r.status] || r.status}. ${r.reason}`);
-      } catch (e) { toast("Revalidação falhou (" + e.message + "). Tente de novo."); }
-      mountAdminChannels(); });
     listEl.querySelectorAll("[data-imp-approve]").forEach(b => b.onclick = async () => {
       const item = items.find(x => x.id === b.dataset.impApprove); if (!item) return;
       const note = prompt("Autorização do fornecedor (nota opcional; a mesma vale p/ todos os canais dele):", "") ?? "";
@@ -2523,38 +2490,46 @@ async function mountAdminChannels() {
   box.innerHTML = "<p class='muted'>Carregando canais…</p>";
   try { await loadAdminChannels(); }
   catch (e) { box.innerHTML = `<p class="muted">Não consegui ler os canais: ${esc(e.message)}</p>`; return; }
-  // Verificação periódica: se passou do intervalo, verifica ao abrir o painel.
-  let intervalMin = 30;
-  try {
-    const { data } = await supa.from("settings").select("value")
-      .eq("key", "channels_config").single();
-    intervalMin = Number(JSON.parse(data?.value || "{}").check_interval_minutes) || 30;
-  } catch { /* padrão 30 min */ }
-  const last = Number(localStorage.getItem("maxflix_channels_checked_at") || 0);
-  const stale = adminChannels.length && Date.now() - last > intervalMin * 60000;
   const stats = {
     total: adminChannels.length,
-    online: adminChannels.filter(i => i.availability === "online").length,
-    offline: adminChannels.filter(i => i.availability === "offline").length,
     demo: adminChannels.filter(i => i.demo_enabled).length,
     pending: adminChannels.filter(i => i.import_status === "pending_authorization").length,
     cats: new Set(adminChannels.map(i => i.category)).size,
   };
+  // Invisíveis = pendentes de autorização. Agrupados por fornecedor
+  // p/ o admin tirar do invisível e ativar todos (ou só os de um
+  // fornecedor) direto aqui, sem caçar o relatório de importação.
+  const pendingByProvider = [...adminChannels
+    .filter(i => i.import_status === "pending_authorization")
+    .reduce((m, i) => m.set(i.provider || "", (m.get(i.provider || "") || 0) + 1),
+      new Map())].sort((a, b) => b[1] - a[1]);
   box.innerHTML = `
     <div class="dash" style="margin:14px 0">
       <div class="stat"><small>Canais</small><b>${stats.total}</b></div>
-      <div class="stat"><small>Online</small><b class="ok">${stats.online}</b></div>
-      <div class="stat"><small>Offline</small><b class="bad">${stats.offline}</b></div>
       <div class="stat"><small>Categorias</small><b>${stats.cats}</b></div>
       <div class="stat"><small>Com demo</small><b>${stats.demo}</b></div>
       <div class="stat"><small>Pendentes autorização</small><b>${stats.pending}</b></div>
     </div>
-    <p><button class="btn small" id="channels-verify">Verificar transmissões agora</button>
-    <span class="muted">Verificação automática a cada ${intervalMin} min ao abrir o painel (cron opcional no servidor).</span></p>
+    <div class="panel" style="margin:12px 0" id="activate-pending-panel">
+      <h4>👁 Canais invisíveis (pendentes de autorização): ${stats.pending}</h4>
+      ${stats.pending ? `<p class="muted">Estão cadastrados, mas o cliente não vê. Tirar do invisível
+        ativa e publica na grade (canal offline só aparece quando voltar a responder).
+        Ao ativar, você confirma que tem autorização comercial para distribuir esses canais —
+        fica registrado e a autorização do fornecedor vale para as próximas listas dele.</p>
+      <label>Nota de licença (opcional)<input id="activate-pending-note" maxlength="500"
+        placeholder="Ex.: MAXFLIX-2026-0001"></label>
+      <p class="channel-actions">
+        <button class="btn small" id="activate-pending-all">
+          👁 Tirar do invisível e ativar TODOS (${stats.pending})</button>
+        ${pendingByProvider.map(([provider, n]) => `<button class="outline small"
+          data-activate-provider="${esc(provider)}">Ativar os ${n} de ${esc(provider || "sem fornecedor")}</button>`).join("")}
+      </p>`
+      : `<p class="muted">Nenhum canal invisível agora — todos os cadastrados estão ativos na grade.
+        Se importar lista sem confirmar direitos, os pendentes aparecem aqui para ativar.</p>`}
+    </div>
     <form id="channels-config-form" class="inline-form">
-      <label>Verificar a cada (min)<input name="interval" type="number" min="5" max="1440" value="${intervalMin}"></label>
       <label>Demo padrão (segundos)<input name="demo_seconds" type="number" min="10" max="3600" value="${DEMO_SECONDS}"></label>
-      <button class="outline small">Salvar tempos</button></form>
+      <button class="outline small">Salvar demo padrão</button></form>
     <h4>Guia de programação (EPG XMLTV)</h4>
     <form id="epg-form">
       <label>URL do EPG XMLTV (padrão: Brasil)<input name="epg_url" type="url" value="https://raw.githubusercontent.com/globetvapp/epg/refs/heads/main/Brazil/brazil1.xml"></label>
@@ -2564,8 +2539,7 @@ async function mountAdminChannels() {
     <div class="searchbar" style="margin-top:20px">
       <input id="admin-channel-search" placeholder="Buscar canal, categoria, provedor...">
       <select id="admin-channel-filter" style="width:auto">
-        <option value="">Todos</option><option value="online">Online</option>
-        <option value="offline">Offline</option><option value="demo">Com demo</option>
+        <option value="">Todos</option><option value="demo">Com demo</option>
         <option value="disabled">Desativados</option>
         <option value="pending">Pendentes de autorização</option></select></div>
     <div id="admin-channel-list"></div><div id="import-admin" style="margin-top:28px"></div>`;
@@ -2575,8 +2549,7 @@ async function mountAdminChannels() {
     const f = $("#admin-channel-filter").value;
     const list = adminChannels.filter(i =>
       (!f || (f === "demo" ? i.demo_enabled : f === "disabled" ? !i.enabled
-        : f === "pending" ? i.import_status === "pending_authorization"
-        : i.availability === f)) &&
+        : i.import_status === "pending_authorization")) &&
       (i.name + " " + i.category + " " + (i.provider || "")).toLowerCase().includes(q));
     listEl.innerHTML = list.map(i => {
       const plansSel = adminPlansByChannel[i.id] || [];
@@ -2586,10 +2559,9 @@ async function mountAdminChannels() {
         ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy" onerror="this.remove()">`
         : `<span>${esc((i.name || "C")[0])}</span>`}</div>
       <div class="admin-channel-main">
-        <div class="admin-channel-head"><b>${esc(i.name)}</b> ${availBadge(i)}
+        <div class="admin-channel-head"><b>${esc(i.name)}</b>
           ${i.import_status === "pending_authorization"
-            ? `<span class="status-tag st-pending_authorization">Pendente de autorização — invisível ao cliente</span>` : ""}
-          <small class="muted">${i.last_checked_at ? "verificado " + new Date(i.last_checked_at).toLocaleString("pt-BR") : "nunca verificado"}</small></div>
+            ? `<span class="status-tag st-pending_authorization">Pendente de autorização — invisível ao cliente</span>` : ""}</div>
         <div class="admin-channel-fields">
           <label>Nome<input data-f="name" value="${esc(i.name)}"></label>
           <label>Categoria<input data-f="category" value="${esc(i.category)}" list="channel-cats"></label>
@@ -2613,8 +2585,9 @@ async function mountAdminChannels() {
             <button class="text-btn" data-perm-remove="${esc(p.user_id)}">remover</button></span>`).join("")}
         </div>
         <p class="channel-actions">
+          ${i.import_status === "pending_authorization"
+            ? `<button class="btn small" data-activate-one>👁 Tirar do invisível e ativar</button>` : ""}
           <button class="btn small" data-save>Salvar canal</button>
-          <button class="outline small" data-verify>Verificar</button>
           <button class="outline small" data-play>▶ Testar</button>
           <button class="outline small danger" data-delete>Excluir</button>
         </p>
@@ -2622,11 +2595,35 @@ async function mountAdminChannels() {
       || "<p class='muted'>Nenhum canal. Importe a lista M3U/M3U8 do fornecedor autorizado na aba Colocar lista M3U.</p>";
     listEl.querySelectorAll("[data-row]").forEach(row => {
       const id = row.dataset.row;
+      const activateOne = row.querySelector("[data-activate-one]");
+      if (activateOne) activateOne.onclick = async () => {
+        const chan = adminChannels.find(x => x.id === id);
+        if (!confirm(`Tirar "${chan?.name || "este canal"}" do invisível e ativar?\n\n` +
+          "Ao confirmar, você declara que tem autorização comercial para " +
+          "distribuir este canal.")) return;
+        activateOne.disabled = true;
+        const note = ($("#activate-pending-note")?.value || "").trim();
+        const { error } = await supa.from("materials").update({
+          enabled: true, import_status: "imported", block_reason: null,
+          access_level: chan?.access_level === "disabled" ? "subscriber"
+            : (chan?.access_level || "subscriber"),
+          rights_verified_at: new Date().toISOString(),
+          ...(note ? { license_note: note } : {}),
+          updated_at: new Date().toISOString() }).eq("id", id);
+        if (error) { activateOne.disabled = false;
+          return toast("Falha ao ativar: " + error.message); }
+        await supa.from("import_items").update({ status: "imported",
+          reason: "Admin tirou do invisível e ativou este canal.",
+          updated_at: new Date().toISOString() })
+          .eq("material_id", id).eq("status", "pending_authorization");
+        catalog = []; toast("👁 Canal tirado do invisível e ativado na grade.");
+        mountAdminChannels();
+      };
       row.querySelector("[data-save]").onclick = async () => {
         const get = (f) => row.querySelector(`[data-f="${f}"]`);
         const chan = adminChannels.find(x => x.id === id);
         if (chan?.import_status === "pending_authorization" && get("enabled").checked)
-          return toast("Canal pendente de autorização não publica na mão: aprove a licença do fornecedor no relatório de importação (libera todos dele de uma vez).");
+          return toast("Canal invisível (pendente de autorização): use o botão 👁 Tirar do invisível e ativar — neste canal ou no painel no topo, para todos de uma vez.");
         const patch = { name: get("name").value.trim(), category: get("category").value.trim(),
           group_name: get("category").value.trim(), logo_url: get("logo_url").value.trim() || null,
           epg_id: get("epg_id").value.trim() || null, access_level: get("access_level").value,
@@ -2647,8 +2644,6 @@ async function mountAdminChannels() {
         } catch { /* planos exigem a migração */ }
         catalog = []; toast("Canal salvo."); mountAdminChannels();
       };
-      row.querySelector("[data-verify]").onclick = async () => {
-        await verifyChannels([id]).catch(() => {}); mountAdminChannels(); };
       row.querySelector("[data-play]").onclick = () => playItem(id);
       row.querySelector("[data-delete]").onclick = async () => {
         if (!confirm("Excluir este canal da grade?")) return;
@@ -2676,15 +2671,35 @@ async function mountAdminChannels() {
   $("#admin-channel-search").oninput = draw;
   $("#admin-channel-filter").onchange = draw;
   draw();
-  $("#channels-verify").onclick = async () => {
-    await verifyChannels().catch(() => {}); mountAdminChannels(); };
+  // Tirar do invisível e ativar: todos ou só os de um fornecedor.
+  const activatePending = async (provider, btn) => {
+    const alvo = provider === null ? `TODOS os ${stats.pending} canais invisíveis`
+      : `os canais invisíveis de ${provider || "sem fornecedor"}`;
+    if (!confirm(`Tirar do invisível e ativar ${alvo}?\n\n` +
+      "Ao confirmar, você declara que tem autorização comercial para " +
+      "distribuir esses canais. Isso fica registrado no painel."))
+      return;
+    if (btn) btn.disabled = true;
+    const note = ($("#activate-pending-note")?.value || "").trim();
+    const { data: n, error } = await supa.rpc("admin_activate_all_pending",
+      { p_license_note: note, p_provider: provider });
+    if (error) { if (btn) btn.disabled = false;
+      return toast("Falha ao ativar (rode a migração admin_ativar_invisiveis): " + error.message); }
+    catalog = [];
+    toast(n ? `👁 ${n} canal(is) tirado(s) do invisível e ativado(s) na grade.`
+      : "Nenhum canal invisível foi ativado.");
+    mountAdminChannels();
+  };
+  const activateAllBtn = $("#activate-pending-all");
+  if (activateAllBtn) activateAllBtn.onclick = () => activatePending(null, activateAllBtn);
+  box.querySelectorAll("[data-activate-provider]").forEach(b =>
+    b.onclick = () => activatePending(b.dataset.activateProvider, b));
   $("#channels-config-form").onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target);
-    const cfg = { check_interval_minutes: Math.min(1440, Math.max(5, Number(f.get("interval")) || 30)),
-      demo_seconds: Math.min(3600, Math.max(10, Number(f.get("demo_seconds")) || 60)) };
+    const cfg = { demo_seconds: Math.min(3600, Math.max(10, Number(f.get("demo_seconds")) || 60)) };
     const { error } = await supa.from("settings")
       .upsert({ key: "channels_config", value: JSON.stringify(cfg) }, { onConflict: "key" });
-    toast(error ? "Não salvou (rode a migração canais premium)." : "Tempos salvos.");
+    toast(error ? "Não salvou (rode a migração canais premium)." : "Demo padrão salva.");
   };
   $("#epg-form").onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target), file = f.get("epg_file");
@@ -2721,7 +2736,6 @@ async function mountAdminChannels() {
       toast("Falha no EPG: " + err.message + " Se foi pela URL, envie o arquivo .xml."); }
   };
   mountImportAdmin($("#import-admin")).catch(() => {});
-  if (stale) verifyChannels().then(() => mountAdminChannels()).catch(() => {});
 }
 
 /* ---------- addons unificados (manifest -> catálogos/metadados) ----------
@@ -3247,7 +3261,7 @@ function adminPanelHTML() {
 
     <div class="admin-tab" id="admin-tab-m3u">
       <h4>Colocar listas M3U (várias ao mesmo tempo)</h4>
-      <p class="muted">Cole <b>várias URLs</b> (uma por linha), envie <b>vários arquivos .m3u</b> e/ou cole o <b>conteúdo</b> — pode misturar tudo: os canais de <b>todas as listas somam</b> numa importação só, sem duplicar. Canal igual em mais de uma lista aparece uma vez só na grade, o que roda melhor (online). Quem comprar já vê liberado, sem você mandar nada.</p>
+      <p class="muted">Cole <b>várias URLs</b> (uma por linha), envie <b>vários arquivos .m3u</b> e/ou cole o <b>conteúdo</b> — pode misturar tudo: os canais de <b>todas as listas somam</b> numa importação só, sem duplicar. Canal igual em mais de uma lista aparece uma vez só na grade, a fonte que funciona. Quem comprar já vê liberado, sem você mandar nada.</p>
       <form id="upload-form">
       <label>URLs das listas M3U (uma por linha)<textarea name="list_urls" rows="3" placeholder="https://.../lista1.m3u&#10;https://.../lista2.m3u"></textarea></label>
       <label>E/ou arquivos .m3u / .json (pode selecionar vários)<input type="file" name="file" accept=".m3u,.m3u8,.json" multiple></label>
@@ -3263,14 +3277,13 @@ function adminPanelHTML() {
         <summary>Configurações avançadas</summary>
         <details class="admin-advanced" id="distribution-rights">
           <summary>Direitos de distribuição</summary>
-          <p class="muted">Só o administrador vê esta seção. Importação técnica é separada da aprovação de direitos: sem confirmar, os canais são cadastrados pendentes (invisíveis ao cliente) e interface/categorias/EPG/verificação andam. Uma licença por fornecedor, reutilizável, publica todos os canais dele.</p>
+          <p class="muted">Só o administrador vê esta seção. Importação técnica é separada da aprovação de direitos: sem confirmar, os canais são cadastrados pendentes (invisíveis ao cliente) e interface/categorias/EPG andam. Uma licença por fornecedor, reutilizável, publica todos os canais dele.</p>
           <label>Licença já cadastrada (reutilizar)<select name="license_reuse" id="license-reuse">
             <option value="">Nova nota de licença…</option></select></label>
           <label>Nota de licença<input name="license_note" maxlength="500" placeholder="Ex.: conteúdo próprio / licença nº ... (opcional, uma por fornecedor)"></label>
           <label class="check"><input type="checkbox" name="rights"> Confirmo autorização comercial para distribuir e publicar agora. Sem marcar, entra cadastrado como <b>pendente de autorização</b>, invisível ao cliente até aprovar a licença do fornecedor.</label>
         </details>
       </details>
-      <label class="check"><input type="checkbox" name="verify_after"> Verificar transmissões após importar (marca indisponíveis)</label>
       <div id="import-report-slot"></div>
       <label class="check"><input type="checkbox" name="replace"> Substituir lista atual</label>
       <button class="btn" style="margin-top:14px">Importar todas as listas</button>
@@ -3280,7 +3293,7 @@ function adminPanelHTML() {
 
     <div class="admin-tab" id="admin-tab-canais" hidden>
       <h4>Canais premium — gerenciamento completo</h4>
-      <p class="muted">Nomes, logos, categorias automáticas, EPG, disponibilidade, demonstração por canal, planos e permissão individual. Visitante vê a grade com cadeado; assinante assiste após pagamento confirmado.</p>
+      <p class="muted">Nomes, logos, categorias automáticas, EPG, demonstração por canal, planos e permissão individual. Visitante vê a grade com cadeado; assinante assiste após pagamento confirmado.</p>
       <datalist id="channel-cats">${CATEGORIES.concat(["Filmes","Séries","Geral"]).map(c => `<option value="${esc(c)}">`).join("")}</datalist>
       <div id="admin-channels"><p class="muted">Abra esta aba para carregar os canais.</p></div>
     </div>
@@ -3645,8 +3658,6 @@ async function mountCliente() {
         if (slot) { slot.innerHTML = importReportHTML(report); mountImportReport(report); }
         toast(`Importação: ${report.added ?? report.imported} publicados, ${report.updated || 0} atualizados, ${report.pending_authorization || 0} pendentes de autorização (invisíveis ao cliente), ${report.ignored ?? report.excluded} ignorados.`);
         if (status) status.textContent = ` Relatório${report.lists ? ` (${report.lists} listas)` : ""}: ${report.found} encontrados · ${report.added ?? report.imported} publicados · ${report.updated || 0} atualizados · ${report.pending_authorization || 0} pendentes de autorização (cadastrados, invisíveis ao cliente) · ${report.ignored ?? report.excluded} ignorados.`;
-        if (f.get("verify_after") === "on" && (report.imported || report.pending_authorization))
-          verifyChannels().catch(() => {});
       } else {
         toast(`Lista importada: ${r.inserted} itens.`);
         if (status) status.textContent = ` Pronto: ${r.inserted} itens importados.`;
