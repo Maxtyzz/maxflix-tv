@@ -1604,6 +1604,7 @@ function adminPanelHTML() {
       <button class="btn" data-admin-tab="financeiro">💰 Financeiro</button>
       <button class="btn" data-admin-tab="testes">⏱ Testes gratuitos</button>
       <button class="btn" data-admin-tab="adulto">🔞 Área +18</button>
+      <button class="btn" data-admin-tab="embeds">🎬 Vídeos incorporados</button>
       <button class="outline" id="btn-clients-top">Clientes e revendedores</button>
     </div>
 
@@ -1715,6 +1716,39 @@ function adminPanelHTML() {
       <div id="adult-addon-list"><p class="muted">Abra esta aba para carregar.</p></div>
     </div>
 
+    <div class="admin-tab" id="admin-tab-embeds" hidden>
+      <h4>Vídeos incorporados (iframe/embed oficial)</h4>
+      <p class="muted">Cadastre a <b>URL oficial de incorporação</b> do fornecedor (ex.: youtube-nocookie.com/embed/…). O player original carrega dentro da MAXFLIX; nada é baixado e nenhum link de transmissão é extraído. Use <b>exclusivamente</b> fornecedores que permitem incorporação e uso comercial.</p>
+      <form id="embed-form">
+      <label>Título<input name="title" maxlength="160" required placeholder="Nome do vídeo"></label>
+      <label>URL de embed oficial (HTTPS)<input name="embed_url" type="url" required placeholder="https://www.youtube-nocookie.com/embed/..."></label>
+      <label>Fornecedor<input name="provider" maxlength="80" placeholder="Ex.: YouTube / Vimeo / fornecedor licenciado"></label>
+      <label>Capa (URL HTTPS, opcional)<input name="poster_url" type="url" placeholder="https://.../capa.jpg"></label>
+      <label>Categoria<input name="category" maxlength="60" value="Vídeos"></label>
+      <label>Descrição<textarea name="description" rows="2" maxlength="1000"></textarea></label>
+      <label>Nota de licença<input name="license_note" maxlength="500" required placeholder="Ex.: incorporação comercial permitida, licença nº ..."></label>
+      <fieldset class="plan-perms"><legend>Planos (nenhum = todos os pagos)</legend>
+      ${FALLBACK_PLANS.map(p => `<label class="check"><input type="checkbox" name="embed-plan" value="${p.id}"> ${esc(p.name)}</label>`).join("")}</fieldset>
+      <label class="check"><input type="checkbox" name="adult"> Conteúdo +18 (exige maioridade, assinatura ativa e PIN antes de carregar)</label>
+      <label class="check"><input type="checkbox" name="rights" required> Confirmo que o fornecedor permite incorporação e uso comercial deste vídeo</label>
+      <label class="check"><input type="checkbox" name="enabled" checked> Ativar já</label>
+      <button class="btn" style="margin-top:14px">Adicionar vídeo incorporado</button>
+      <span class="muted" id="embed-status"></span></form>
+      <h4 style="margin-top:26px">Catálogo JSON</h4>
+      <p class="muted">Importe em lote: <b>JSON</b> (array ou {"catalog":[...]} com title, embed_url, poster_url, category, provider, adult, plans, license_note) <b>ou lista de URLs oficiais de embed</b>, uma por linha, opcional "Título | URL | Categoria". Duplicados são pulados, indisponíveis entram desativados e o relatório mostra o motivo de cada um. Sem scraping e sem baixar vídeo.</p>
+      <form id="embed-json-form">
+      <label>Catálogo JSON ou lista de URLs de embed<textarea name="catalog_json" rows="6" placeholder='[{"title":"...","embed_url":"https://.../embed/...","category":"Vídeos","adult":true,"license_note":"..."}]&#10;ou uma URL por linha:&#10;Título do vídeo | https://fornecedor.example/embed/123 | Categoria'></textarea></label>
+      <label>Categoria padrão da lista<input name="category" maxlength="60" placeholder="Ex.: Filmes +18"></label>
+      <label class="check"><input type="checkbox" name="adult"> Lote +18 (todos exigem maioridade, assinatura ativa e PIN antes de carregar)</label>
+      <label class="check"><input type="checkbox" name="fetch_metadata" checked> Buscar título/capa só pelo oEmbed oficial do fornecedor (YouTube/Vimeo), quando houver</label>
+      <label>Nota de licença padrão (itens sem nota)<input name="license_note" maxlength="500"></label>
+      <label class="check"><input type="checkbox" name="rights" required> Confirmo incorporação e uso comercial permitidos para todos os itens importados</label>
+      <button class="btn" style="margin-top:12px">Importar lote</button>
+      <button class="outline" type="button" id="embed-export">Exportar catálogo JSON</button>
+      <span class="muted" id="embed-json-status"></span></form>
+      <div id="embed-list"><p class="muted">Abra esta aba para carregar.</p></div>
+    </div>
+
     <div class="admin-tab" id="admin-tab-tmdb" hidden>
       <h4>Metadados TMDB (Filmes e Séries)</h4>
       <p class="muted">A vitrine já funciona com o cache gerado. Para atualizar capas, notas e busca direto do TMDB em pt-BR, cole <b>sua chave de API TMDB</b>. Ela fica <b>só neste navegador</b>, nunca no código público do site.</p>
@@ -1787,6 +1821,7 @@ async function mountCliente() {
     if (b.dataset.adminTab === "financeiro") mountFinanceiro();
     if (b.dataset.adminTab === "testes") mountTrialAdmin();
     if (b.dataset.adminTab === "adulto") mountAdultAdmin();
+    if (b.dataset.adminTab === "embeds") mountEmbedAdmin();
     $("#admin-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
   const bct = $("#btn-clients-top"); if (bct) bct.onclick = openAdminClients;
   const up = $("#upload-form");
@@ -1880,6 +1915,47 @@ async function mountCliente() {
                     : "Addon registrado (não consegui validar o manifest daqui).");
     if (status) status.textContent = error ? " Salvo neste navegador." : " Salvo para o site.";
     render(); };
+  const emf = $("#embed-form");
+  if (emf) emf.onsubmit = async (e) => { e.preventDefault();
+    const f = new FormData(emf); const st = $("#embed-status");
+    try { const r = await fn("embeds", { action: "admin_add", item: {
+        title: f.get("title"), embed_url: f.get("embed_url"), provider: f.get("provider"),
+        poster_url: f.get("poster_url"), category: f.get("category"),
+        description: f.get("description"), license_note: f.get("license_note"),
+        adult: f.get("adult") === "on", enabled: f.get("enabled") === "on",
+        rights_confirmed: f.get("rights") === "on",
+        plans: f.getAll("embed-plan") } });
+      if (r.imported) { toast("Vídeo incorporado adicionado."); emf.reset(); mountEmbedAdmin(); }
+      else if (st) st.textContent = " Não entrou: " + (r.skipped?.[0]?.reason || "inválido");
+    } catch (err) { if (st) st.textContent = " Falhou: " + err.message; } };
+  const ejf = $("#embed-json-form");
+  if (ejf) ejf.onsubmit = async (e) => { e.preventDefault();
+    const f = new FormData(ejf); const st = $("#embed-json-status");
+    const rawText = String(f.get("catalog_json") || "").trim();
+    let payload = { action: "admin_import", text: rawText };
+    if (rawText.startsWith("[") || rawText.startsWith("{")) {
+      let parsed; try { parsed = JSON.parse(rawText); }
+      catch { if (st) st.textContent = " JSON inválido."; return; }
+      const items = Array.isArray(parsed) ? parsed : parsed.catalog;
+      if (!Array.isArray(items)) { if (st) st.textContent = " JSON precisa ser uma lista ou {catalog:[...]}."; return; }
+      payload = { action: "admin_import", items };
+    }
+    try { const r = await fn("embeds", { ...payload,
+        adult: f.get("adult") === "on", category: f.get("category") || "",
+        fetch_metadata: f.get("fetch_metadata") === "on",
+        rights_confirmed: f.get("rights") === "on", license_note: f.get("license_note") });
+      if (st) st.textContent = ` Importados: ${r.imported} (atualizados: ${r.updated_existing || 0}, duplicados pulados: ${r.duplicates || 0}, indisponíveis desativados: ${(r.unavailable || []).length}). Pulados: ${(r.skipped || []).length}` +
+        ((r.skipped || []).length ? " (" + r.skipped.map(x => (x.title || x.embed_url || "?") + ": " + x.reason).join("; ") + ")" : "") +
+        ((r.unavailable || []).length ? " Indisponíveis: " + r.unavailable.map(x => x.title + ": " + x.reason).join("; ") : "");
+      mountEmbedAdmin();
+    } catch (err) { if (st) st.textContent = " Falhou: " + err.message; } };
+  const eex = $("#embed-export");
+  if (eex) eex.onclick = async () => {
+    try { const r = await fn("embeds", { action: "admin_export" });
+      const ta = document.querySelector('#embed-json-form textarea[name="catalog_json"]');
+      if (ta) ta.value = JSON.stringify(r.catalog || [], null, 2);
+      toast("Catálogo JSON exportado para a caixa acima.");
+    } catch (err) { toast("Exportar falhou: " + err.message); } };
   const aaf = $("#adult-addon-form");
   if (aaf) aaf.onsubmit = async (e) => { e.preventDefault();
     const f = new FormData(aaf); const st = $("#adult-addon-status");
@@ -2350,16 +2426,16 @@ function lockAdult(silent) {
   const token = adultToken; adultToken = null; adultRails = [];
   clearTimeout(adultIdleTimer); adultIdleTimer = null;
   if (token && user) fn("area-adulta", { action: "lock", session_token: token }).catch(() => {});
-  if (!silent && route() === "adulto") render();
+  if (!silent && ["adulto","assistir"].includes(route())) render();
 }
 function armAdultIdle() {
   clearTimeout(adultIdleTimer);
   adultIdleTimer = setTimeout(() => { lockAdult(true);
-    toast("Área +18 bloqueada por inatividade."); if (route() === "adulto") render();
+    toast("Área +18 bloqueada por inatividade."); if (["adulto","assistir"].includes(route())) render();
   }, 5 * 60 * 1000);
 }
 ["pointerdown","keydown","touchstart"].forEach(ev =>
-  addEventListener(ev, () => { if (adultToken && route() === "adulto") armAdultIdle(); }, { passive: true }));
+  addEventListener(ev, () => { if (adultToken && ["adulto","assistir"].includes(route())) armAdultIdle(); }, { passive: true }));
 function pageAdulto() {
   return `<section class="page wrap section adult-page">
     <div class="section-head"><div class="eyebrow">Área exclusiva · +18</div>
@@ -2496,6 +2572,18 @@ async function mountAdultCatalog(box) {
   };
   $("#adult-search").oninput = (e) => { query = e.target.value.toLowerCase().trim(); draw(); };
   draw();
+  // Vídeos incorporados +18: capas só após o PIN (sessão validada no servidor);
+  // clicar abre a página interna, que só carrega o iframe com a sessão válida.
+  try {
+    const er = await fn("embeds", { action: "catalog", adult: true, session_token: adultToken });
+    const embeds = er.items || [];
+    if (embeds.length && $("#adult-rails")) {
+      const sec = document.createElement("div");
+      sec.innerHTML = `<h4>Vídeos incorporados +18</h4><div class="rail embed-rail">` +
+        embeds.map(m => embedPoster(m, true)).join("") + "</div>";
+      box.appendChild(sec); bindEmbedPosters(sec);
+    }
+  } catch { /* sem embeds +18 ou função em ativação: catálogo de addons segue */ }
 }
 async function mountAdultAdmin() {
   const box = $("#adult-addon-list"); if (!box) return;
@@ -2540,8 +2628,171 @@ async function mountAdultAdmin() {
   } catch (e) { box.innerHTML = `<p class="muted">Publique a Edge Function area-adulta e rode a migração +18. (${esc(e.message)})</p>`; }
 }
 
+
+/* ---------- vídeos incorporados (iframe/embed oficial) ---------- */
+// Capa -> página interna #/assistir; o player original do fornecedor carrega
+// em iframe (tela cheia quando suportada), sem baixar vídeo nem extrair
+// link de transmissão. A URL só vem do servidor após assinatura ativa;
+// no +18, só após maioridade + PIN (sessão adulta), nunca antes.
+function embedPoster(m, adult) {
+  return `<button class="poster" data-embed-open="${esc(m.id)}" data-embed-adult="${adult ? "1" : ""}">
+    <div class="poster-art">${m.poster_url ? `<img src="${esc(m.poster_url)}" alt="" loading="lazy" onerror="this.remove()">` : `<span>${esc(m.title || "")}</span>`}</div>
+    <div class="poster-meta"><b>${esc(m.title || "Sem título")}</b>
+    <small>${esc(m.category || "Vídeos")}${m.provider ? " · " + esc(m.provider) : ""}</small></div></button>`;
+}
+function bindEmbedPosters(root = document) {
+  root.querySelectorAll("[data-embed-open]").forEach(b => b.onclick = () => {
+    location.hash = "#/assistir?id=" + encodeURIComponent(b.dataset.embedOpen) +
+      (b.dataset.embedAdult ? "&adulto=1" : ""); });
+}
+function pageVideos() {
+  return `<section class="page wrap section">
+    <div class="section-head"><div class="eyebrow">Vídeos incorporados</div>
+    <h2>Vídeos</h2><p>Player original do fornecedor, dentro da MAXFLIX TV. Assinante ativo assiste sem sair do site.</p></div>
+    <div class="searchbar"><input id="embed-search" placeholder="Buscar vídeo..."></div>
+    <div class="chips" id="embed-cats"></div>
+    <div id="embed-grid"><p class="muted">Carregando catálogo…</p></div></section>`;
+}
+async function mountVideos() {
+  const grid = $("#embed-grid"); if (!grid) return;
+  let items = [];
+  try { items = (await fn("embeds", { action: "catalog", adult: false })).items || []; }
+  catch { grid.innerHTML = `<div class="panel"><h3>Catálogo em ativação</h3>
+    <p class="muted">Os vídeos incorporados aparecem aqui quando o administrador cadastrar URLs oficiais de embed no painel.</p></div>`; return; }
+  const cats = ["Todas", ...new Set(items.map(x => x.category || "Vídeos"))];
+  let activeCat = "Todas", query = "";
+  const draw = () => {
+    $("#embed-cats").innerHTML = cats.map(c =>
+      `<button class="chip ${c === activeCat ? "active" : ""}" data-embed-cat="${esc(c)}">${esc(c)}</button>`).join("");
+    document.querySelectorAll("[data-embed-cat]").forEach(b =>
+      b.onclick = () => { activeCat = b.dataset.embedCat; draw(); });
+    const list = items.filter(x => (activeCat === "Todas" || x.category === activeCat) &&
+      (!query || String(x.title || "").toLowerCase().includes(query)));
+    grid.innerHTML = list.length
+      ? `<div class="rail embed-rail">` + list.map(m => embedPoster(m, false)).join("") + "</div>"
+      : `<div class="panel"><h3>Nenhum vídeo incorporado ainda</h3>
+         <p class="muted">O catálogo aparece aqui quando o administrador cadastrar um embed autorizado no painel.</p></div>`;
+    bindEmbedPosters(grid);
+  };
+  $("#embed-search").oninput = (e) => { query = e.target.value.toLowerCase().trim(); draw(); };
+  draw();
+}
+function pageAssistir() {
+  const adult = routeParams().get("adulto") === "1";
+  return `<section class="page wrap section ${adult ? "adult-page" : ""}">
+    <p><a class="text-btn" href="${adult ? "#/adulto" : "#/videos"}">← Voltar</a></p>
+    <div id="embed-player-box"><p class="muted">Conferindo seu acesso…</p></div></section>`;
+}
+async function mountAssistir() {
+  const box = $("#embed-player-box"); if (!box) return;
+  const id = routeParams().get("id") || "";
+  const adult = routeParams().get("adulto") === "1";
+  // +18: nenhum player (nem capa) carrega antes de maioridade+assinatura+PIN.
+  if (adult && !adultToken) {
+    box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
+      <h3>Desbloqueie a área +18</h3>
+      <p class="muted">Este vídeo exige maioridade confirmada, assinatura ativa e seu PIN pessoal antes de carregar.</p>
+      <a class="btn" href="#/adulto">Ir para a área +18</a></div>`; return;
+  }
+  if (!user) {
+    box.innerHTML = `<div class="panel"><h3>Entre para assistir</h3>
+      <p class="muted">Os vídeos incorporados são para assinantes ativos.</p>
+      <button class="btn" id="embed-login">Entrar</button>
+      <a class="outline" href="#/planos">Ver planos</a></div>`;
+    $("#embed-login").onclick = () => openAccount("login"); return;
+  }
+  let r;
+  try { r = await fn("embeds", { action: "play", id, session_token: adultToken }); }
+  catch (err) {
+    const m = String(err.message || "");
+    box.innerHTML = m.includes("adult_locked")
+      ? `<div class="panel adult-gate"><div class="adult-badge">+18</div>
+         <h3>Sessão +18 expirada</h3><p class="muted">Digite seu PIN de novo para continuar.</p>
+         <a class="btn" href="#/adulto">Desbloquear</a></div>`
+      : m.includes("subscription_required") || m.includes("plan_not_allowed")
+      ? `<div class="panel"><h3>Assinatura ativa necessária</h3>
+         <p class="muted">Este vídeo é exclusivo para assinantes${m.includes("plan_not_allowed") ? " do plano dele" : ""}.</p>
+         <a class="btn" href="#/planos">Ver planos</a></div>`
+      : `<div class="panel"><h3>Vídeo indisponível</h3>
+         <p class="muted">Este embed não está ativado/autorizado agora.</p>
+         <a class="outline" href="#/videos">Voltar aos vídeos</a></div>`;
+    return;
+  }
+  // Player original do fornecedor em iframe: respeita as restrições de
+  // incorporação dele; tela cheia só quando ele suporta/permita.
+  box.innerHTML = `<div class="section-head"><div class="eyebrow">${esc(r.category || "Vídeos")}${r.provider ? " · " + esc(r.provider) : ""}</div>
+    <h2>${esc(r.title || "Vídeo")}</h2>
+    ${r.description ? `<p>${esc(r.description)}</p>` : ""}</div>
+    <div class="player-wrap embed-wrap" id="embed-wrap">
+      <iframe class="embed-frame" src="${esc(r.embed_url)}" title="${esc(r.title || "Vídeo incorporado")}"
+        loading="lazy" referrerpolicy="strict-origin-when-cross-origin"
+        sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-popups"
+        allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+        allowfullscreen></iframe></div>
+    <p style="margin-top:14px"><button class="btn" id="embed-fullscreen">⛶ Tela cheia</button>
+    <span class="muted">Player oficial do fornecedor incorporado; se ele bloquear a incorporação, o vídeo não carrega aqui.</span></p>`;
+  $("#embed-fullscreen").onclick = () => {
+    const w = $("#embed-wrap");
+    if (w?.requestFullscreen) w.requestFullscreen().catch(() =>
+      toast("Tela cheia não suportada neste aparelho/fornecedor."));
+    else toast("Tela cheia não suportada neste aparelho/fornecedor.");
+  };
+  if (adult) armAdultIdle();
+}
+async function mountEmbedAdmin() {
+  const box = $("#embed-list"); if (!box) return;
+  try {
+    const r = await fn("embeds", { action: "admin_list" });
+    const list = r.items || [];
+    box.innerHTML = list.length ? list.map(a => `<article class="admin-channel" data-embed-row="${esc(a.id)}">
+      <div class="admin-channel-main"><div class="admin-channel-head"><b>${esc(a.title)}</b>
+      ${a.adult ? '<span class="adult-badge small">+18</span>' : ""}
+      <span class="status-tag ${a.enabled ? "st-imported" : "st-incompatible"}">${a.enabled ? "Ativado" : "Desativado"}</span>
+      <span class="status-tag ${a.rights_confirmed ? "st-imported" : "st-pending_authorization"}">${a.rights_confirmed ? "Embed comercial confirmado" : "Pendente confirmação"}</span>
+      <small class="muted">disponibilidade: ${esc(a.availability || "unknown")}</small></div>
+      <div class="admin-channel-fields">
+      <label>Título<input data-embed-title value="${esc(a.title)}"></label>
+      <label>URL de embed<input data-embed-url value="${esc(a.embed_url)}"></label>
+      <label>Fornecedor<input data-embed-provider value="${esc(a.provider || "")}"></label>
+      <label>Capa<input data-embed-poster value="${esc(a.poster_url || "")}"></label>
+      <label>Categoria<input data-embed-category value="${esc(a.category || "Vídeos")}"></label>
+      <label>Nota de licença<input data-embed-license value="${esc(a.license_note || "")}"></label></div>
+      <label>Descrição<textarea data-embed-desc rows="2">${esc(a.description || "")}</textarea></label>
+      <fieldset class="plan-perms"><legend>Planos (nenhum = todos os pagos)</legend>
+      ${FALLBACK_PLANS.map(p => `<label class="check"><input type="checkbox" data-embed-plan="${p.id}" ${(a.plans || []).includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}</fieldset>
+      <label class="check"><input type="checkbox" data-embed-adult ${a.adult ? "checked" : ""}> Conteúdo +18 (PIN antes de carregar)</label>
+      <label class="check"><input type="checkbox" data-embed-enabled ${a.enabled ? "checked" : ""}> Ativado</label>
+      <label class="check"><input type="checkbox" data-embed-rights ${a.rights_confirmed ? "checked" : ""}> Fornecedor permite incorporação e uso comercial</label>
+      <p class="channel-actions"><button class="btn small" data-embed-save>Salvar</button>
+      <button class="outline small danger" data-embed-remove>Remover</button></p>
+      </div></article>`).join("")
+      : "<p class='muted'>Nenhum vídeo incorporado ainda. Adicione um embed autorizado acima ou importe o catálogo JSON.</p>";
+    box.querySelectorAll("[data-embed-row]").forEach(row => {
+      const id = row.dataset.embedRow;
+      row.querySelector("[data-embed-save]").onclick = async () => {
+        try { await fn("embeds", { action: "admin_save", id, item: {
+          title: row.querySelector("[data-embed-title]").value,
+          embed_url: row.querySelector("[data-embed-url]").value,
+          provider: row.querySelector("[data-embed-provider]").value,
+          poster_url: row.querySelector("[data-embed-poster]").value,
+          category: row.querySelector("[data-embed-category]").value,
+          description: row.querySelector("[data-embed-desc]").value,
+          license_note: row.querySelector("[data-embed-license]").value,
+          adult: row.querySelector("[data-embed-adult]").checked,
+          enabled: row.querySelector("[data-embed-enabled]").checked,
+          rights_confirmed: row.querySelector("[data-embed-rights]").checked,
+          plans: [...row.querySelectorAll("[data-embed-plan]:checked")].map(x => x.dataset.embedPlan) } });
+          toast("Vídeo incorporado salvo."); mountEmbedAdmin();
+        } catch (err) { toast("Não salvou: " + err.message); } };
+      row.querySelector("[data-embed-remove]").onclick = async () => {
+        await fn("embeds", { action: "admin_remove", id });
+        toast("Vídeo incorporado removido."); mountEmbedAdmin(); };
+    });
+  } catch (e) { box.innerHTML = `<p class="muted">Publique a Edge Function embeds e rode a migração de embeds. (${esc(e.message)})</p>`; }
+}
+
 /* ---------- roteador SPA ---------- */
-const ROUTES = ["inicio","canais","filmes","series","filme","serie","planos","como-funciona",
+const ROUTES = ["inicio","canais","filmes","series","filme","serie","videos","assistir","planos","como-funciona",
   "aplicativos","duvidas","revendedores","cliente","checkout","teste","adulto"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
@@ -2557,7 +2808,7 @@ addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredIns
 async function render() {
   stopDemo(); stopTrial();
   const r = route(), app = $("#app");
-  if (r !== "adulto" && adultToken) lockAdult(true);
+  if (r !== "adulto" && !(r === "assistir" && routeParams().get("adulto") === "1") && adultToken) lockAdult(true);
   document.querySelectorAll("[data-route]").forEach(a =>
     a.classList.toggle("active", a.dataset.route === r));
   window.scrollTo({ top: 0 });
@@ -2584,6 +2835,8 @@ async function render() {
   else if (r === "cliente") { app.innerHTML = await pageCliente(); mountCliente(); }
   else if (r === "teste") { app.innerHTML = pageTrial(); mountTrial(); }
   else if (r === "adulto") { app.innerHTML = pageAdulto(); mountAdulto(); }
+  else if (r === "videos") { app.innerHTML = pageVideos(); mountVideos(); }
+  else if (r === "assistir") { app.innerHTML = pageAssistir(); mountAssistir(); }
 }
 addEventListener("hashchange", render);
 
@@ -2602,6 +2855,6 @@ $(".close").onclick = () => $("#modal").close();
 $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", "#/inicio");
 render();
-loadMe().then(() => { if (["cliente","checkout","canais","filmes","series","filme","serie","adulto"].includes(route())) render(); }).catch(() => {});
+loadMe().then(() => { if (["cliente","checkout","canais","filmes","series","filme","serie","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
 loadPlans();
 loadDemoConfig();
