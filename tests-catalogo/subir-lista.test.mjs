@@ -71,9 +71,11 @@ test("gravação é upsert na URL em todos os caminhos (sem insert puro)", () =>
     assert.match(src, /\.range\(from, from \+ 999\)/);
     assert.doesNotMatch(src, /\.limit\(5000\)/);
   }
-  // fallback do frontend idem
-  assert.doesNotMatch(app, /insert\(legacy\)/);
-  assert.match(app, /upsert\(legacy, \{ onConflict: "url" \}\)/);
+  // frontend NÃO grava direto em materials (authenticated sem SELECT em
+  // url => "permission denied for table materials"); só via Edge Function
+  assert.doesNotMatch(app, /from\("materials"\)\.delete\(\)\.neq/);
+  assert.doesNotMatch(app, /upsert\(legacy/);
+  assert.match(app, /permission denied for table materials/);
 });
 
 test("bundle sem import relativo/remoto e com a lógica nova", () => {
@@ -118,5 +120,12 @@ test("backend aceita lists[] e frontend manda várias de uma vez", () => {
   assert.match(app, /name="list_urls"/);
   assert.match(app, /multiple/);
   assert.match(app, /Promise\.allSettled/);
-  assert.match(app, /fn\("subir-lista", \{ lists,/);
+  // várias listas: uma por vez por dentro, somando o relatório
+  assert.match(app, /fn\("subir-lista", \{ lists: \[lists\[li\]\]/);
+  // substituir seguro: backend não apaga antes de gravar os novos
+  for (const src of [fn, bundle]) {
+    assert.doesNotMatch(src, /delete\(\)\.neq\("id"/);
+    assert.match(src, /replaced_removed/);
+    assert.match(src, /replace === true && rows\.length/);
+  }
 });

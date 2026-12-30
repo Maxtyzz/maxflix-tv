@@ -38,15 +38,17 @@ Deno.serve(async (req) => {
   if (!lists.length || lists.some((l) => !validList(l.filename)))
     return json({ error: "invalid_file" }, 400);
   const reportFilename = lists.map((l) => l.filename).join(" + ").slice(0, 200);
-  if (replace === true) // só quando o admin marca "substituir" explicitamente
-    await admin.from("materials").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+  // "Substituir" NÃO apaga antes: primeiro grava os novos (upsert) e só
+  // depois remove os antigos que não vieram na lista. Se a gravação
+  // falhar, o catálogo atual fica intacto (antes: apagava, falhava no
+  // upsert e a grade ficava vazia).
   // Compara com TODOS os registros existentes (paginado: o PostgREST corta
   // em 1000/lote, e o limite antigo escondia duplicados acima disso).
   type Existing = { id: string; url: string; logo_url?: string | null;
     tvg_id?: string | null; epg_id?: string | null; provider?: string;
     sort_order?: number; availability?: string };
   const existingByUrl = new Map<string, Existing>();
-  if (replace !== true) {
+  {
     const cols = "id,url,logo_url,tvg_id,epg_id,provider,sort_order,availability";
     for (let from = 0; ; from += 1000) {
       let { data, error } = await admin.from("materials").select(cols)
@@ -132,6 +134,20 @@ Deno.serve(async (req) => {
     }
     (data ?? []).forEach((r) => materialIdByUrl.set(normalizeUrl(r.url), r.id));
   }
+  // Substituir seguro: novos já gravados; remove só os antigos fora da
+  // lista. Sem nenhum canal gravável (tudo pendente/incompatível), não
+  // apaga nada. Erro aqui vira aviso, não derruba a importação feita.
+  let replacedRemoved = 0, replaceWarning = "";
+  if (replace === true && rows.length) {
+    const staleIds = [...existingByUrl.entries()]
+      .filter(([url]) => !rowByUrl.has(url)).map(([, r]) => r.id);
+    for (let i = 0; i < staleIds.length; i += 200) {
+      const { error } = await admin.from("materials").delete()
+        .in("id", staleIds.slice(i, i + 200));
+      if (error) { replaceWarning = error.message; break; }
+      replacedRemoved += Math.min(200, staleIds.length - i);
+    }
+  }
   const summary = summarize(items); // depois da gravação: falha vira ignorado
   let reportId: string | null = null;
   const { data: report } = await admin.from("import_reports").insert({
@@ -157,7 +173,8 @@ Deno.serve(async (req) => {
     await admin.from("settings").upsert(
       { key: "epg_url", value: String(epg_url).slice(0, 500) }, { onConflict: "key" });
   }
-  return json({ ok: true, report_id: reportId, lists: lists.length, ...summary,
+  return json({ ok: true, report_id: reportId, lists: lists.length,
+    replaced_removed: replacedRemoved, replace_warning: replaceWarning, ...summary,
     categories: [...new Set(items.map((i) => i.category))],
     with_logo: items.filter((i) => i.logo_url).length,
     with_epg_id: items.filter((i) => i.epg_id).length,
