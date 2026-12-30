@@ -857,7 +857,7 @@ function tmdbNormalize(x, type) {
   return { id: x.id, type,
     title: x.title || x.name || "Sem título",
     originalTitle: x.original_title || x.original_name || "",
-    year: date ? Number(date.slice(0, 4)) : (x.year || null),
+    year: date ? Number(date.slice(0, 4)) : (x.year || null), releaseDate: date || "",
     rating: typeof x.vote_average === "number" ? Math.round(x.vote_average * 10) / 10
       : (typeof x.rating === "number" ? x.rating : null),
     genres: Array.isArray(x.genres) && x.genres.length && typeof x.genres[0] === "string" ? x.genres
@@ -949,17 +949,21 @@ async function mountShowcase(kind) {
   // A busca vale para a vitrine E para os catálogos dos addons (que ficam
   // logo abaixo da barra): antes ela só filtrava a vitrine pequena, lá
   // embaixo, e parecia que pesquisar não fazia nada.
-  mountAddonCatalog(type === "movie" ? "movie" : "series", pendingSearch, "pop", false).catch(() => {});
+  mountAddonCatalog(type === "movie" ? "movie" : "series", pendingSearch,
+    String(pendingSearch || "").trim().length >= 2 ? "year" : "pop", false).catch(() => {});
   let items = await tmdbItems(type);
   { const seen = new Set(); items = items.filter(i => {
       const k = i.id + "|" + normTitle(i.title);
       if (seen.has(k)) return false; seen.add(k); return true; }); }
   if ((activeSub() || isAdmin()) && !catalog.length) {
     try { await ensureCatalog(); } catch { /* vitrine segue informativa */ } }
-  let genre = "Todos", query = pendingSearch, sort = "pop", anime = false, searchResults = null, debounce = null, addonDebounce = null;
+  let genre = "Todos", query = pendingSearch,
+    sort = String(pendingSearch || "").trim().length >= 2 ? "year" : "pop",
+    anime = false, searchResults = null, debounce = null, addonDebounce = null;
   if (pendingSearch && $("#show-search")) { $("#show-search").value = pendingSearch; pendingSearch = ""; }
   const body = $("#show-body"), chipsEl = $("#show-chips"), heroEl = $("#show-hero");
   if (!body) return;
+  if ($("#show-sort")) $("#show-sort").value = sort;
   // Guia de Animes dentro de Séries (pedido dele): chip próprio logo após
   // Todos; o conteúdo vem dos catálogos de animação/anime dos addons.
   const genres = ["Todos", ...(type === "tv" ? ["Animes"] : []),
@@ -974,9 +978,12 @@ async function mountShowcase(kind) {
     <small>${featured.year || ""}${featured.rating ? " · ★ " + String(featured.rating).replace(".", ",") : ""}${featured.genres.length ? " · " + esc(featured.genres.join(", ")) : ""}</small>
     <span class="show-hero-overview">${esc(featured.overview)}</span>
     <span class="btn small">Ver detalhes</span></span></a>`;
+  const itemReleaseTime = (i) => { const t = Date.parse(i.releaseDate || "");
+    return Number.isFinite(t) ? t : (i.year ? Date.UTC(i.year, 0, 1) : null); };
   const sortItems = (list) => [...list].sort((a, b) =>
     sort === "rating" ? ((b.rating ?? -1) - (a.rating ?? -1)) || ((b.popularity || 0) - (a.popularity || 0))
-    : sort === "year" ? ((b.year ?? -1) - (a.year ?? -1)) || ((b.rating ?? -1) - (a.rating ?? -1))
+    : sort === "year" ? ((itemReleaseTime(b) ?? -1) - (itemReleaseTime(a) ?? -1))
+      || ((b.rating ?? -1) - (a.rating ?? -1)) || ((b.popularity || 0) - (a.popularity || 0))
     : sort === "title" ? a.title.localeCompare(b.title, "pt-BR")
     : ((b.popularity || 0) - (a.popularity || 0)) || ((b.rating ?? -1) - (a.rating ?? -1)));
   const rail = (title, list) => list.length
@@ -1004,7 +1011,7 @@ async function mountShowcase(kind) {
       const sortLabel = { rating: "Melhor nota", year: "Mais recentes",
         title: "Título A–Z", pop: "Mais populares" }[sort];
       body.innerHTML = `<h3 class="rail-title">${query
-          ? `${filtered.length} título(s) na vitrine para “${esc(query)}”`
+          ? `${filtered.length} título(s) na vitrine para “${esc(query)}”${sort === "year" ? " · lançamento: mais novo → mais antigo" : ""}`
           : `${anime ? "Animes" : kind} · ${sortLabel} (${filtered.length})`}</h3>
         <div class="show-grid">${filtered.map(showcaseCard).join("")}</div>`; return; }
     const topRated = [...items].filter(i => i.rating).sort((a, b) => b.rating - a.rating).slice(0, 14);
@@ -1028,7 +1035,12 @@ async function mountShowcase(kind) {
   $("#show-sort").onchange = (e) => { sort = e.target.value; draw();
     mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, anime).catch(() => {}); };
   $("#show-search").oninput = (e) => {
+    const wasSearching = String(query || "").trim().length >= 2;
     query = e.target.value.trim(); searchResults = null;
+    // Pesquisou um título: separa por lançamento, do mais novo p/ o mais
+    // antigo (seletor mostra "Mais recentes"; ele pode trocar depois).
+    if (!wasSearching && query.length >= 2) { sort = "year"; $("#show-sort").value = sort; }
+    if (!query && sort === "year") { sort = "pop"; $("#show-sort").value = sort; }
     // Gênero marcado escondia o resultado da busca: pesquisar volta p/ Todos.
     if (query && genre !== "Todos") { genre = "Todos"; anime = false;
       chipsEl.querySelectorAll("[data-genre]").forEach(x =>
@@ -1928,13 +1940,18 @@ async function addonMetas(a, c, query, genreExtra = "") {
 const metaYear = (m) => { const y = String(m.releaseInfo || m.year || "").match(/(19|20)\d{2}/);
   return y ? Number(y[0]) : null; };
 const metaRating = (m) => { const r = parseFloat(m.imdbRating); return Number.isFinite(r) ? r : null; };
+const metaReleaseTime = (m) => {
+  const t = Date.parse(m.released || m.releaseDate || m.release_date || m.first_air_date || "");
+  if (Number.isFinite(t)) return t;
+  const y = metaYear(m); return y ? Date.UTC(y, 0, 1) : null; };
 function sortMetas(metas, sort) {
   if (!sort || sort === "pop") return metas;
   return [...metas].sort((a, b) =>
     sort === "rating" ? ((metaRating(b) ?? -1) - (metaRating(a) ?? -1))
       || ((metaYear(b) ?? -1) - (metaYear(a) ?? -1))
-    : sort === "year" ? ((metaYear(b) ?? -1) - (metaYear(a) ?? -1))
+    : sort === "year" ? ((metaReleaseTime(b) ?? -1) - (metaReleaseTime(a) ?? -1))
       || ((metaRating(b) ?? -1) - (metaRating(a) ?? -1))
+      || String(a.name || "").localeCompare(String(b.name || ""), "pt-BR")
     : String(a.name || "").localeCompare(String(b.name || ""), "pt-BR"));
 }
 const CINEMETA_SEARCH = { name: "Busca de títulos", searchOnly: true, enabled: true,
@@ -1954,7 +1971,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false) 
     addons = [CINEMETA_SEARCH, ...addons];
   if (!addons.length) { slot.innerHTML = ""; return; }
   slot.innerHTML = searching
-    ? `<h3 style="margin-top:24px">Resultados para “${esc(q)}”</h3>
+    ? `<h3 style="margin-top:24px">Resultados para “${esc(q)}”${sort === "year" ? " · lançamento: mais novo → mais antigo" : ""}</h3>
       <div id="addon-rails"><p class="muted">Pesquisando…</p></div>`
     : anime
     ? `<h3 style="margin-top:36px">Animes</h3>
