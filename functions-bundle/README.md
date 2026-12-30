@@ -7,8 +7,17 @@ Serve para colar inteiro no editor de Edge Functions do dashboard
 (nome da função = nome do arquivo sem `.ts`).
 
 Não editar estes arquivos à mão: a fonte é `../supabase/functions/`; ao mudar
-lá, regenerar o bundle. Sintaxe conferida nos 11 arquivos (transpile TypeScript,
-sem declarações duplicadas, um `Deno.serve` por arquivo). **Nada foi deployado.**
+lá, regenerar o bundle. Sintaxe conferida nos 12 arquivos (transpile TypeScript,
+sem declarações duplicadas, um `Deno.serve` por arquivo).
+
+⚠️ **Nunca importar código principal por URL remota do GitHub** no editor do
+Supabase: o deploy falhou em 30/12/2026 com "Failed to bundle the function —
+Module not found". `criar-checkout` é **inline de verdade**: a fonte
+`../supabase/functions/criar-checkout/index.ts` já é arquivo único (planos +
+helpers MP + handler, só `jsr:@supabase/supabase-js@2`) e
+`criar-checkout.ts` aqui é cópia idêntica dela — colar o arquivo inteiro no
+editor, sem linha de import remoto. Teste de regressão:
+`../tests-pagamentos/inline-criar-checkout.test.mjs`.
 
 ## Verify JWT e secrets por função
 
@@ -67,7 +76,7 @@ Notas:
 | `admin-financeiro.ts` | `plans.ts` |
 | `area-adulta.ts` | `plans.ts`, `adult.ts` |
 | `catalogo.ts` | `plans.ts` |
-| `criar-checkout.ts` | `plans.ts`, `payments.ts` |
+| `criar-checkout.ts` | inline na fonte (idêntico a `supabase/functions/criar-checkout/index.ts`) |
 | `demo-material.ts` | `plans.ts`, `catalog.ts` |
 | `entregar-material.ts` | `plans.ts`, `catalog.ts` |
 | `mp-webhook.ts` | `plans.ts`, `payments.ts`, `apply-payment.ts` |
