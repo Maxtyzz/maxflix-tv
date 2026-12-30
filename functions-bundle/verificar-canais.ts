@@ -60,6 +60,7 @@ function addMonths(date: Date, months: number): Date {
   const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
   d.setUTCDate(Math.min(day, last)); return d;
 }
+
 // ---- verificar-canais/index.ts ----
 // Verificação periódica das transmissões: admin logado ou cron com
 // header x-cron-secret = CHANNEL_CHECK_SECRET. Atualiza disponibilidade,
@@ -123,12 +124,11 @@ Deno.serve(async (req) => {
     let status = item.status, reason = item.reason, availability = "unknown", http = 0;
     let u: URL | null = null;
     try { u = new URL(item.url); } catch { /* inválida */ }
-    if (!u || u.protocol !== "https:" || u.username || u.password) {
+    if (!u || (u.protocol !== "https:" && u.protocol !== "http:") ||
+        u.username || u.password) {
       status = "incompatible"; availability = "offline";
       reason = !u ? "URL inválida."
-        : u.protocol === "http:"
-          ? "Transmissão HTTP insegura: o navegador bloqueia (mixed content) em site HTTPS. Peça a mesma transmissão em HTTPS ao fornecedor."
-          : "URL incompatível; só HTTPS sem usuário/senha é aceito.";
+        : "URL incompatível; só HTTP/HTTPS sem usuário/senha é aceito (HTTP toca via proxy).";
     } else {
       const p = await probe(item.url);
       http = p.http;
@@ -141,8 +141,11 @@ Deno.serve(async (req) => {
           reason = "Indisponível na revalidação (HTTP " + http + "). Canal mantido fora de reprodução até voltar.";
       } else if (availability === "online" && item.status === "unavailable") {
         status = "imported"; reason = "Revalidado: transmissão online novamente.";
-      } else if (availability === "online" && item.status === "pending_authorization") {
-        reason = "Transmissão online, mas segue pendente de autorização. Sem reprodução pública até regularizar.";
+      } else if (item.status === "pending_authorization") {
+        // Verificação técnica anda sem licença; status pendente preservado.
+        reason = availability === "online"
+          ? "Transmissão online, mas segue pendente de autorização: cadastrado e invisível ao cliente até aprovar a licença do fornecedor."
+          : "Transmissão offline na verificação e segue pendente de autorização: invisível ao cliente até aprovar a licença do fornecedor.";
       }
     }
     await admin.from("import_items").update({ status, reason, availability,
@@ -150,17 +153,29 @@ Deno.serve(async (req) => {
       .eq("id", item.id);
     if (item.material_id) await admin.from("materials").update({
       availability, last_checked_at: new Date().toISOString(),
-      import_status: status === "unavailable" ? "unavailable" : "imported",
-      block_reason: status === "unavailable" ? reason : null,
+      // Nunca apagar o pendente numa revalidação técnica.
+      import_status: status === "pending_authorization" ? "pending_authorization"
+        : status === "unavailable" ? "unavailable" : "imported",
+      block_reason: status === "imported" ? null : reason,
       updated_at: new Date().toISOString() }).eq("id", item.material_id);
     return json({ ok: true, id: item.id, name: item.name, status, reason,
       availability, http_status: http });
   }
   const limit = Math.min(500, Math.max(1, Number(body.limit) || 200));
-  let q = admin.from("materials").select("id,name,url").eq("enabled", true)
+  // Publicados + pendentes de autorização: a verificação técnica não
+  // espera licença (pendente continua invisível ao cliente).
+  let q = admin.from("materials").select("id,name,url")
+    .or("enabled.eq.true,import_status.eq.pending_authorization")
     .order("last_checked_at", { ascending: true, nullsFirst: true }).limit(limit);
   if (Array.isArray(body.ids) && body.ids.length) q = q.in("id", body.ids.slice(0, 500));
-  const { data: items, error } = await q;
+  let { data: items, error } = await q;
+  if (error) { // banco sem a coluna import_status: só publicados
+    let legacy = admin.from("materials").select("id,name,url").eq("enabled", true)
+      .order("last_checked_at", { ascending: true, nullsFirst: true }).limit(limit);
+    if (Array.isArray(body.ids) && body.ids.length)
+      legacy = legacy.in("id", body.ids.slice(0, 500));
+    ({ data: items, error } = await legacy);
+  }
   if (error) return json({ error: "list_failed" }, 500);
   let online = 0, offline = 0;
   const results: Record<string, unknown>[] = [];

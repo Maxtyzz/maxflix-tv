@@ -122,10 +122,15 @@ function classifyRaw(raw: Record<string, unknown>, seenInList: Set<string>,
     reason: "URL duplicada dentro da própria lista; ignorada, mantida só a primeira ocorrência." };
   seenInList.add(u.href);
   const alreadyExists = existingUrls.has(u.href);
+  // Importação técnica separada da aprovação de direitos: sem direitos
+  // confirmados o canal é CADASTRADO como pendente (desativado, invisível
+  // ao cliente) para interface/categorias/EPG/verificação andarem; só
+  // publica quando a licença do fornecedor for aprovada. Canal que já
+  // estava autorizado nunca é rebaixado por uma importação pendente.
   if (!rightsConfirmed) return { ...base, url: u.href, status: "pending_authorization",
     reason: alreadyExists
-      ? "Pendente de autorização: direitos de distribuição não confirmados. O canal já existente na grade NÃO foi alterado."
-      : "Pendente de autorização: direitos de distribuição não confirmados. Sem reprodução pública até regularizar." };
+      ? "Pendente de autorização: cadastrado/atualizado tecnicamente, invisível ao cliente até aprovar a licença do fornecedor. Se já estava autorizado, segue publicado sem alteração de direitos."
+      : "Pendente de autorização: cadastrado tecnicamente (desativado, invisível ao cliente) até aprovar a licença do fornecedor." };
   if (alreadyExists) return { ...base, url: u.href, status: "updated",
     reason: "Já existia na grade: atualizado via UPSERT pela URL (materials_url_unique preservada, sem duplicar nem apagar)." };
   return { ...base, url: u.href, status: "imported",
@@ -181,9 +186,10 @@ export function summarize(items: Classified[]) {
     incompatible = count("incompatible"), unavailable = count("unavailable"),
     pending = count("pending_authorization");
   // imported/excluded mantidos p/ compatibilidade (relatório salvo e telas
-  // antigas): imported = entrou/atualizou na grade; excluded = ignorados.
+  // antigas): imported = publicado na grade; pendente = cadastrado mas
+  // invisível ao cliente (não é ignorado); ignored = resto com motivo.
   const imported = added + updated;
-  const ignored = items.length - imported;
+  const ignored = items.length - imported - pending;
   return { found: items.length, added, updated, ignored, imported, duplicates,
     incompatible, unavailable, pending_authorization: pending,
     excluded: ignored };

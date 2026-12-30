@@ -45,12 +45,14 @@ test("URL existente sem normalização no banco ainda casa (update)", () => {
   assert.equal(items[1].status, "updated");
 });
 
-test("sem direitos confirmados: existente NÃO é atualizado nem apagado", () => {
+test("sem direitos: cadastra pendente invisível, sem publicar nem rebaixar", () => {
   const items = parseM3uReport(M3U, false,
     new Set(["https://cdn.exemplo.com/existente.m3u8"]));
   assert.equal(items[1].status, "pending_authorization");
-  assert.match(items[1].reason, /NÃO foi alterado/);
+  assert.match(items[1].reason, /invisível ao cliente/);
+  assert.match(items[1].reason, /já estava autorizado, segue publicado/);
   assert.equal(summarize(items).updated, 0);
+  assert.equal(summarize(items).imported, 0);
 });
 
 test("JSON: mesmo comportamento", () => {
@@ -129,6 +131,47 @@ test("backend aceita lists[] e frontend manda várias de uma vez", () => {
   for (const src of [fn, bundle]) {
     assert.doesNotMatch(src, /delete\(\)\.neq\("id"/);
     assert.match(src, /replaced_removed/);
-    assert.match(src, /replace === true && rows\.length/);
+    assert.match(src, /replace === true && rights && rows\.length/);
   }
+});
+
+test("pendentes: cadastrado invisível, licença por fornecedor em lote", () => {
+  const items = parseM3uReport(M3U, false, new Set());
+  const s = summarize(items);
+  assert.equal(s.pending_authorization, 3); // novo + existente + http
+  assert.equal(s.imported, 0);              // nada publicado
+  assert.equal(s.ignored, 1);               // só o duplicado; pendente não é ignorado
+  assert.match(items[0].reason, /cadastrado tecnicamente.*invisível ao cliente/);
+  for (const src of [fn, bundle]) {
+    // pendente grava em materials desativado, sem direitos verificados
+    assert.match(src, /"pending_authorization"\]\s*\n?\s*\.includes\(i\.status\)/);
+    assert.match(src, /enabled: !pending/);
+    assert.match(src, /rights_verified_at: pending \? null : now/);
+    assert.match(src, /import_status: pending \? "pending_authorization" : "imported"/);
+    // já autorizado nunca rebaixado; substituir só em importação autorizada
+    assert.match(src, /não rebaixou nem alterou os direitos/);
+    assert.match(src, /replace === true && rights && rows\.length/);
+  }
+  // grade/entrega/verificação respeitam o pendente sem travar o técnico
+  const catalogo = readFileSync(new URL(
+    "../supabase/functions/catalogo/index.ts", import.meta.url), "utf8");
+  assert.match(catalogo, /import_status !== "pending_authorization"/);
+  const entregar = readFileSync(new URL(
+    "../supabase/functions/entregar-material/index.ts", import.meta.url), "utf8");
+  assert.match(entregar, /error: "pending_authorization" \}, 403/);
+  const verificar = readFileSync(new URL(
+    "../supabase/functions/verificar-canais/index.ts", import.meta.url), "utf8");
+  assert.match(verificar, /enabled\.eq\.true,import_status\.eq\.pending_authorization/);
+  assert.match(verificar, /Nunca apagar o pendente/);
+  // painel: aprovar licença do fornecedor libera todos; individual é update
+  assert.match(app, /admin_approve_pending/);
+  assert.match(app, /Aprovar licença e publicar pendentes do fornecedor/);
+  assert.match(app, /imp-license-reuse/);
+  assert.match(app, /from\("materials"\)\.update\(patch\)\.eq\("id", matId\)/);
+  assert.match(app, /i\.import_status !== "pending_authorization" && i\.enabled !== false/);
+  const mig = readFileSync(new URL(
+    "../supabase/migrations/20261230_pendentes_autorizacao.sql", import.meta.url), "utf8");
+  assert.match(mig, /admin_approve_pending/);
+  assert.match(mig, /import_status <> 'pending_authorization'/);
+  assert.match(mig, /license_note_required/);
 });

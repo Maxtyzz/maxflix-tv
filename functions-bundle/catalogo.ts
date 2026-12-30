@@ -60,6 +60,7 @@ function addMonths(date: Date, months: number): Date {
   const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
   d.setUTCDate(Math.min(day, last)); return d;
 }
+
 // ---- catalogo/index.ts ----
 // Grade de canais premium SEM URL: visitante vê nome/logo/categoria/EPG
 // com cadeado; assinante ativo vê o que pode assistir (accessible).
@@ -82,7 +83,7 @@ Deno.serve(async (req) => {
     }
   }
   const cols = "id,name,group_name,logo_url,enabled,tvg_id,epg_id,category,kind,provider," +
-    "availability,last_checked_at,demo_enabled,demo_seconds,access_level,sort_order";
+    "availability,last_checked_at,demo_enabled,demo_seconds,access_level,sort_order,import_status";
   // Paginado 1000/lote: sem isso o PostgREST corta a grade em 1000 canais.
   const fetchAll = async (select: string, legacy: boolean) => {
     const all: Record<string, unknown>[] = [];
@@ -103,8 +104,12 @@ Deno.serve(async (req) => {
     items = legacy.data as typeof items; error = legacy.error;
   }
   if (error) return json({ error: "catalog_failed" }, 500);
+  // Pendente de autorização nunca aparece na grade (nem p/ admin aqui:
+  // ele gerencia pendentes no painel). enabled=false já barra; o filtro
+  // de import_status é defesa em profundidade se algo ativar na mão.
   const list = (items ?? []).filter((i: Record<string, unknown>) =>
-    isAdmin || i.access_level === undefined || ["subscriber", "free"].includes(String(i.access_level)));
+    i.import_status !== "pending_authorization" &&
+    (isAdmin || i.access_level === undefined || ["subscriber", "free"].includes(String(i.access_level))));
   // EPG agora/a seguir por epg_id
   const now = new Date().toISOString();
   const { data: epg } = await admin.from("epg_programs")

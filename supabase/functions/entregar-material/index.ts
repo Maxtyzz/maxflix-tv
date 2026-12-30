@@ -52,7 +52,7 @@ Deno.serve(async (req) => {
     return json({ error: "subscription_required" }, 403);
   }
   const { data: mat, error: matError } = await admin.from("materials")
-    .select("name,url,availability").eq("id", material_id).eq("enabled", true).maybeSingle()
+    .select("name,url,availability,import_status").eq("id", material_id).eq("enabled", true).maybeSingle()
     .then((r) => r.error
       ? admin.from("materials").select("name,url").eq("id", material_id).eq("enabled", true).maybeSingle()
       : r);
@@ -61,6 +61,9 @@ Deno.serve(async (req) => {
     return json({ error: "material_lookup_failed", code: matError.code ?? null }, 500);
   }
   if (!mat) return json({ error: "not_found" }, 404);
+  // Pendente de autorização: URL nunca sai, nem p/ admin por esta rota.
+  if ((mat as Record<string, unknown>).import_status === "pending_authorization")
+    return json({ error: "pending_authorization" }, 403);
   // HTTP não toca em site HTTPS (mixed content): sai pelo proxy assinado.
   // .ts vira HLS (proxy tenta a variante .m3u8 do fornecedor).
   const viaProxy = /^http:\/\//i.test(mat.url);

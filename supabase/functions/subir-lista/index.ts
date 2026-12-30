@@ -5,9 +5,13 @@ import { mergeReports, normalizeUrl, parseJsonReport, parseM3uReport, summarize 
 // Importador com relatório completo e transparência total: cada item
 // encontrado é classificado (importado, duplicado, incompatível,
 // indisponível ou pendente de autorização) com motivo individual.
-// Pendente NÃO entra na grade e não reproduz publicamente.
-// Ex.: lista com 357 itens, 269 HTTPS e 88 HTTP => 357 encontrados,
-// 269 importados (com autorização confirmada), 88 excluídos incompatíveis.
+// Importação técnica separada da aprovação de direitos: pendente é
+// CADASTRADO em materials (enabled=false, import_status=
+// pending_authorization), invisível ao cliente e sem reprodução, para
+// interface/categorias/EPG/verificação não travarem por licença. Só
+// publica (enabled=true) com direitos confirmados + nota de licença
+// (uma por fornecedor, reutilizável). Importação pendente nunca rebaixa
+// nem apaga canal já autorizado.
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
@@ -46,10 +50,13 @@ Deno.serve(async (req) => {
   // em 1000/lote, e o limite antigo escondia duplicados acima disso).
   type Existing = { id: string; url: string; logo_url?: string | null;
     tvg_id?: string | null; epg_id?: string | null; provider?: string;
-    sort_order?: number; availability?: string };
+    sort_order?: number; availability?: string; enabled?: boolean;
+    import_status?: string; rights_verified_at?: string | null;
+    license_note?: string | null; access_level?: string };
   const existingByUrl = new Map<string, Existing>();
   {
-    const cols = "id,url,logo_url,tvg_id,epg_id,provider,sort_order,availability";
+    const cols = "id,url,logo_url,tvg_id,epg_id,provider,sort_order,availability," +
+      "enabled,import_status,rights_verified_at,license_note,access_level";
     for (let from = 0; ; from += 1000) {
       let { data, error } = await admin.from("materials").select(cols)
         .order("id").range(from, from + 999);
@@ -70,12 +77,14 @@ Deno.serve(async (req) => {
   const access = ["subscriber", "admin", "free"].includes(access_level) ? access_level : "subscriber";
   const seconds = Math.min(3600, Math.max(10, Number(demo_seconds) || 60));
   const providerName = String(provider ?? "").slice(0, 120);
-  // Novos (imported) + já existentes (updated) vão por UPSERT na URL:
-  // materials_url_unique continua no banco, nada é duplicado nem apagado.
-  // Pendentes/incompatíveis/duplicados da lista ficam só no relatório.
+  // Novos (imported) + existentes (updated) + pendentes de autorização
+  // vão por UPSERT na URL: materials_url_unique continua no banco, nada
+  // é duplicado nem apagado. Pendente grava desativado/invisível.
+  // Incompatíveis/duplicados ficam só no relatório.
   const materialIdByUrl = new Map<string, string>(
     [...existingByUrl].map(([url, r]) => [url, r.id]));
-  const toWrite = items.filter((i) => i.status === "imported" || i.status === "updated");
+  const toWrite = items.filter((i) => ["imported", "updated", "pending_authorization"]
+    .includes(i.status));
   let nextSort = Math.max(-1, ...[...existingByUrl.values()]
     .map((r) => Number(r.sort_order) || 0)) + 1;
   const now = new Date().toISOString();
@@ -84,19 +93,35 @@ Deno.serve(async (req) => {
   const rowByUrl = new Map<string, Record<string, unknown>>();
   for (const e of toWrite) {
     const prev = existingByUrl.get(e.url);
+    const pending = e.status === "pending_authorization";
+    // Já autorizado/publicado: importação sem direitos NÃO rebaixa,
+    // não desativa e não troca a licença — registro preservado.
+    if (pending && prev && prev.import_status !== "pending_authorization" &&
+        (prev.rights_verified_at || prev.enabled)) {
+      e.reason = "Já estava autorizado e publicado: importação pendente não rebaixou nem alterou os direitos deste canal.";
+      continue;
+    }
     rowByUrl.set(e.url, {
       name: e.name, group_name: e.group_name,
       logo_url: e.logo_url ?? prev?.logo_url ?? null, url: e.url,
       tvg_id: e.tvg_id ?? prev?.tvg_id ?? null,
       epg_id: e.epg_id ?? prev?.epg_id ?? null,
-      category: e.category, kind: e.kind, enabled: true,
+      category: e.category, kind: e.kind,
+      // Pendente: cadastrado mas desativado = fora da grade do cliente,
+      // sem demo e sem entrega de URL até aprovar a licença.
+      enabled: !pending,
       sort_order: prev ? (Number(prev.sort_order) || 0) : nextSort++,
       provider: providerName || prev?.provider || "",
-      access_level: access, demo_seconds: seconds,
+      access_level: pending ? (prev?.access_level ?? access) : access,
+      demo_seconds: seconds,
       availability: prev?.availability ?? "unknown",
-      import_status: "imported", block_reason: null,
-      rights_verified_at: now,
-      license_note: String(license_note ?? "").slice(0, 500) });
+      import_status: pending ? "pending_authorization" : "imported",
+      block_reason: pending
+        ? "Pendente de autorização: aguardando aprovação da licença do fornecedor."
+        : null,
+      rights_verified_at: pending ? null : now,
+      license_note: pending ? (prev?.license_note ?? "")
+        : String(license_note ?? "").slice(0, 500) });
   }
   const rows = [...rowByUrl.values()];
   const legacyOf = (r: Record<string, unknown>) => ({
@@ -125,7 +150,7 @@ Deno.serve(async (req) => {
             .eq("url", r.url).select("id,url");
         if (res.error) {
           const item = items.find((x) => x.url === r.url &&
-            (x.status === "imported" || x.status === "updated"));
+            ["imported", "updated", "pending_authorization"].includes(x.status));
           if (item) { item.status = "unavailable";
             item.reason = "Ignorado: falha ao gravar (" + res.error.message + "). Registro existente preservado."; }
         } else (res.data ?? []).forEach((x) => data!.push(x));
@@ -135,10 +160,10 @@ Deno.serve(async (req) => {
     (data ?? []).forEach((r) => materialIdByUrl.set(normalizeUrl(r.url), r.id));
   }
   // Substituir seguro: novos já gravados; remove só os antigos fora da
-  // lista. Sem nenhum canal gravável (tudo pendente/incompatível), não
-  // apaga nada. Erro aqui vira aviso, não derruba a importação feita.
+  // lista. Só em importação AUTORIZADA: importação pendente nunca apaga
+  // catálogo. Erro aqui vira aviso, não derruba a importação feita.
   let replacedRemoved = 0, replaceWarning = "";
-  if (replace === true && rows.length) {
+  if (replace === true && rights && rows.length) {
     const staleIds = [...existingByUrl.entries()]
       .filter(([url]) => !rowByUrl.has(url)).map(([, r]) => r.id);
     for (let i = 0; i < staleIds.length; i += 200) {

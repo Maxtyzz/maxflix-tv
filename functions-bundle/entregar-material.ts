@@ -186,10 +186,15 @@ function classifyRaw(raw: Record<string, unknown>, seenInList: Set<string>,
     reason: "URL duplicada dentro da própria lista; ignorada, mantida só a primeira ocorrência." };
   seenInList.add(u.href);
   const alreadyExists = existingUrls.has(u.href);
+  // Importação técnica separada da aprovação de direitos: sem direitos
+  // confirmados o canal é CADASTRADO como pendente (desativado, invisível
+  // ao cliente) para interface/categorias/EPG/verificação andarem; só
+  // publica quando a licença do fornecedor for aprovada. Canal que já
+  // estava autorizado nunca é rebaixado por uma importação pendente.
   if (!rightsConfirmed) return { ...base, url: u.href, status: "pending_authorization",
     reason: alreadyExists
-      ? "Pendente de autorização: direitos de distribuição não confirmados. O canal já existente na grade NÃO foi alterado."
-      : "Pendente de autorização: direitos de distribuição não confirmados. Sem reprodução pública até regularizar." };
+      ? "Pendente de autorização: cadastrado/atualizado tecnicamente, invisível ao cliente até aprovar a licença do fornecedor. Se já estava autorizado, segue publicado sem alteração de direitos."
+      : "Pendente de autorização: cadastrado tecnicamente (desativado, invisível ao cliente) até aprovar a licença do fornecedor." };
   if (alreadyExists) return { ...base, url: u.href, status: "updated",
     reason: "Já existia na grade: atualizado via UPSERT pela URL (materials_url_unique preservada, sem duplicar nem apagar)." };
   return { ...base, url: u.href, status: "imported",
@@ -245,9 +250,10 @@ function summarize(items: Classified[]) {
     incompatible = count("incompatible"), unavailable = count("unavailable"),
     pending = count("pending_authorization");
   // imported/excluded mantidos p/ compatibilidade (relatório salvo e telas
-  // antigas): imported = entrou/atualizou na grade; excluded = ignorados.
+  // antigas): imported = publicado na grade; pendente = cadastrado mas
+  // invisível ao cliente (não é ignorado); ignored = resto com motivo.
   const imported = added + updated;
-  const ignored = items.length - imported;
+  const ignored = items.length - imported - pending;
   return { found: items.length, added, updated, ignored, imported, duplicates,
     incompatible, unavailable, pending_authorization: pending,
     excluded: ignored };
@@ -397,7 +403,7 @@ Deno.serve(async (req) => {
     return json({ error: "subscription_required" }, 403);
   }
   const { data: mat, error: matError } = await admin.from("materials")
-    .select("name,url,availability").eq("id", material_id).eq("enabled", true).maybeSingle()
+    .select("name,url,availability,import_status").eq("id", material_id).eq("enabled", true).maybeSingle()
     .then((r) => r.error
       ? admin.from("materials").select("name,url").eq("id", material_id).eq("enabled", true).maybeSingle()
       : r);
@@ -406,6 +412,9 @@ Deno.serve(async (req) => {
     return json({ error: "material_lookup_failed", code: matError.code ?? null }, 500);
   }
   if (!mat) return json({ error: "not_found" }, 404);
+  // Pendente de autorização: URL nunca sai, nem p/ admin por esta rota.
+  if ((mat as Record<string, unknown>).import_status === "pending_authorization")
+    return json({ error: "pending_authorization" }, 403);
   // HTTP não toca em site HTTPS (mixed content): sai pelo proxy assinado.
   // .ts vira HLS (proxy tenta a variante .m3u8 do fornecedor).
   const viaProxy = /^http:\/\//i.test(mat.url);
