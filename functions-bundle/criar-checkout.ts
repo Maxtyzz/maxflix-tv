@@ -11,9 +11,10 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // ---- planos travados + CORS + json (planos) ----
 // Planos travados no servidor. Nunca confiar em preço vindo do navegador.
-// price_cents = base do dono (venda direta); reseller_price_cents = venda
-// pelo link do revendedor aprovado. Diferença = lucro dele, repassado pelo
-// dono no Pix cadastrado (comissão nasce pendente no pagamento aprovado).
+// price_cents = base (venda direta). Revendedor aprovado define o próprio
+// preço por plano no painel (acima da base; reseller_price_cents é o
+// sugerido). Venda pelo link dele divide 40% revendedor / 60% dono;
+// comissão nasce pendente, repasse Pix todo último dia do mês.
 const PLANS: Record<string, { name: string; price_cents: number;
   reseller_price_cents: number; duration_months: number }> = {
   mensal: { name: "Mensal", price_cents: 999, reseller_price_cents: 1899, duration_months: 1 },
@@ -21,6 +22,12 @@ const PLANS: Record<string, { name: string; price_cents: number;
   semestral: { name: "Semestral", price_cents: 4990, reseller_price_cents: 8999, duration_months: 6 },
   anual: { name: "Anual", price_cents: 8990, reseller_price_cents: 15999, duration_months: 12 },
 };
+const MAX_RESELLER_PRICE_CENTS = 99900;
+const validResellerPrice = (plan: { price_cents: number }, cents: unknown) => {
+  const c = Number(cents);
+  return Number.isInteger(c) && c > plan.price_cents && c <= MAX_RESELLER_PRICE_CENTS;
+};
+const resellerCommission = (amountCents: number) => Math.round(amountCents * 40 / 100);
 const cors = {
   "Access-Control-Allow-Origin": (((globalThis as any).Deno?.env.get("PUBLIC_URL") ?? "*").replace(/\/$/,"").replace(/(https?:\/\/[^/]+).*/,"$1")),
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -183,14 +190,19 @@ async function handleCheckout(req: Request): Promise<Response> {
   const payMethod = method === "pix" ? "pix" : "card";
   const admin = createClient(supabaseUrl, serviceKey());
   let resellerId: string | null = null, ref: string | null = null;
+  let resellerCustomCents: unknown = null;
   const code = String(ref_code ?? "").toLowerCase().trim();
   if (/^[a-z0-9-]{3,30}$/.test(code)) {
-    const { data: r } = await admin.from("resellers").select("id,user_id")
+    const { data: r } = await admin.from("resellers").select("id,user_id,prices")
       .eq("code", code).eq("status", "approved").maybeSingle();
-    if (r && r.user_id !== user.id) { resellerId = r.id; ref = code; }
+    if (r && r.user_id !== user.id) { resellerId = r.id; ref = code;
+      resellerCustomCents = r.prices?.[String(plan_id)]; }
   }
-  // Via revendedor cobra o preço de revenda; direto, a base do dono.
-  const amountCents = resellerId ? plan.reseller_price_cents : plan.price_cents;
+  // Via revendedor cobra o preço livre que ele definiu (banco, acima da
+  // base); sem preço próprio válido, o sugerido. Direto, a base.
+  const amountCents = !resellerId ? plan.price_cents
+    : validResellerPrice(plan, resellerCustomCents)
+      ? Number(resellerCustomCents) : plan.reseller_price_cents;
   const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
   const { data: order, error } = await admin.from("orders").insert({
     user_id: user.id, plan_id, expected_cents: amountCents, currency: "BRL",
@@ -236,7 +248,7 @@ async function handleCheckout(req: Request): Promise<Response> {
       qr_code_base64: tx.qr_code_base64, ticket_url: tx.ticket_url,
       expires_at: expiresAt.toISOString(),
       amount_cents: amountCents, base_cents: plan.price_cents,
-      reseller_profit_cents: amountCents - plan.price_cents, mode: gate.mode });
+      reseller_profit_cents: resellerId ? resellerCommission(amountCents) : 0, mode: gate.mode });
   }
 
   const cardToken = String(card_token ?? "").trim();
@@ -269,7 +281,7 @@ async function handleCheckout(req: Request): Promise<Response> {
   return json({ method: "card", order_id: order.id, status: tx.status,
     status_detail: tx.statusDetail, amount_cents: amountCents,
     base_cents: plan.price_cents,
-    reseller_profit_cents: amountCents - plan.price_cents, mode: gate.mode });
+    reseller_profit_cents: resellerId ? resellerCommission(amountCents) : 0, mode: gate.mode });
 }
 
 Deno.serve(async (req) => {

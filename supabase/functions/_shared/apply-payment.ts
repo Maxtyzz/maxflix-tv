@@ -1,7 +1,7 @@
 // Aplica um pagamento Mercado Pago já consultado na API ao banco.
 // Usado pelo webhook e pela consulta de status (polling do checkout Pix).
 // Nunca libera por retorno do navegador: só por pagamento validado aqui.
-import { PLANS } from "./plans.ts";
+import { PLANS, RESELLER_PERCENT, splitResellerSale } from "./plans.ts";
 import { decideTransition, computeFees, renewalExpiry, mapStatus,
   normalizeMpOrder, isMpOrderId, cleanMpToken, type PayLike } from "./payments.ts";
 
@@ -55,14 +55,13 @@ export async function applyPayment(admin: Admin, pay: PayLike) {
         updated_at: new Date().toISOString(),
       }, { onConflict: "user_id" });
     }
-    // Lucro do revendedor = preço de revenda cobrado - preço base do dono.
-    // O pedido só nasceu com reseller_id se ele estava aprovado no checkout,
-    // então o lucro é honrado mesmo se o cadastro mudar depois. Repasse é
-    // manual no Pix cadastrado: nasce "pending", admin marca pago ao pagar.
+    // Divisão 40/60: revendedor fica com 40% do preço que ele definiu e
+    // o dono com 60%. O pedido só nasceu com reseller_id se ele estava
+    // aprovado no checkout, então a divisão é honrada mesmo se o cadastro
+    // mudar depois. Repasse manual no Pix, último dia do mês: "pending".
     const commission = order.reseller_id
-      ? Math.max(0, order.expected_cents - plan.price_cents) : 0;
-    const percent = commission && order.expected_cents
-      ? Math.round(commission * 100 / order.expected_cents) : 0;
+      ? splitResellerSale(order.expected_cents).commission_cents : 0;
+    const percent = commission ? RESELLER_PERCENT : 0;
     const { data: authUser } = await admin.auth.admin.getUserById(order.user_id);
     await admin.from("purchases").upsert({
       order_id: order.id, user_id: order.user_id,

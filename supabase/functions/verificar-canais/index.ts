@@ -1,0 +1,102 @@
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import { cors, json } from "../_shared/plans.ts";
+
+// Verificação periódica das transmissões: admin logado ou cron com
+// header x-cron-secret = CHANNEL_CHECK_SECRET. Atualiza disponibilidade,
+// last_checked_at e o histórico channel_health_checks. Nunca devolve URL.
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "method" }, 405);
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const cronSecret = Deno.env.get("CHANNEL_CHECK_SECRET") ?? "";
+  const isCron = cronSecret && req.headers.get("x-cron-secret") === cronSecret;
+  if (!isCron) {
+    const auth = req.headers.get("Authorization") ?? "";
+    const supa = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!,
+      { global: { headers: { Authorization: auth } } });
+    const { data: { user } } = await supa.auth.getUser();
+    if (!user) return json({ error: "unauthorized" }, 401);
+    const { data: profile } = await admin.from("profiles").select("role").eq("id", user.id).single();
+    if (profile?.role !== "admin") return json({ error: "forbidden" }, 403);
+  }
+  const body = await req.json().catch(() => ({}));
+  if (body.import_item_id) {
+    const { data: item } = await admin.from("import_items")
+      .select("*").eq("id", body.import_item_id).single();
+    if (!item) return json({ error: "not_found" }, 404);
+    let status = item.status, reason = item.reason, availability = "unknown", http = 0;
+    let u: URL | null = null;
+    try { u = new URL(item.url); } catch { /* inválida */ }
+    if (!u || u.protocol !== "https:" || u.username || u.password) {
+      status = "incompatible"; availability = "offline";
+      reason = !u ? "URL inválida."
+        : u.protocol === "http:"
+          ? "Transmissão HTTP insegura: o navegador bloqueia (mixed content) em site HTTPS. Peça a mesma transmissão em HTTPS ao fornecedor."
+          : "URL incompatível; só HTTPS sem usuário/senha é aceito.";
+    } else {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8000);
+        const r = await fetch(item.url, { headers: { Range: "bytes=0-2048" },
+          signal: ctrl.signal, redirect: "follow" });
+        clearTimeout(timer); http = r.status;
+        const text = /\.m3u8($|\?)/i.test(item.url) ? await r.text().catch(() => "") : "";
+        availability = r.ok && (!text || text.includes("#EXTM3U")) ? "online" : "offline";
+        try { await r.body?.cancel(); } catch { /* ignore */ }
+      } catch (e) { availability = "offline";
+        reason = "Indisponível na revalidação: " + String((e as Error)?.message ?? e).slice(0, 160); }
+      if (availability === "offline" && item.status === "imported") {
+        status = "unavailable";
+        if (!reason.startsWith("Indisponível"))
+          reason = "Indisponível na revalidação (HTTP " + http + "). Canal mantido fora de reprodução até voltar.";
+      } else if (availability === "online" && item.status === "unavailable") {
+        status = "imported"; reason = "Revalidado: transmissão online novamente.";
+      } else if (availability === "online" && item.status === "pending_authorization") {
+        reason = "Transmissão online, mas segue pendente de autorização. Sem reprodução pública até regularizar.";
+      }
+    }
+    await admin.from("import_items").update({ status, reason, availability,
+      last_checked_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq("id", item.id);
+    if (item.material_id) await admin.from("materials").update({
+      availability, last_checked_at: new Date().toISOString(),
+      import_status: status === "unavailable" ? "unavailable" : "imported",
+      block_reason: status === "unavailable" ? reason : null,
+      updated_at: new Date().toISOString() }).eq("id", item.material_id);
+    return json({ ok: true, id: item.id, name: item.name, status, reason,
+      availability, http_status: http });
+  }
+  const limit = Math.min(500, Math.max(1, Number(body.limit) || 200));
+  let q = admin.from("materials").select("id,name,url").eq("enabled", true)
+    .order("last_checked_at", { ascending: true, nullsFirst: true }).limit(limit);
+  if (Array.isArray(body.ids) && body.ids.length) q = q.in("id", body.ids.slice(0, 500));
+  const { data: items, error } = await q;
+  if (error) return json({ error: "list_failed" }, 500);
+  let online = 0, offline = 0;
+  const results: Record<string, unknown>[] = [];
+  for (let i = 0; i < (items ?? []).length; i += 10) {
+    await Promise.all((items ?? []).slice(i, i + 10).map(async (m) => {
+      const started = Date.now(); let status = "offline", http = 0, err = "";
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8000);
+        const r = await fetch(m.url, { method: "GET", signal: ctrl.signal,
+          headers: { Range: "bytes=0-2048" }, redirect: "follow" });
+        clearTimeout(timer); http = r.status;
+        const text = /\.m3u8($|\?)/i.test(m.url) ? await r.text().catch(() => "") : "";
+        status = r.ok && (!text || text.includes("#EXTM3U")) ? "online" : "offline";
+        if (status === "offline") err = "HTTP " + http;
+        try { await r.body?.cancel(); } catch { /* ignore */ }
+      } catch (e) { err = String((e as Error)?.message ?? e).slice(0, 200); }
+      const latency = Date.now() - started;
+      if (status === "online") online++; else offline++;
+      await admin.from("materials").update({ availability: status,
+        last_checked_at: new Date().toISOString(), check_error: err || null,
+        updated_at: new Date().toISOString() }).eq("id", m.id);
+      await admin.from("channel_health_checks").insert({ material_id: m.id,
+        status, http_status: http || null, latency_ms: latency, error: err || null });
+      results.push({ id: m.id, name: m.name, status, http_status: http, latency_ms: latency });
+    }));
+  }
+  return json({ ok: true, checked: results.length, online, offline, results });
+});
