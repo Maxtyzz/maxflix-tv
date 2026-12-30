@@ -1241,6 +1241,7 @@ function channelCard(i) {
    filtra) e canal com cadeado só mostra a oferta — a transmissão só
    é entregue para assinante ativo/admin pela Edge Function. */
 let tvGuide = null;
+let pendingTvGuide = null;
 const normTv = (s) => String(s || "").toLowerCase().normalize("NFD")
   .replace(/[\u0300-\u036f]/g, "");
 const tvQuality = (name) => /4k|uhd|2160/i.test(name || "") ? "4K"
@@ -1262,7 +1263,7 @@ function catalogSection(kind) {
         <button class="tv-guide-arrow tv-guide-close" id="tv-guide-close" type="button"
           aria-label="Fechar guia de canais" aria-controls="tv-guide" aria-expanded="true"
           title="Fechar guia">‹</button>
-        <div class="tv-guide-head"><h2>Canais</h2>
+        <div class="tv-guide-head"><h2>TV</h2>
           <p class="tv-count"><b id="tv-count">0</b> <span id="tv-total"></span></p></div>
         <label class="tv-search"><span aria-hidden="true">⌕</span>
           <input id="cat-search" type="search" placeholder="Buscar canal..."
@@ -1353,7 +1354,8 @@ function mountCatalog(kind) {
     demo_seconds: DEMO_SECONDS, epg: [], stream: d.stream, raw: d }));
   let entries = [...demoEntries];
   let catalogItems = [], loadFailed = false, loaded = false;
-  let guide = "Todos", query = normTv(pendingSearch);
+  let guide = pendingTvGuide || "Todos", query = normTv(pendingSearch);
+  pendingTvGuide = null;
   let filtered = [], current = null, seq = 0, demoStartedFor = -1, currentSourceId = null;
   let shownLimit = 200; // guia desenha 200 por vez (antes 800 de uma vez)
   if (pendingSearch) { $("#cat-search").value = pendingSearch; pendingSearch = ""; }
@@ -2438,17 +2440,47 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
+const APK_FILE = "MaxFlix-TV-1.1.1.apk";
+const APK_SHA256 = "ea39e099716fc7b81da52a3646768e46f4ac488e9eb0641c8e544fa7dcdb6846";
+async function downloadApk(btn) {
+  const label = btn ? btn.textContent : "";
+  try {
+    if (btn) { btn.disabled = true; btn.textContent = "Baixando o APK…"; }
+    const parts = await Promise.all(Array.from({ length: 16 }, async (_, i) => {
+      const r = await fetch("downloads/" + APK_FILE + ".b64.part" + String(i + 1).padStart(2, "0"),
+        { cache: "no-cache" });
+      if (!r.ok) throw new Error("download indisponível (" + r.status + ")");
+      return r.text();
+    }));
+    const b64 = parts.join("").replace(/\s+/g, "");
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes],
+      { type: "application/vnd.android.package-archive" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = APK_FILE; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    if (btn) btn.textContent = "APK baixado — toque no arquivo para instalar";
+  } catch (e) {
+    if (btn) btn.textContent = "Não baixou. Toque para tentar de novo";
+  } finally {
+    if (btn) setTimeout(() => { btn.disabled = false; if (btn.textContent.startsWith("Baixando")) btn.textContent = label; }, 4000);
+  }
+}
 function pageApps() {
   return `<section class="page wrap section"><div class="section-head">
-    <div class="eyebrow">Aplicativos</div><h2>Instale no celular</h2>
-    <p>O app é o próprio site instalado (PWA): tela cheia, ícone na tela inicial, sem loja e sem arquivo duvidoso. Mesma conta e assinatura do site.</p></div>
+    <div class="eyebrow">Aplicativos</div><h2>Baixe o APK ou instale no celular</h2>
+    <p>Um APK só para celular e Smart TV Android: no celular navega em pé (9:16) e o vídeo abre deitado; na Smart TV fica deitado (16:9), com player nativo e a mesma conta e assinatura do site. O site dentro do APK atualiza sozinho — planos, pagamento Pix/cartão e catálogo são os mesmos daqui, sem baixar de novo.</p></div>
     <div class="steps">
-    <article><h3>Android (Chrome)</h3><p>Toque em instalar abaixo. Se o botão não aparecer, abra o menu ⋮ e toque em <b>Instalar aplicativo</b>.</p>
+    <article><h3>APK Android + TV (v1.1.1)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
+    <button class="btn" id="apk-btn">Baixar o APK · 3,8 MB</button>
+    <p class="fine">SHA-256: ${APK_SHA256}</p></article>
+    <article><h3>Android sem APK (Chrome)</h3><p>Toque em instalar abaixo. Se o botão não aparecer, abra o menu ⋮ e toque em <b>Instalar aplicativo</b>.</p>
     <button class="btn" id="install-btn" hidden>Instalar o app</button></article>
     <article><h3>iPhone (Safari)</h3><p>Toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p></article>
     <article><h3>Computador e TV</h3><p>Acesse pelo navegador em dispositivos compatíveis, entrando com sua conta de assinante.</p>
     <a class="outline" href="#/cliente">Entrar na minha conta</a></article></div>
-    <p class="fine" style="margin-top:18px">APK fora da Play Store pede permissão de “instalar apps desconhecidos” e mostra aviso do Android. Por isso o caminho confiável hoje é o app instalável; um APK assinado com chave própria entra aqui quando estiver pronto, com a impressão digital publicada.</p>
   </section>`;
 }
 function pageDuvidas() {
@@ -2474,7 +2506,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem demonstração grátis nos canais demonstrativos, sem cadastro, e teste de 1 hora com cadastro (1 por conta)."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona), reabra o app e troque de rede. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "Android (Chrome): menu ⋮ → Instalar aplicativo. iPhone (Safari): Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.1.1) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço acima da base (mensal acima de R$ 9,99) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -3939,17 +3971,19 @@ function adminPanelHTML() {
 }
 
 async function pageCliente() {
+  const settings = route() === "configuracoes";
   if (!user) return `<section class="page wrap section"><div class="section-head">
-    <div class="eyebrow">Área do cliente</div><h2>Minha conta</h2>
-    <p>Entre ou crie sua conta para gerenciar sua assinatura e assistir.</p></div>
+    <div class="eyebrow">${settings ? "Configurações" : "Área do cliente"}</div><h2>${settings ? "Configurações e pagamento" : "Minha conta"}</h2>
+    <p>Entre ou crie sua conta para gerenciar sua assinatura, pagamento e assistir.</p></div>
     <p><button class="btn" id="cli-login">Entrar</button>
     <button class="outline" id="cli-signup">Criar conta</button></p></section>`;
   const exp = subscription?.expires_at ? new Date(subscription.expires_at) : null;
   const days = exp ? Math.max(0, Math.ceil((exp - Date.now()) / 864e5)) : 0;
   const plan = planById(subscription?.plan_id);
   return `<section class="page wrap section">
-    <div class="section-head"><div class="eyebrow">Área do cliente</div>
-    <h2>Olá, ${esc(profile?.name || user.email)}</h2></div>
+    <div class="section-head"><div class="eyebrow">${settings ? "Configurações · Conta e pagamento" : "Área do cliente"}</div>
+    <h2>${settings ? "Configurações" : "Olá, " + esc(profile?.name || user.email)}</h2>
+    ${settings ? `<p>Olá, ${esc(profile?.name || user.email)}. Aqui ficam sua assinatura, renovação/pagamento, histórico, aplicativos e saída da conta.</p>` : ""}</div>
     <div class="dash">
       <div class="stat"><small>Plano</small><b>${esc(plan?.name || "—")}</b></div>
       <div class="stat"><small>Status</small><b class="${activeSub()||isAdmin() ? "ok" : "bad"}">${isAdmin() ? "Admin · Vitalícia" : activeSub() ? "Ativa" : "Inativa/vencida"}</b></div>
@@ -3958,7 +3992,8 @@ async function pageCliente() {
       <div class="stat"><small>Vencimento</small><b>${isAdmin() ? "Nunca" : dateBR(subscription?.expires_at)}</b></div>
     </div>
     <p><a class="btn" href="#/planos">${activeSub() ? "Renovar assinatura" : "Assinar agora"}</a>
-    <a class="outline" href="#/aplicativos">Aplicativos</a>
+    <a class="outline" href="#/download">Download</a>
+    <a class="outline" href="#/favoritos">★ Favoritos</a>
     <button class="outline" id="btn-reseller">Revendedor</button>
     <a class="outline" href="#/adulto">Área +18</a>
     ${isAdmin() ? '<button class="outline" id="btn-clients">Clientes e revendedores</button>' : ""}
@@ -5137,7 +5172,7 @@ async function mountEmbedAdmin() {
 }
 
 /* ---------- roteador SPA ---------- */
-const ROUTES = ["inicio","canais","filmes","series","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
+const ROUTES = ["inicio","tv","canais","filmes","series","download","favoritos","configuracoes","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
   "aplicativos","duvidas","suporte","revendedores","revendedor","cliente","checkout","teste","adulto"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
@@ -5154,15 +5189,18 @@ async function render() {
   stopDemo(); stopTrial();
   const r = route(), app = $("#app");
   if (r !== "adulto" && !(r === "assistir" && routeParams().get("adulto") === "1") && adultToken) lockAdult(true);
+  const activeRoute = { canais: "tv", aplicativos: "download", cliente: "configuracoes" }[r] || r;
   document.querySelectorAll("[data-route]").forEach(a =>
-    a.classList.toggle("active", a.dataset.route === r));
+    a.classList.toggle("active", a.dataset.route === activeRoute));
   window.scrollTo({ top: 0 });
   if (r === "inicio") { app.innerHTML = pageInicio();
     document.querySelectorAll("[data-demo]").forEach(b =>
       b.onclick = () => openDemo(demoChannels.find(d => d.id === b.dataset.demo)));
     document.querySelectorAll("[data-trial]").forEach(b => b.onclick = openTrialSignup);
     bindPlans(); bindCatalog(); mountHome();
-  } else if (r === "canais") { app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
+  } else if (r === "tv" || r === "canais" || r === "favoritos") {
+    if (r === "favoritos") pendingTvGuide = "Favoritos";
+    app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
   else if (r === "filmes") { app.innerHTML = showcaseSection("Filmes"); mountShowcase("Filmes"); }
   else if (r === "series") { app.innerHTML = showcaseSection("Séries"); mountShowcase("Séries"); }
   else if (r === "plataformas") app.innerHTML = pagePlataformas();
@@ -5171,7 +5209,8 @@ async function render() {
   else if (r === "serie") { app.innerHTML = await pageShowcaseDetail("tv", routeParams().get("id")); mountShowcaseDetail(); }
   else if (r === "planos") { app.innerHTML = pagePlanos(); bindPlans(); }
   else if (r === "como-funciona") app.innerHTML = pageComo();
-  else if (r === "aplicativos") { app.innerHTML = pageApps();
+  else if (r === "aplicativos" || r === "download") { app.innerHTML = pageApps();
+    const apk = $("#apk-btn"); if (apk) apk.onclick = () => downloadApk(apk);
     const b = $("#install-btn");
     if (b && deferredInstall) { b.hidden = false;
       b.onclick = async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; }; } }
@@ -5181,7 +5220,7 @@ async function render() {
     $("#btn-reseller-page").onclick = openReseller; }
   else if (r === "revendedor") { app.innerHTML = pageRevendedor(); mountRevendedor(); }
   else if (r === "checkout") { app.innerHTML = pageCheckout(routeParams()); mountCheckout(routeParams()); }
-  else if (r === "cliente") { app.innerHTML = await pageCliente(); mountCliente(); }
+  else if (r === "cliente" || r === "configuracoes") { app.innerHTML = await pageCliente(); mountCliente(); }
   else if (r === "teste") { app.innerHTML = pageTrial(); mountTrial(); }
   else if (r === "adulto") { app.innerHTML = pageAdulto(); mountAdulto(); }
   else if (r === "videos") { app.innerHTML = pageVideos(); mountVideos(); }
@@ -5220,6 +5259,6 @@ $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", "#/inicio");
 render();
 loadRefPrices();
-loadMe().then(() => { if (["inicio","cliente","revendedor","checkout","canais","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
+loadMe().then(() => { if (["inicio","cliente","configuracoes","revendedor","checkout","tv","canais","favoritos","download","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
 loadPlans();
 loadDemoConfig();
