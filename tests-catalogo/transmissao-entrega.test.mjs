@@ -45,5 +45,5 @@ test("proxy pede como navegador/player e nao corta o corpo", () => {
   }
 });
 test("cache novo p/ entrega atualizar", () => {
-  assert.match(sw, /maxflix-v69-transmissao-entrega/);
+  assert.match(sw, /maxflix-v(69-transmissao-entrega|70-player-nativo)/);
 });

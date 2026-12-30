@@ -33,5 +33,5 @@ test("exclusao em lotes: import_items antes de materials", () => {
 });
 
 test("cache novo p/ admin atualizar", () => {
-  assert.match(sw, /maxflix-v69-transmissao-entrega/);
+  assert.match(sw, /maxflix-v(69-transmissao-entrega|70-player-nativo)/);
 });

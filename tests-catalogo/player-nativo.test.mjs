@@ -1,0 +1,37 @@
+// Player nativo do APK (30/12 18:23, "nosso apk vai ter player nativo?"):
+// dentro do app quem toca e o ExoPlayer via ponte MaxFlixNative.play,
+// direto do aparelho; no navegador comum nada muda.
+// Rodar: node --test tests-catalogo/player-nativo.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const app = readFileSync(new URL("../maxflix-publish/assets/app.js", import.meta.url), "utf8");
+const sw = readFileSync(new URL("../maxflix-publish/sw.js", import.meta.url), "utf8");
+const entregar = readFileSync(new URL("../supabase/functions/entregar-material/index.ts", import.meta.url), "utf8");
+const entregarBundle = readFileSync(new URL("../functions-bundle/entregar-material.ts", import.meta.url), "utf8");
+const player = readFileSync(new URL("../apk-build-native/app/src/main/java/br/com/maxflix/tv/PlayerActivity.java", import.meta.url), "utf8");
+const main = readFileSync(new URL("../apk-build-native/app/src/main/java/br/com/maxflix/tv/MainActivity.java", import.meta.url), "utf8");
+
+test("ponte detectada sem quebrar navegador comum", () => {
+  assert.match(app, /window\.MaxFlixNative\?\.isNative\?\.\(\)/);
+  assert.match(app, /if \(nativePlayer\(\) && order\.length\)\s*\n\s*return playNativeSources\(item, sources, order\)/);
+});
+test("fontes vinculadas vao juntas pro nativo, com original_url", () => {
+  assert.match(app, /original_url: d\.original_url/);
+  assert.match(app, /live: item\?\.kind === "channel"/);
+  for (const src of [entregar, entregarBundle])
+    assert.match(src, /original_url: mat\.url/);
+});
+test("filme/serie de addon tambem toca no nativo", () => {
+  assert.match(app, /Tocando no player do app/);
+  assert.match(app, /referer: c\.behaviorHints/);
+});
+test("APK expoe a ponte e toca com ExoPlayer", () => {
+  assert.match(main, /addJavascriptInterface\(new NativeBridge\(\), "MaxFlixNative"\)/);
+  assert.match(player, /new ExoPlayer\.Builder/);
+  assert.match(player, /DefaultHttpDataSource\.Factory/);
+  assert.match(player, /onRouteFailed/);
+});
+test("cache novo", () => {
+  assert.match(sw, /maxflix-v70-player-nativo/);
+});
