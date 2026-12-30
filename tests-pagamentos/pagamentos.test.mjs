@@ -195,3 +195,23 @@ test("cartão Orders API payload e extração", () => {
   assert.deepEqual(b.transactions.payments[0].payment_method,{id:"visa",type:"credit_card",token:"x".repeat(32),installments:1});
   assert.equal(extractCardOrder({id:"ORD1",status:"processed",status_detail:"accredited"}).providerOrderId,"ORD1");
 });
+
+test("guia revendedor: base dono, venda sobe, lucro = diferença", async () => {
+  const { chargeCents, resellerProfitCents } =
+    await import("../supabase/functions/_shared/plans.ts");
+  assert.deepEqual(Object.values(PLANS).map(p =>
+    [p.price_cents, p.reseller_price_cents, resellerProfitCents(p)]),
+    [[999, 1899, 900], [2690, 4999, 2309], [4990, 8999, 4009], [8990, 15999, 7009]]);
+  assert.equal(chargeCents(PLANS.mensal, false), 999);
+  assert.equal(chargeCents(PLANS.mensal, true), 1899);
+});
+test("pedido via revendedor aprova no preço de revenda, direto na base", () => {
+  const via = order("pending", { expected_cents: 1899, reseller_id: "r1", ref_code: "joao" });
+  assert.equal(decideTransition(via, pay("approved",
+    { transaction_amount: 18.99 })).action, "activate");
+  // Preço de revenda sem revendedor, ou base com revendedor: divergência.
+  assert.equal(decideTransition(order("pending", { expected_cents: 1899 }),
+    pay("approved", { transaction_amount: 18.99 })).reason, "plan_price_mismatch");
+  assert.equal(decideTransition(order("pending", { reseller_id: "r1" }),
+    pay("approved")).reason, "plan_price_mismatch");
+});

@@ -33,7 +33,7 @@ export const SUPPORT_RULES: Rule[] = [
   { topic: "renovacao", keys: ["renovar", "venceu", "vencimento", "cancelar", "cobranca automatica"],
     answer: "Não há cobrança automática: quando vence, o acesso pausa e você renova quando quiser em Planos, pagando de novo pelo Pix ou cartão. O tempo novo soma a partir da confirmação. Nada é cobrado sem você confirmar." },
   { topic: "revendedor", keys: ["revender", "revendedor", "comissao", "vender"],
-    answer: "Dá para revender: cadastre-se na aba Revendedores, receba seu link próprio e ganhe comissão em cada venda por ele, com repasse no Pix cadastrado. O cadastro passa por aprovação do admin." },
+    answer: "Dá para revender: guia do vendedor na aba Revendedores — mensal base R$ 9,99, venda pelo seu link R$ 18,99, seu lucro R$ 9,00 por venda repassado no Pix cadastrado. Quem compra vira cliente MaxFlix. Cadastro com aprovação do admin e painel separado em #/revendedor." },
   { topic: "adulto", keys: ["adulto", "+18", "18", "pin"],
     answer: "A área +18 é separada e pede PIN, para não misturar com o restante do catálogo. Se você é assinante e não tem o PIN, me diga o e-mail da conta que eu registro o pedido." },
   { topic: "reembolso", keys: ["reembolso", "estorno", "devolver", "dinheiro de volta"],

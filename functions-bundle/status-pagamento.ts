@@ -6,12 +6,27 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // ---- embutido: _shared/plans.ts ----
 // Planos travados no servidor. Nunca confiar em preço vindo do navegador.
-const PLANS: Record<string, { name: string; price_cents: number; duration_months: number }> = {
-  mensal: { name: "Mensal", price_cents: 999, duration_months: 1 },
-  trimestral: { name: "Trimestral", price_cents: 2690, duration_months: 3 },
-  semestral: { name: "Semestral", price_cents: 4990, duration_months: 6 },
-  anual: { name: "Anual", price_cents: 8990, duration_months: 12 },
+// price_cents = preço base (dono, venda direta). reseller_price_cents =
+// preço de venda pelo link do revendedor aprovado; a diferença é o lucro
+// do revendedor, registrado como comissão pendente e repassado pelo dono
+// no Pix cadastrado (admin marca "repasse pago" após pagar).
+const PLANS: Record<string, { name: string; price_cents: number;
+  reseller_price_cents: number; duration_months: number }> = {
+  mensal: { name: "Mensal", price_cents: 999, reseller_price_cents: 1899, duration_months: 1 },
+  trimestral: { name: "Trimestral", price_cents: 2690, reseller_price_cents: 4999, duration_months: 3 },
+  semestral: { name: "Semestral", price_cents: 4990, reseller_price_cents: 8999, duration_months: 6 },
+  anual: { name: "Anual", price_cents: 8990, reseller_price_cents: 15999, duration_months: 12 },
 };
+// Valor cobrado: direto = base do dono; via revendedor = preço de revenda.
+function chargeCents(plan: { price_cents: number; reseller_price_cents: number },
+  viaReseller: boolean): number {
+  return viaReseller ? plan.reseller_price_cents : plan.price_cents;
+}
+// Lucro do revendedor por venda (repasse): revenda - base.
+function resellerProfitCents(plan: { price_cents: number;
+  reseller_price_cents: number }): number {
+  return plan.reseller_price_cents - plan.price_cents;
+}
 const cors = {
   "Access-Control-Allow-Origin": (((globalThis as any).Deno?.env.get("PUBLIC_URL") ?? "*").replace(/\/$/,"").replace(/(https?:\/\/[^/]+).*/,"$1")),
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -29,7 +44,6 @@ function addMonths(date: Date, months: number): Date {
 // ---- embutido: _shared/payments.ts ----
 // Lógica pura de pagamentos Mercado Pago (testável sem rede/banco).
 // Preço sempre do mapa travado; navegador nunca define valor.
-
 type OrderState = "pending" | "processing" | "paid" | "rejected" |
   "cancelled" | "expired" | "refunded" | "contested";
 
@@ -77,7 +91,10 @@ function validatePayment(pay: PayLike, order: OrderLike, collectorId = ""): stri
   if (String(pay.external_reference ?? "") !== order.id) return "reference_mismatch";
   if (Math.round(Number(pay.transaction_amount) * 100) !== order.expected_cents)
     return "amount_mismatch";
-  if (order.expected_cents !== plan.price_cents) return "plan_price_mismatch";
+  // Direto cobra a base; via revendedor aprovado cobra o preço de revenda
+  // (diferença = lucro dele). Qualquer outro valor é divergência.
+  const expected = order.reseller_id ? plan.reseller_price_cents : plan.price_cents;
+  if (order.expected_cents !== expected) return "plan_price_mismatch";
   if (pay.currency_id !== "BRL" || (order.currency && order.currency !== "BRL"))
     return "currency_mismatch";
   if (collectorId && String(pay.collector_id ?? "") !== String(collectorId))
@@ -273,7 +290,6 @@ function isMpOrderId(id: unknown): boolean {
 // Aplica um pagamento Mercado Pago já consultado na API ao banco.
 // Usado pelo webhook e pela consulta de status (polling do checkout Pix).
 // Nunca libera por retorno do navegador: só por pagamento validado aqui.
-
 // deno-lint-ignore no-explicit-any
 type Admin = any;
 
@@ -324,16 +340,14 @@ async function applyPayment(admin: Admin, pay: PayLike) {
         updated_at: new Date().toISOString(),
       }, { onConflict: "user_id" });
     }
-    let percent = 0;
-    if (order.reseller_id) {
-      const { data: r } = await admin.from("resellers").select("percent_override,status")
-        .eq("id", order.reseller_id).maybeSingle();
-      const { data: cfg } = await admin.from("settings").select("value")
-        .eq("key", "reseller_percent").maybeSingle();
-      if (r?.status === "approved")
-        percent = Math.min(90, Math.max(0, r.percent_override ?? Number(cfg?.value ?? 30)));
-    }
-    const commission = Math.round(order.expected_cents * percent / 100);
+    // Lucro do revendedor = preço de revenda cobrado - preço base do dono.
+    // O pedido só nasceu com reseller_id se ele estava aprovado no checkout,
+    // então o lucro é honrado mesmo se o cadastro mudar depois. Repasse é
+    // manual no Pix cadastrado: nasce "pending", admin marca pago ao pagar.
+    const commission = order.reseller_id
+      ? Math.max(0, order.expected_cents - plan.price_cents) : 0;
+    const percent = commission && order.expected_cents
+      ? Math.round(commission * 100 / order.expected_cents) : 0;
     const { data: authUser } = await admin.auth.admin.getUserById(order.user_id);
     await admin.from("purchases").upsert({
       order_id: order.id, user_id: order.user_id,
@@ -341,7 +355,7 @@ async function applyPayment(admin: Admin, pay: PayLike) {
       plan_id: order.plan_id, amount_cents: order.expected_cents,
       fee_cents, net_cents, payment_method: patch.payment_method,
       provider_status: pay.status ?? "approved",
-      reseller_id: percent ? order.reseller_id : null, ref_code: order.ref_code,
+      reseller_id: commission ? order.reseller_id : null, ref_code: order.ref_code,
       reseller_percent: percent, commission_cents: commission,
       owner_cents: order.expected_cents - commission, status: "paid",
       commission_status: commission ? "pending" : "none",

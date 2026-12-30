@@ -11,11 +11,15 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // ---- planos travados + CORS + json (planos) ----
 // Planos travados no servidor. Nunca confiar em preço vindo do navegador.
-const PLANS: Record<string, { name: string; price_cents: number; duration_months: number }> = {
-  mensal: { name: "Mensal", price_cents: 999, duration_months: 1 },
-  trimestral: { name: "Trimestral", price_cents: 2690, duration_months: 3 },
-  semestral: { name: "Semestral", price_cents: 4990, duration_months: 6 },
-  anual: { name: "Anual", price_cents: 8990, duration_months: 12 },
+// price_cents = base do dono (venda direta); reseller_price_cents = venda
+// pelo link do revendedor aprovado. Diferença = lucro dele, repassado pelo
+// dono no Pix cadastrado (comissão nasce pendente no pagamento aprovado).
+const PLANS: Record<string, { name: string; price_cents: number;
+  reseller_price_cents: number; duration_months: number }> = {
+  mensal: { name: "Mensal", price_cents: 999, reseller_price_cents: 1899, duration_months: 1 },
+  trimestral: { name: "Trimestral", price_cents: 2690, reseller_price_cents: 4999, duration_months: 3 },
+  semestral: { name: "Semestral", price_cents: 4990, reseller_price_cents: 8999, duration_months: 6 },
+  anual: { name: "Anual", price_cents: 8990, reseller_price_cents: 15999, duration_months: 12 },
 };
 const cors = {
   "Access-Control-Allow-Origin": (((globalThis as any).Deno?.env.get("PUBLIC_URL") ?? "*").replace(/\/$/,"").replace(/(https?:\/\/[^/]+).*/,"$1")),
@@ -185,9 +189,11 @@ async function handleCheckout(req: Request): Promise<Response> {
       .eq("code", code).eq("status", "approved").maybeSingle();
     if (r && r.user_id !== user.id) { resellerId = r.id; ref = code; }
   }
+  // Via revendedor cobra o preço de revenda; direto, a base do dono.
+  const amountCents = resellerId ? plan.reseller_price_cents : plan.price_cents;
   const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
   const { data: order, error } = await admin.from("orders").insert({
-    user_id: user.id, plan_id, expected_cents: plan.price_cents, currency: "BRL",
+    user_id: user.id, plan_id, expected_cents: amountCents, currency: "BRL",
     reseller_id: resellerId, ref_code: ref, payment_method: payMethod,
     payer_email: user.email ?? null, expires_at: expiresAt.toISOString(),
   }).select().single();
@@ -201,7 +207,7 @@ async function handleCheckout(req: Request): Promise<Response> {
     // (tópico Order), sem notification_url por cobrança.
     const r = await mpCreateOrder(headers, {
       body: buildPixOrderPayload({
-        orderId: order.id, amountCents: plan.price_cents,
+        orderId: order.id, amountCents,
         payerEmail, mode: gate.mode,
         description: `MaxFlix TV ${plan.name}`,
       }),
@@ -229,7 +235,8 @@ async function handleCheckout(req: Request): Promise<Response> {
       provider_status: tx.status, qr_code: tx.qr_code,
       qr_code_base64: tx.qr_code_base64, ticket_url: tx.ticket_url,
       expires_at: expiresAt.toISOString(),
-      amount_cents: plan.price_cents, mode: gate.mode });
+      amount_cents: amountCents, base_cents: plan.price_cents,
+      reseller_profit_cents: amountCents - plan.price_cents, mode: gate.mode });
   }
 
   const cardToken = String(card_token ?? "").trim();
@@ -240,7 +247,7 @@ async function handleCheckout(req: Request): Promise<Response> {
   }
   const r = await mpCreateOrder(headers, {
     body: buildCardOrderPayload({ orderId: order.id,
-      amountCents: plan.price_cents, payerEmail, description: `MaxFlix TV ${plan.name}`,
+      amountCents, payerEmail, description: `MaxFlix TV ${plan.name}`,
       cardToken, paymentMethodId, installments }),
   });
   if (!r) { await admin.from("orders").update({ state: "rejected",
@@ -260,7 +267,9 @@ async function handleCheckout(req: Request): Promise<Response> {
   await admin.from("orders").update({ provider_payment_id: tx.providerOrderId,
     provider_status: tx.status, status_detail: tx.statusDetail }).eq("id", order.id);
   return json({ method: "card", order_id: order.id, status: tx.status,
-    status_detail: tx.statusDetail, mode: gate.mode });
+    status_detail: tx.statusDetail, amount_cents: amountCents,
+    base_cents: plan.price_cents,
+    reseller_profit_cents: amountCents - plan.price_cents, mode: gate.mode });
 }
 
 Deno.serve(async (req) => {

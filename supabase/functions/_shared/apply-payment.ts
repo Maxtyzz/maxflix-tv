@@ -55,16 +55,14 @@ export async function applyPayment(admin: Admin, pay: PayLike) {
         updated_at: new Date().toISOString(),
       }, { onConflict: "user_id" });
     }
-    let percent = 0;
-    if (order.reseller_id) {
-      const { data: r } = await admin.from("resellers").select("percent_override,status")
-        .eq("id", order.reseller_id).maybeSingle();
-      const { data: cfg } = await admin.from("settings").select("value")
-        .eq("key", "reseller_percent").maybeSingle();
-      if (r?.status === "approved")
-        percent = Math.min(90, Math.max(0, r.percent_override ?? Number(cfg?.value ?? 30)));
-    }
-    const commission = Math.round(order.expected_cents * percent / 100);
+    // Lucro do revendedor = preço de revenda cobrado - preço base do dono.
+    // O pedido só nasceu com reseller_id se ele estava aprovado no checkout,
+    // então o lucro é honrado mesmo se o cadastro mudar depois. Repasse é
+    // manual no Pix cadastrado: nasce "pending", admin marca pago ao pagar.
+    const commission = order.reseller_id
+      ? Math.max(0, order.expected_cents - plan.price_cents) : 0;
+    const percent = commission && order.expected_cents
+      ? Math.round(commission * 100 / order.expected_cents) : 0;
     const { data: authUser } = await admin.auth.admin.getUserById(order.user_id);
     await admin.from("purchases").upsert({
       order_id: order.id, user_id: order.user_id,
@@ -72,7 +70,7 @@ export async function applyPayment(admin: Admin, pay: PayLike) {
       plan_id: order.plan_id, amount_cents: order.expected_cents,
       fee_cents, net_cents, payment_method: patch.payment_method,
       provider_status: pay.status ?? "approved",
-      reseller_id: percent ? order.reseller_id : null, ref_code: order.ref_code,
+      reseller_id: commission ? order.reseller_id : null, ref_code: order.ref_code,
       reseller_percent: percent, commission_cents: commission,
       owner_cents: order.expected_cents - commission, status: "paid",
       commission_status: commission ? "pending" : "none",

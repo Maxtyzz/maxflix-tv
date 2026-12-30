@@ -49,7 +49,10 @@ export function validatePayment(pay: PayLike, order: OrderLike, collectorId = ""
   if (String(pay.external_reference ?? "") !== order.id) return "reference_mismatch";
   if (Math.round(Number(pay.transaction_amount) * 100) !== order.expected_cents)
     return "amount_mismatch";
-  if (order.expected_cents !== plan.price_cents) return "plan_price_mismatch";
+  // Direto cobra a base; via revendedor aprovado cobra o preço de revenda
+  // (diferença = lucro dele). Qualquer outro valor é divergência.
+  const expected = order.reseller_id ? plan.reseller_price_cents : plan.price_cents;
+  if (order.expected_cents !== expected) return "plan_price_mismatch";
   if (pay.currency_id !== "BRL" || (order.currency && order.currency !== "BRL"))
     return "currency_mismatch";
   if (collectorId && String(pay.collector_id ?? "") !== String(collectorId))
