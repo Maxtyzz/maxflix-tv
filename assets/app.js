@@ -19,10 +19,10 @@ async function loadPlans() {
     .order("duration_months");
   const grid = $("#plan-grid");
   grid.innerHTML = (data || []).map((p) => `
-    <article class="plan"><h3>${esc(p.name)}</h3>
+    <article class="plan ${p.duration_months===12?"featured":""}">${p.duration_months===12?'<span class="ribbon">★ Melhor economia</span>':p.duration_months>1?'<span class="ribbon soft">Economize</span>':""}<h3>${esc(p.name)}</h3>
     <div class="price">${money(p.price_cents)}</div>
     <p>${p.duration_months} ${p.duration_months > 1 ? "meses" : "mês"} de acesso</p>
-    <button class="btn" data-plan="${esc(p.id)}">Assinar</button></article>`).join("");
+    <button class="btn" data-plan="${esc(p.id)}">QUERO ASSINAR</button></article>`).join("");
   grid.querySelectorAll("[data-plan]").forEach((b) =>
     b.onclick = () => checkout(b.dataset.plan));
 }
