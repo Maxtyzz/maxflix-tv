@@ -515,8 +515,18 @@ function inferKind(i) {
   if (/filme|movie|movies|cinema|vod/.test(t)) return "movie";
   return i.kind || "channel";
 }
+// Canais adultos da lista (Adultos/XXX +18/OnlyFans/Privacy): ficam
+// fora da guia/busca/favoritos ate desbloquear com o PIN +18 (mesmo
+// PIN da area adulta, sessao validada no servidor). A entrega da URL
+// tambem exige a sessao (entregar-material devolve adult_locked).
+const ADULT_CHANNEL_RE = /(adultos?|xxx|\+18|onlyfans|privacy)/i;
+function isAdultChannel(i) {
+  return !!i && (i.kind === "channel" || !i.kind) &&
+    ADULT_CHANNEL_RE.test(`${i.category || ""} ${i.group_name || ""}`);
+}
 function normalizeChannel(i) {
-  return { ...i, display_name: cleanDisplayName(i.name),
+  return { ...i, adult: isAdultChannel(i),
+    display_name: cleanDisplayName(i.name),
     logo_url: cleanLogoUrl(i.logo_url) || null,
     category: normalizeCategory(i.category, i.name, i.group_name || ""),
     kind: inferKind(i), availability: i.availability || "unknown",
@@ -681,6 +691,7 @@ function dedupeChannels(list) {
       logo_url: best.logo_url || sources.find((x) => x.logo_url)?.logo_url || null,
       epg: (best.epg && best.epg.length) ? best.epg
         : sources.find((x) => x.epg && x.epg.length)?.epg || [],
+      adult: sources.some((x) => x.adult),
       accessible: sources.some((x) => x.accessible),
       demo_enabled: sources.some((x) => x.demo_enabled),
       availability: sources.some((x) => x.availability === "online") ? "online"
@@ -915,8 +926,11 @@ function deliverMaterial(id) {
   const key = String(id), hit = deliveryCache.get(key);
   if (hit && hit.exp > Date.now()) return hit.promise;
   const promise = (async () => {
-    try { return await fn("entregar-material", { material_id: id }); }
+    try { return await fn("entregar-material", { material_id: id,
+        ...(adultToken ? { adult_session_token: adultToken } : {}) }); }
     catch (e) {
+      // Canal adulto sem PIN: nem admin contorna pela rota reserva.
+      if (/adult_locked/.test(e.message || "")) throw e;
       if (!isAdmin()) throw e;
       const { data } = await supa.rpc("admin_material_url", { p_id: id });
       if (!data) throw e;
@@ -931,6 +945,7 @@ function deliverMaterial(id) {
 let prefetchTimer = null;
 function prefetchChannel(item) {
   if (!item || item.demo || item.accessible === false) return;
+  if ((item.adult || item.raw?.adult) && !adultToken) return;
   clearTimeout(prefetchTimer);
   prefetchTimer = setTimeout(() => {
     const src = orderedSources(item.raw || item)[0];
@@ -1451,6 +1466,9 @@ function bindCatalog(root = document) {
   root.querySelectorAll("[data-cat-id]").forEach(b => b.onclick = () => playItem(b.dataset.catId));
 }
 async function playItem(id) {
+  const known = catalog.find((c) => String(c.id) === String(id));
+  if (known?.adult && !adultToken)
+    return openAdultPinModal(() => playItem(id));
   if (route() === "canais" && $("#channel-player")) return playChannelInline(id);
   location.hash = "#/cliente";
   setTimeout(async () => {
@@ -1622,8 +1640,12 @@ function mountCatalog(kind) {
   let shownLimit = 200; // guia desenha 200 por vez (antes 800 de uma vez)
   if (pendingSearch) { $("#cat-search").value = pendingSearch; pendingSearch = ""; }
 
+  const ADULT_GUIDE = "🔞 Adultos";
+  const visibleEntries = () => entries.filter((e) => adultToken || !e.adult);
   const guides = () => ["Todos", "Favoritos", "Demonstração",
-    ...new Set(catalogItems.map((i) => i.category).filter(Boolean))];
+    ...new Set(visibleEntries().filter((e) => !e.demo)
+      .map((e) => e.category).filter(Boolean)),
+    ...(entries.some((e) => e.adult) ? [ADULT_GUIDE] : [])];
   const entryOf = (uid) => entries.find((e) => e.uid === uid);
   const isFav = (e) => favorites.has(e.uid);
 
@@ -1635,7 +1657,8 @@ function mountCatalog(kind) {
     $("#tv-list").innerHTML = list.map((g) =>
       `<option value="${esc(g)}" ${g === guide ? "selected" : ""}>Lista: ${g === "Todos" ? "Todas" : esc(g)}</option>`).join("");
     $("#tv-guide-label").textContent =
-      guide === "Favoritos" ? "MEUS FAVORITOS"
+      guide === ADULT_GUIDE ? "🔞 ADULTOS +18 — COM SENHA"
+      : guide === "Favoritos" ? "MEUS FAVORITOS"
       : guide === "Demonstração" ? "DEMONSTRAÇÃO GRÁTIS"
       : guide === "Todos" ? "MINHAS LISTAS" : guide.toUpperCase();
     document.querySelectorAll("[data-tv-guide]").forEach((ch) =>
@@ -1653,17 +1676,32 @@ function mountCatalog(kind) {
       ((e.source_count || 1) > 1 ? ` · ${e.source_count} fontes` : "");
   }
   function draw() {
-    entries.forEach((e, i) => { e.number = i + 1;
+    const base = visibleEntries();
+    if (guide === ADULT_GUIDE && !adultToken) {
+      filtered = [];
+      $("#tv-count").textContent = "🔒";
+      $("#tv-total").textContent = "";
+      grid.innerHTML = `<div class="tv-empty"><b>🔞 Canais adultos bloqueados</b>
+        <p>Estes canais só aparecem depois de digitar sua senha (PIN de
+        4 dígitos). Sem a senha, eles não aparecem na lista nem na busca.</p>
+        <p><button class="btn" data-adult-unlock>🔒 Desbloquear com senha</button></p></div>`;
+      grid.querySelector("[data-adult-unlock]").onclick = () =>
+        openAdultPinModal(() => { drawGuides(); draw(); });
+      return;
+    }
+    base.forEach((e, i) => { e.number = i + 1;
       // Texto de busca pronto 1x (normalize+regex por canal a cada
       // tecla/clique era o que travava a guia com centenas de canais).
       if (!e._search) e._search = normTv(
         `${e.display_name || ""} ${e.name} ${e.category} ${e.group_name || ""} ${e.provider || ""}`); });
-    filtered = entries.filter((e) =>
-      (guide === "Todos" || (guide === "Favoritos" ? isFav(e)
-        : guide === "Demonstração" ? e.demo : e.category === guide)) &&
+    filtered = base.filter((e) =>
+      (guide === "Todos" ? !e.adult
+        : guide === ADULT_GUIDE ? e.adult
+        : guide === "Favoritos" ? isFav(e)
+        : guide === "Demonstração" ? e.demo : e.category === guide) &&
       (!query || e._search.includes(query) || String(e.number) === query));
     $("#tv-count").textContent = filtered.length;
-    $("#tv-total").textContent = filtered.length === entries.length ? "" : "/ " + entries.length;
+    $("#tv-total").textContent = filtered.length === base.length ? "" : "/ " + base.length;
     const shown = filtered.slice(0, shownLimit);
     grid.innerHTML = shown.map((e) => `
       <div class="tv-row ${current?.uid === e.uid ? "on" : ""}" data-tv-row="${esc(e.uid)}">
@@ -1693,6 +1731,12 @@ function mountCatalog(kind) {
     });
     grid.querySelectorAll("[data-tv-fav]").forEach((b) =>
       b.onclick = () => toggleFav(entryOf(b.dataset.tvFav)));
+    if (guide === ADULT_GUIDE && adultToken)
+      grid.insertAdjacentHTML("afterbegin",
+        `<p class="tv-more">🔞 Desbloqueado nesta sessão ·
+         <button class="text-btn" data-adult-lock>Bloquear agora</button></p>`);
+    const lockBtn = grid.querySelector("[data-adult-lock]");
+    if (lockBtn) lockBtn.onclick = () => { lockAdult(true); drawGuides(); draw(); };
     const more = grid.querySelector("[data-tv-more]");
     if (more) more.onclick = () => { shownLimit += 400; draw(); };
   }
@@ -1765,6 +1809,8 @@ function mountCatalog(kind) {
   }
   function select(e, play) {
     if (!e) return;
+    if (e.adult && !adultToken)
+      return openAdultPinModal(() => select(e, play));
     const changed = current?.uid !== e.uid;
     current = e; seq++;
     if (changed) { currentSourceId = null; updateSourceBtn(e); }
@@ -1792,6 +1838,8 @@ function mountCatalog(kind) {
     <b>${esc(e.display_name || e.name)}</b><p class="muted">Carregando transmissão…${esc(extra)}</p></div>`;
   async function playEntry(e, { startAfterId = null, wrap = false } = {}) {
     if (!e) return;
+    if (e.adult && !adultToken)
+      return openAdultPinModal(() => playEntry(e, { startAfterId, wrap }));
     if (current?.uid !== e.uid) { select(e, false); }
     const mySeq = ++seq;
     updateInfo(e);
@@ -1866,8 +1914,12 @@ function mountCatalog(kind) {
       showState("");
       $("#tv-play").textContent = video.paused ? "▶" : "⏸";
       if (e.demo && !demoUnlimited()) startDemoTimer(e, mySeq);
-    } catch {
+    } catch (err) {
       if (mySeq !== seq) return;
+      if (/adult_locked/.test(err?.message || "")) {
+        lockAdult(true); deliveryCache.clear();
+        return openAdultPinModal(() => playEntry(e));
+      }
       showState(`<div><h3>Transmissão indisponível agora</h3>
         <p class="muted">${(e.source_count || 1) > 1
           ? `Nenhuma das ${e.source_count} fontes deste canal respondeu.`
@@ -1949,7 +2001,8 @@ function mountCatalog(kind) {
     // (janela de 400 em volta do que esta tocando), sem url nenhuma.
     nativeChannels: (id) => {
       const pool = (filtered.some((e) => !e.demo && String(e.id) === String(id))
-        ? filtered : entries).filter((e) => !e.demo && e.accessible);
+        ? filtered : entries).filter((e) => !e.demo && e.accessible &&
+          (adultToken || !e.adult));
       const idx = pool.findIndex((e) => String(e.id) === String(id));
       if (idx < 0) return [];
       const start = Math.max(0, Math.min(idx - 200, pool.length - 400));
@@ -1967,6 +2020,7 @@ function mountCatalog(kind) {
     // atras do player (sem tocar no video web nem mostrar a guia).
     findChannelItem: (id) => {
       const e = entries.find((x) => !x.demo && String(x.id) === String(id));
+      if (e?.adult && !adultToken) return null;
       return e ? { ...e.raw, kind: "channel", sources: e.sources,
         logo_url: e.logo_url, category: e.category, epg: e.epg,
         accessible: e.accessible } : null;
@@ -2015,6 +2069,7 @@ function mountCatalog(kind) {
       uid: "cat:" + i.id, demo: false, id: i.id, name: i.name,
       display_name: i.display_name || cleanDisplayName(i.name),
       category: i.category, group_name: i.group_name, provider: i.provider,
+      adult: !!i.adult,
       logo_url: i.logo_url || "", accessible: !!i.accessible,
       availability: i.availability, demo_enabled: !!i.demo_enabled,
       demo_seconds: i.demo_seconds, epg: i.epg || [],
@@ -5229,20 +5284,23 @@ async function mountTrialAdmin() {
 
 /* ---------- área +18 separada (PIN backend, catálogo isolado) ---------- */
 let adultToken = null, adultIdleTimer = null, adultRails = [];
+const ADULT_ROUTES = ["adulto", "tv", "canais", "favoritos"];
 function lockAdult(silent) {
   const token = adultToken; adultToken = null; adultRails = [];
+  deliveryCache.clear(); // URL adulta em cache nao sobrevive ao bloqueio
   clearTimeout(adultIdleTimer); adultIdleTimer = null;
   if (token && user) fn("area-adulta", { action: "lock", session_token: token }).catch(() => {});
-  if (!silent && ["adulto","assistir"].includes(route())) render();
+  if (!silent && ADULT_ROUTES.includes(route())) render();
 }
 function armAdultIdle() {
   clearTimeout(adultIdleTimer);
   adultIdleTimer = setTimeout(() => { lockAdult(true);
-    toast("Área +18 bloqueada por inatividade."); if (["adulto","assistir"].includes(route())) render();
+    toast("Canais +18 bloqueados por inatividade.");
+    if (ADULT_ROUTES.includes(route())) render();
   }, 5 * 60 * 1000);
 }
 ["pointerdown","keydown","touchstart"].forEach(ev =>
-  addEventListener(ev, () => { if (adultToken && ["adulto","assistir"].includes(route())) armAdultIdle(); }, { passive: true }));
+  addEventListener(ev, () => { if (adultToken && ADULT_ROUTES.includes(route())) armAdultIdle(); }, { passive: true }));
 function pageAdulto() {
   return `<section class="page wrap section adult-page">
     <div class="section-head"><div class="eyebrow">Área exclusiva · +18</div>
@@ -5254,6 +5312,85 @@ function pageAdulto() {
 const pinField = (name, label) =>
   `<label class="formfield">${label}<input name="${name}" type="password" inputmode="numeric"
     pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="••••"></label>`;
+// Senha dos canais adultos na guia de TV: mesmo PIN pessoal da area
+// +18 (hash no servidor). Primeira vez: confirma maioridade, cria o
+// PIN e ja desbloqueia. Bloqueia ao sair da TV ou apos 5 min parado.
+async function openAdultPinModal(onUnlocked) {
+  if (adultToken) { armAdultIdle(); onUnlocked?.(); return; }
+  if (!user) {
+    openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
+      <h3>Entre para continuar</h3>
+      <p class="muted">Os canais adultos exigem conta, assinatura ativa e
+      sua senha (PIN de 4 dígitos).</p>
+      <button class="btn" id="adult-pin-login">Entrar</button></div>`);
+    $("#adult-pin-login").onclick = () => openAccount("login");
+    return;
+  }
+  openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
+    <h3>🔒 Canais adultos</h3><p class="muted">Conferindo seu acesso…</p></div>`);
+  let st;
+  try { st = await fn("area-adulta", { action: "status" }); }
+  catch {
+    openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
+      <h3>Senha +18 indisponível agora</h3>
+      <p class="muted">Não consegui falar com o servidor da senha. Os canais
+      adultos continuam bloqueados; tente de novo em instantes.</p></div>`);
+    return;
+  }
+  if (!st.entitled) {
+    openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
+      <h3>Assinatura necessária</h3>
+      <p class="muted">Os canais adultos são só para assinante ativo maior
+      de idade, com senha pessoal.</p>
+      <p><a class="btn" href="#/planos" onclick="document.querySelector('#modal').close()">Ver planos</a></p></div>`);
+    return;
+  }
+  const unlockWith = async (pin) => {
+    const r = await fn("area-adulta", { action: "unlock", pin });
+    adultToken = r.session_token; armAdultIdle();
+    $("#modal").close();
+    toast("🔞 Canais adultos desbloqueados. Bloqueia ao sair da TV ou após 5 min parado.");
+    onUnlocked?.();
+  };
+  if (!st.has_pin) {
+    openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
+      <h3>Crie sua senha dos canais adultos</h3>
+      <p class="muted">Confirme sua maioridade e crie um PIN pessoal de
+      4 dígitos. É ele que libera os canais adultos; fica salvo com hash
+      no servidor, nunca em texto puro.</p>
+      <form id="adult-pin-setup">
+      <label class="check"><input type="checkbox" name="age" required>
+        Confirmo que sou maior de 18 anos</label>
+      ${pinField("pin", "Crie seu PIN (4 dígitos)")}${pinField("pin2", "Confirme o PIN")}
+      <button class="btn auth-submit">CRIAR SENHA E DESBLOQUEAR</button></form></div>`);
+    $("#adult-pin-setup").onsubmit = async (e) => { e.preventDefault();
+      const f = new FormData(e.target);
+      if (f.get("pin") !== f.get("pin2")) return toast("Os PINs não conferem.");
+      try {
+        await fn("area-adulta", { action: "setup", age_confirmed: true,
+          pin: f.get("pin"), pin_confirm: f.get("pin2") });
+        await unlockWith(f.get("pin"));
+      } catch (err) { toast("Não foi possível criar a senha: " + err.message); } };
+    return;
+  }
+  openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
+    <h3>Digite sua senha</h3>
+    <p class="muted">PIN de 4 dígitos dos canais adultos. Bloqueia sozinho
+    ao sair da TV ou após 5 minutos sem uso.${st.locked
+      ? " Muitas tentativas: aguarde o desbloqueio ou recupere o PIN na área +18." : ""}</p>
+    <form id="adult-pin-unlock">${pinField("pin", "PIN de 4 dígitos")}
+    <button class="btn auth-submit">DESBLOQUEAR</button></form>
+    <button class="text-btn" id="adult-pin-recover">Esqueci meu PIN</button></div>`);
+  $("#adult-pin-unlock").onsubmit = async (e) => { e.preventDefault();
+    const f = new FormData(e.target);
+    try { await unlockWith(f.get("pin")); }
+    catch (err) {
+      toast(/pin_locked/.test(err.message)
+        ? "PIN bloqueado por tentativas. Aguarde 15 minutos ou recupere."
+        : "PIN incorreto."); } };
+  $("#adult-pin-recover").onclick = () => {
+    $("#modal").close(); location.hash = "#/adulto"; };
+}
 async function mountAdulto() {
   const box = $("#adult-box"); if (!box) return;
   if (!user) { box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
@@ -5620,7 +5757,9 @@ addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredIns
 async function render() {
   stopDemo(); stopTrial(); clearInterval(homeHeroTimer); homeHeroTimer = null;
   const r = route(), app = $("#app");
-  if (r !== "adulto" && !(r === "assistir" && routeParams().get("adulto") === "1") && adultToken) lockAdult(true);
+  if (!ADULT_ROUTES.includes(r) &&
+      !(r === "assistir" && routeParams().get("adulto") === "1") && adultToken)
+    lockAdult(true);
   const activeRoute = { canais: "tv", aplicativos: "download", cliente: "configuracoes" }[r] || r;
   document.querySelectorAll("[data-route]").forEach(a =>
     a.classList.toggle("active", a.dataset.route === activeRoute));
