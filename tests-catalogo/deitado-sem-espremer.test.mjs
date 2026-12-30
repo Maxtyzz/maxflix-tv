@@ -8,5 +8,5 @@ test("deitado altura curta: topo fino e menu lateral, sem espremer", () => {
   assert.match(css, /\.nav\{min-height:48px/);
   assert.match(css, /\.mobile-nav\{left:0;right:auto;top:0;bottom:0;width:66px/);
   assert.match(css, /body\{padding-left:66px\}/);
-  assert.match(sw, /maxflix-v72-deitado-sem-espremer/);
+  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download/);
 });

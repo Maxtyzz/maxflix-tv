@@ -57,5 +57,5 @@ test("proxy pede como navegador/player e nao corta o corpo", () => {
   }
 });
 test("cache novo p/ entrega atualizar", () => {
-  assert.match(sw, /maxflix-v72-deitado-sem-espremer/);
+  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download/);
 });

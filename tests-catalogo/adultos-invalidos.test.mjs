@@ -33,5 +33,5 @@ test("exclusao em lotes: import_items antes de materials", () => {
 });
 
 test("cache novo p/ admin atualizar", () => {
-  assert.match(sw, /maxflix-v(69-transmissao-entrega|70-player-nativo|71-horizontal-pc|72-deitado-sem-espremer)/);
+  assert.match(sw, /maxflix-v(69-transmissao-entrega|70-player-nativo|71-horizontal-pc|72-deitado-sem-espremer|73-cartao-escondido|74-apk-download)/);
 });

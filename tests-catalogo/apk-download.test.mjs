@@ -1,0 +1,21 @@
+import test from "node:test"; import assert from "node:assert"; import fs from "node:fs"; import crypto from "node:crypto";
+const app=fs.readFileSync(new URL("../maxflix-publish/assets/app.js",import.meta.url),"utf8");
+const appHtml=fs.readFileSync(new URL("../maxflix-publish/app.html",import.meta.url),"utf8");
+const sw=fs.readFileSync(new URL("../maxflix-publish/sw.js",import.meta.url),"utf8");
+const b64=Array.from({length:16},(_,i)=>fs.readFileSync(new URL(`../maxflix-publish/downloads/MaxFlix-TV-1.1.1.apk.b64.part${String(i+1).padStart(2,"0")}`,import.meta.url),"utf8")).join("");
+test("download do APK vinculado no site",()=>{
+ assert.match(app,/id="apk-btn"/);
+ assert.match(app,/downloads\/" \+ APK_FILE \+ "\.b64\.part/);
+ assert.match(app,/application\/vnd\.android\.package-archive/);
+ assert.match(appHtml,/id="apk"/);
+ assert.match(appHtml,/downloads\/MaxFlix-TV-1\.1\.1\.apk\.b64\.part/);
+ assert.match(sw,/maxflix-v74-apk-download/);
+ assert.match(sw,/\/downloads\//);
+ assert.doesNotMatch(app,/um APK assinado com chave própria entra aqui quando estiver pronto/);
+});
+test("APK publicado decodifica para o 1.1.1 assinado (hash confere)",()=>{
+ const bytes=Buffer.from(b64.replace(/\s+/g,""),"base64");
+ assert.equal(bytes.subarray(0,2).toString(),"PK"); // APK é zip
+ assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"),
+  "ea39e099716fc7b81da52a3646768e46f4ac488e9eb0641c8e544fa7dcdb6846");
+});
