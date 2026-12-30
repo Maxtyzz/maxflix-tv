@@ -401,7 +401,7 @@ const CAT_ART = { Infantil:["#f59e0b","#ef233c"], Esportes:["#16a34a","#065f46"]
   Internacional:["#0891b2","#164e63"], Filmes:["#EF233C","#450a0a"], "Séries":["#db2777","#500724"] };
 function posterCard(title, sub, cat, locked = true, id = "") {
   const [a, b] = CAT_ART[cat] || CAT_ART.Entretenimento;
-  return `<button class="poster" ${id ? `data-cat-id="${esc(id)}"` : `data-locked="1"`}>
+  return `<button class="poster" title="${esc(title)}" ${id ? `data-cat-id="${esc(id)}"` : `data-locked="1"`}>
     <span class="lock ${locked ? "" : "free-badge"}">${locked ? "🔒 Assinante" : "Grátis"}</span>
     <span class="poster-art" style="background:linear-gradient(155deg,${a},${b})"><span>${esc(title)}</span></span>
     <span class="poster-meta"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button>`;
@@ -2013,7 +2013,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false) 
         metas = sortMetas(metas, sort).slice(0, searching ? 60 : 30);
         if (!metas.length) continue;
         parts[ai] += `<h4>${esc(a.name)}${searching ? "" : anime ? " · Animes" : " · " + esc(c.name || c.id)}</h4><div class="${searching || anime ? "show-grid" : "rail"}">` +
-          metas.map(m => `<button class="poster" data-addon-meta="${esc(a.manifestUrl)}|${esc(c.type)}|${esc(m.id)}">
+          metas.map(m => `<button class="poster" title="${esc(m.name || "")}" data-addon-meta="${esc(a.manifestUrl)}|${esc(c.type)}|${esc(m.id)}">
             <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}" loading="lazy" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
             <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
             <small>${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}</small></div>
@@ -3341,7 +3341,7 @@ async function mountAdultCatalog(box) {
       .filter(x => x.metas.length);
     $("#adult-rails").innerHTML = rails.length ? rails.map(x =>
       `<h4>${esc(x.category)}</h4><div class="rail">` + x.metas.map(m =>
-        `<button class="poster" data-adult-meta="${esc(x.addon_id)}|${esc(x.type)}|${esc(m.id)}">
+        `<button class="poster" title="${esc(m.name || "")}" data-adult-meta="${esc(x.addon_id)}|${esc(x.type)}|${esc(m.id)}">
           <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="" loading="lazy" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
           <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
           <small>${esc(m.year || "")}${m.rating ? " · ★ " + esc(m.rating) : ""}</small></div>
@@ -3437,7 +3437,7 @@ async function mountAdultAdmin() {
 // link de transmissão. A URL só vem do servidor após assinatura ativa;
 // no +18, só após maioridade + PIN (sessão adulta), nunca antes.
 function embedPoster(m, adult) {
-  return `<button class="poster" data-embed-open="${esc(m.id)}" data-embed-adult="${adult ? "1" : ""}">
+  return `<button class="poster" title="${esc(m.title || "")}" data-embed-open="${esc(m.id)}" data-embed-adult="${adult ? "1" : ""}">
     <div class="poster-art">${m.poster_url ? `<img src="${esc(m.poster_url)}" alt="" loading="lazy" onerror="this.remove()">` : `<span>${esc(m.title || "")}</span>`}</div>
     <div class="poster-meta"><b>${esc(m.title || "Sem título")}</b>
     <small>${esc(m.category || "Vídeos")}${m.provider ? " · " + esc(m.provider) : ""}</small></div></button>`;

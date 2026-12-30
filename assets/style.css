@@ -519,3 +519,20 @@ dialog:has(.cine-modal) .close{background:#0009;backdrop-filter:blur(10px)}
   .episode-row img,.episode-thumb-fallback{width:92px}
   .cine-label{width:auto}
 }
+
+/* Cards modernos estilo Stremio: capa 2/3 cheia, título no máx. 2 linhas
+   com reticências (nome gigante de anime não vaza nem estica o card) */
+.poster{display:flex;flex-direction:column;height:100%;background:transparent;border:0;overflow:visible}
+.poster:hover{transform:translateY(-6px)}
+.poster-art{height:auto;aspect-ratio:2/3;width:100%;flex:0 0 auto;border-radius:16px;
+  border:1px solid var(--line);box-shadow:0 16px 40px #0009;transition:.25s}
+.poster:hover .poster-art{border-color:#ef233c99;box-shadow:0 22px 50px #000c,0 0 34px #ef233c33}
+.poster-art span{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.poster-meta{display:block;padding:11px 3px 2px;width:100%}
+.poster-meta b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  font-size:14.5px;line-height:1.3;min-height:2.6em;overflow-wrap:break-word}
+.poster-meta small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.show-meta b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden;line-height:1.3;min-height:2.6em;overflow-wrap:break-word}
+.show-card{display:flex;flex-direction:column;height:100%}
+.show-meta{margin-top:auto}
