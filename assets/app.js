@@ -1334,12 +1334,13 @@ async function loadAdminChannels() {
 }
 async function verifyChannels(ids) {
   try {
-    const r = await fn("verificar-canais", ids?.length ? { ids } : { limit: 200 });
-    toast(`Verificação pronta: ${r.online} online, ${r.offline} offline de ${r.checked}.`);
+    const r = await fn("verificar-canais", ids?.length ? { ids } : { limit: 100 });
+    toast(`Verificação pronta: ${r.online} online, ${r.offline} offline de ${r.checked}.`
+      + (r.partial ? ` Restam ${r.remaining} p/ próxima rodada.` : ""));
     localStorage.setItem("maxflix_channels_checked_at", String(Date.now()));
     return r;
   } catch (e) {
-    toast("Verificação indisponível: publique a Edge Function verificar-canais. " + e.message);
+    toast("Verificação falhou (" + e.message + "). Tente de novo; se repetir, veja os logs da função verificar-canais no Supabase.");
     throw e;
   }
 }
@@ -1420,7 +1421,7 @@ async function mountImportAdmin(container) {
       b.disabled = true; b.textContent = "Revalidando…";
       try { const r = await fn("verificar-canais", { import_item_id: b.dataset.impRevalidate });
         toast(`${r.name}: ${IMPORT_STATUS[r.status] || r.status}. ${r.reason}`);
-      } catch (e) { toast("Revalidação indisponível: publique verificar-canais. " + e.message); }
+      } catch (e) { toast("Revalidação falhou (" + e.message + "). Tente de novo."); }
       mountAdminChannels(); });
     listEl.querySelectorAll("[data-imp-approve]").forEach(b => b.onclick = async () => {
       const item = items.find(x => x.id === b.dataset.impApprove); if (!item) return;
@@ -1924,12 +1925,12 @@ function adminPanelHTML() {
     </div>
 
     <div class="admin-tab" id="admin-tab-m3u">
-      <h4>Colocar lista M3U</h4>
-      <p class="muted">Cole a <b>URL da lista</b>, envie o <b>arquivo .m3u</b> ou cole o <b>conteúdo</b>. Quem comprar já vê a lista liberada, sem você mandar nada.</p>
+      <h4>Colocar listas M3U (várias ao mesmo tempo)</h4>
+      <p class="muted">Cole <b>várias URLs</b> (uma por linha), envie <b>vários arquivos .m3u</b> e/ou cole o <b>conteúdo</b> — pode misturar tudo: os canais de <b>todas as listas somam</b> numa importação só, sem duplicar. Canal igual em mais de uma lista aparece uma vez só na grade, o que roda melhor (online). Quem comprar já vê liberado, sem você mandar nada.</p>
       <form id="upload-form">
-      <label>URL da lista M3U<input name="list_url" type="url" placeholder="https://.../lista.m3u"></label>
-      <label>Ou arquivo .m3u / .json<input type="file" name="file" accept=".m3u,.m3u8,.json"></label>
-      <label>Ou cole o conteúdo da lista<textarea name="list_text" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1,Canal...&#10;https://..."></textarea></label>
+      <label>URLs das listas M3U (uma por linha)<textarea name="list_urls" rows="3" placeholder="https://.../lista1.m3u&#10;https://.../lista2.m3u"></textarea></label>
+      <label>E/ou arquivos .m3u / .json (pode selecionar vários)<input type="file" name="file" accept=".m3u,.m3u8,.json" multiple></label>
+      <label>E/ou cole o conteúdo de uma lista<textarea name="list_text" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1,Canal...&#10;https://..."></textarea></label>
       <label>Fornecedor licenciado<input name="provider" maxlength="120" placeholder="Ex.: nome do fornecedor autorizado"></label>
       <label>URL do EPG XMLTV (opcional)<input name="epg_url" type="url" placeholder="https://.../epg.xml"></label>
       <label>Acesso padrão dos canais<select name="access_level">
@@ -1951,7 +1952,7 @@ function adminPanelHTML() {
       <label class="check"><input type="checkbox" name="verify_after"> Verificar transmissões após importar (marca indisponíveis)</label>
       <div id="import-report-slot"></div>
       <label class="check"><input type="checkbox" name="replace"> Substituir lista atual</label>
-      <button class="btn" style="margin-top:14px">Importar canais</button>
+      <button class="btn" style="margin-top:14px">Importar todas as listas</button>
       <span class="muted" id="upload-status"></span></form>
     </div>
 
@@ -2197,21 +2198,37 @@ async function mountCliente() {
   }
   const up = $("#upload-form");
   if (up) up.onsubmit = async (e) => {
-    e.preventDefault(); const f = new FormData(up); const file = f.get("file");
+    e.preventDefault(); const f = new FormData(up);
     const status = $("#upload-status");
     try {
-      let content = String(f.get("list_text") || "").trim(), filename = "lista.m3u";
-      if (!content && file && file.size) { content = await file.text(); filename = file.name; }
-      const url = String(f.get("list_url") || "").trim();
-      if (!content && url) {
-        if (status) status.textContent = " Baixando a lista da URL…";
-        const resp = await fetch(url);
-        if (!resp.ok) throw new Error("a URL respondeu " + resp.status);
-        content = await resp.text();
-        filename = (url.split("/").pop() || "lista.m3u").split("?")[0] || "lista.m3u";
-        if (!/\.(m3u8?|json)$/i.test(filename)) filename += ".m3u";
-      }
-      if (!content) return toast("Cole a URL, envie o arquivo ou cole o conteúdo da lista.");
+      // Várias listas AO MESMO TEMPO: URLs (uma por linha) + vários
+      // arquivos + conteúdo colado, tudo somando numa importação só.
+      const urls = String(f.get("list_urls") || "").split(/\r?\n/)
+        .map(u => u.trim()).filter(Boolean).slice(0, 20);
+      const files = f.getAll("file").filter(x => x && x.size).slice(0, 20);
+      const pasted = String(f.get("list_text") || "").trim();
+      if (!urls.length && !files.length && !pasted)
+        return toast("Cole as URLs, envie os arquivos ou cole o conteúdo das listas.");
+      if (status) status.textContent =
+        ` Baixando/lendo ${urls.length + files.length + (pasted ? 1 : 0)} lista(s)…`;
+      const settled = await Promise.allSettled([
+        ...urls.map(async (url) => {
+          const resp = await fetch(url);
+          if (!resp.ok) throw new Error(url + " respondeu " + resp.status);
+          let filename = (url.split("/").pop() || "lista.m3u").split("?")[0] || "lista.m3u";
+          if (!/\.(m3u8?|json)$/i.test(filename)) filename += ".m3u";
+          return { filename, content: await resp.text() }; }),
+        ...files.map(async (file) =>
+          ({ filename: file.name, content: await file.text() })),
+        ...(pasted ? [Promise.resolve({ filename: "lista-colada.m3u", content: pasted })] : []),
+      ]);
+      const lists = settled.filter(x => x.status === "fulfilled")
+        .map(x => x.value).filter(l => l.content.trim());
+      const failed = settled.filter(x => x.status === "rejected")
+        .map(x => x.reason?.message || "falha ao baixar");
+      if (!lists.length) throw new Error(failed.join(" · ") || "nenhuma lista legível");
+      if (failed.length) toast("Não baixou: " + failed.join(" · ") +
+        " — importando as demais.");
       const openRights = () => { ["import-advanced", "distribution-rights"]
         .forEach(id => { const d = document.getElementById(id); if (d) d.open = true; }); };
       if (f.get("rights") === "on" && !String(f.get("license_note") || "").trim()) {
@@ -2227,15 +2244,22 @@ async function mountCliente() {
         openRights();
         return toast("A licença reutilizada é de outro fornecedor. Informe o fornecedor dela ou uma nova nota de licença.");
       }
-      const count = (content.match(/#EXTINF/g) || []).length;
-      if (status) status.textContent = count ? ` Importando ${count} canais…` : " Importando…";
+      const count = lists.reduce((n, l) =>
+        n + (l.content.match(/#EXTINF/g) || []).length, 0);
+      if (status) status.textContent = count
+        ? ` Importando ${lists.length} lista(s), ${count} canais…` : " Importando…";
       let r, fallbackReport = null;
-      try { r = await fn("subir-lista", { filename, content,
+      try { r = await fn("subir-lista", { lists,
+        filename: lists[0].filename, content: lists[0].content,
         rights_confirmed: f.get("rights") === "on", license_note: f.get("license_note"), replace: f.get("replace") === "on",
         provider: f.get("provider"), epg_url: f.get("epg_url"),
         access_level: f.get("access_level"), demo_seconds: Number(f.get("demo_seconds")) || 60 }); }
       catch {
-        const classified = parseM3UReport(content, f.get("rights") === "on");
+        // Fallback local: junta as listas M3U (cabeçalhos repetidos são
+        // ignorados pelo parser) e classifica tudo de uma vez.
+        const classified = parseM3UReport(
+          lists.filter(l => !/\.json$/i.test(l.filename))
+            .map(l => l.content).join("\n"), f.get("rights") === "on");
         fallbackReport = { ...classified.summary,
           items: classified.items.map(({ name, category, logo_url, status, reason }) =>
             ({ name, category, logo_url, status, reason })) };
@@ -2267,7 +2291,7 @@ async function mountCliente() {
         const slot = $("#import-report-slot");
         if (slot) { slot.innerHTML = importReportHTML(report); mountImportReport(report); }
         toast(`Importação: ${report.added ?? report.imported} adicionados, ${report.updated || 0} atualizados, ${report.ignored ?? report.excluded} ignorados.`);
-        if (status) status.textContent = ` Relatório: ${report.found} encontrados · ${report.added ?? report.imported} adicionados · ${report.updated || 0} atualizados · ${report.ignored ?? report.excluded} ignorados.`;
+        if (status) status.textContent = ` Relatório${report.lists ? ` (${report.lists} listas)` : ""}: ${report.found} encontrados · ${report.added ?? report.imported} adicionados · ${report.updated || 0} atualizados · ${report.ignored ?? report.excluded} ignorados.`;
         if (f.get("verify_after") === "on" && report.imported)
           verifyChannels().catch(() => {});
       } else {
