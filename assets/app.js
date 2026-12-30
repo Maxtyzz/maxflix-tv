@@ -908,7 +908,7 @@ function authorizedItem(item) {
 const tmdbPoster = (item, size = "w342") => item.poster
   ? (item.poster.startsWith("http") ? item.poster : TMDB_IMG + size + item.poster) : "";
 const tmdbBackdrop = (item) => item.backdrop
-  ? (item.backdrop.startsWith("http") ? item.backdrop : TMDB_IMG + "w780" + item.backdrop)
+  ? (item.backdrop.startsWith("http") ? item.backdrop : TMDB_IMG + "w1280" + item.backdrop)
   : tmdbPoster(item, "w500");
 function showcaseCard(item) {
   const auth = authorizedItem(item);
