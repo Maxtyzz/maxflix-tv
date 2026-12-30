@@ -153,7 +153,18 @@ test("backend aceita lists[] e frontend manda várias de uma vez", () => {
   assert.match(app, /multiple/);
   assert.match(app, /Promise\.allSettled/);
   // várias listas: uma por vez por dentro, somando o relatório
-  assert.match(app, /fn\("subir-lista", \{ lists: \[lists\[li\]\]/);
+  // lista grande vai em lotes de 400, sem duplicar content no payload
+  assert.match(app, /chunkList/);
+  assert.match(app, /blocks\.length <= 400/);
+  assert.match(app, /lists: \[\{ filename: job\.filename, content: job\.content \}\]/);
+  assert.doesNotMatch(app, /content: lists\[li\]\.content/);
+  // erro da Edge Function mostra motivo real, nunca só "non-2xx"
+  assert.match(app, /j\.detail/);
+  assert.match(app, /respondeu HTTP/);
+  for (const src of [fn, bundle]) {
+    assert.match(src, /handleImport/);
+    assert.match(src, /error: "import_failed"/);
+  }
   // substituir seguro: backend não apaga antes de gravar os novos
   for (const src of [fn, bundle]) {
     assert.doesNotMatch(src, /delete\(\)\.neq\("id"/);
@@ -182,7 +193,7 @@ test("pendentes: cadastrado invisível, licença por fornecedor em lote", () => 
   // grade/entrega/verificação respeitam o pendente sem travar o técnico
   const catalogo = readFileSync(new URL(
     "../supabase/functions/catalogo/index.ts", import.meta.url), "utf8");
-  assert.match(catalogo, /import_status !== "pending_authorization"/);
+  assert.match(catalogo, /!\(i\.import_status === "pending_authorization" && !i\.rights_verified_at\)/);
   const entregar = readFileSync(new URL(
     "../supabase/functions/entregar-material/index.ts", import.meta.url), "utf8");
   assert.match(entregar, /error: "pending_authorization" \}, 403/);
@@ -195,10 +206,34 @@ test("pendentes: cadastrado invisível, licença por fornecedor em lote", () => 
   assert.match(app, /Aprovar licença e publicar pendentes do fornecedor/);
   assert.match(app, /imp-license-reuse/);
   assert.match(app, /from\("materials"\)\.update\(patch\)\.eq\("id", matId\)/);
-  assert.match(app, /i\.import_status !== "pending_authorization" && i\.enabled !== false/);
+  assert.match(app, /!\(i\.import_status === "pending_authorization" && !i\.rights_verified_at\)/);
   const mig = readFileSync(new URL(
     "../supabase/migrations/20261230_pendentes_autorizacao.sql", import.meta.url), "utf8");
   assert.match(mig, /admin_approve_pending/);
   assert.match(mig, /import_status <> 'pending_authorization'/);
   assert.match(mig, /license_note_required/);
+});
+
+test("licença simplificada: uma autorização por fornecedor, nota opcional", () => {
+  const fn = readFileSync(new URL(
+    "../supabase/functions/subir-lista/index.ts", import.meta.url), "utf8");
+  const app = readFileSync(new URL(
+    "../maxflix-publish/assets/app.js", import.meta.url), "utf8");
+  const mig = readFileSync(new URL(
+    "../supabase/migrations/20261230_licenca_fornecedor.sql", import.meta.url), "utf8");
+  // nota não é mais obrigatória em nenhum caminho
+  assert.doesNotMatch(fn, /license_note_required/);
+  assert.doesNotMatch(app, /preencha a nota de licença/);
+  // autorização única por fornecedor, associada automaticamente
+  assert.match(fn, /from\("provider_licenses"\)/);
+  assert.match(fn, /providerAuthorized/);
+  assert.match(mig, /create table if not exists public\.provider_licenses/);
+  assert.match(mig, /admin_set_provider_license/);
+  assert.match(mig, /p_license_note text default ''/);
+  // autorizado não some por status antigo; publica se compatível
+  assert.match(mig, /rights_verified_at is not null\n   and import_status = 'pending_authorization'/);
+  assert.match(app, /!\(i\.import_status === "pending_authorization" && !i\.rights_verified_at\)/);
+  // admin vê todos, sem dedupe nem corte
+  assert.match(app, /adminChannels = \(data \|\| \[\]\)\.map\(normalizeChannel\)/);
+  assert.doesNotMatch(app, /provider \|\| ""\)\)\.toLowerCase\(\)\.includes\(q\)\)\s*\.slice/);
 });

@@ -22,7 +22,7 @@ Deno.serve(async (req) => {
     }
   }
   const cols = "id,name,group_name,logo_url,enabled,tvg_id,epg_id,category,kind,provider," +
-    "availability,last_checked_at,demo_enabled,demo_seconds,access_level,sort_order,import_status";
+    "availability,last_checked_at,demo_enabled,demo_seconds,access_level,sort_order,import_status,rights_verified_at";
   // Paginado 1000/lote: sem isso o PostgREST corta a grade em 1000 canais.
   const fetchAll = async (select: string, legacy: boolean) => {
     const all: Record<string, unknown>[] = [];
@@ -47,7 +47,8 @@ Deno.serve(async (req) => {
   // ele gerencia pendentes no painel). enabled=false já barra; o filtro
   // de import_status é defesa em profundidade se algo ativar na mão.
   const list = (items ?? []).filter((i: Record<string, unknown>) =>
-    i.import_status !== "pending_authorization" &&
+    // Autorizado (rights_verified_at) nunca some por status antigo.
+    !(i.import_status === "pending_authorization" && !i.rights_verified_at) &&
     (isAdmin || i.access_level === undefined || ["subscriber", "free"].includes(String(i.access_level))));
   // EPG agora/a seguir por epg_id
   const now = new Date().toISOString();

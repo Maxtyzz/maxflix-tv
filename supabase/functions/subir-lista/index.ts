@@ -9,10 +9,13 @@ import { mergeReports, normalizeUrl, parseJsonReport, parseM3uReport, summarize 
 // CADASTRADO em materials (enabled=false, import_status=
 // pending_authorization), invisível ao cliente e sem reprodução, para
 // interface/categorias/EPG/verificação não travarem por licença. Só
-// publica (enabled=true) com direitos confirmados + nota de licença
-// (uma por fornecedor, reutilizável). Importação pendente nunca rebaixa
+// publica (enabled=true) com autorização do fornecedor (uma por
+// fornecedor, reutilizável; nota de licença é opcional). Importação pendente nunca rebaixa
 // nem apaga canal já autorizado.
-Deno.serve(async (req) => {
+// Sem try/catch, qualquer exceção virava 500 em texto puro e o painel
+// mostrava só "Edge Function returned a non-2xx status code", sem o
+// motivo. Agora o erro real volta em JSON (error/detail) para o toast.
+const handleImport = async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
   const auth = req.headers.get("Authorization") ?? "";
@@ -26,9 +29,31 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => ({}));
   const { filename, content, rights_confirmed, license_note, replace,
     provider, epg_url, access_level, demo_seconds } = body;
-  const rights = rights_confirmed === true;
-  if (rights && !String(license_note ?? "").trim())
-    return json({ error: "license_note_required" }, 400);
+  // Licença simplificada: nota NÃO é obrigatória (nem por canal, nem na
+  // importação). Vale UMA autorização por fornecedor: se já existe
+  // licença válida cadastrada p/ ele, os canais dele publicam sozinhos;
+  // confirmar direitos cadastra/atualiza essa autorização do fornecedor.
+  const rightsDeclared = rights_confirmed === true;
+  const providerNameEarly = String(provider ?? "").trim().slice(0, 120);
+  let providerLicenseNote = "";
+  let providerAuthorized = false;
+  if (providerNameEarly) {
+    const { data: lic } = await admin.from("provider_licenses")
+      .select("license_note,valid")
+      .eq("provider_key", providerNameEarly.toLowerCase()).maybeSingle();
+    if (lic?.valid) { providerAuthorized = true;
+      providerLicenseNote = String(lic.license_note ?? ""); }
+  }
+  const rights = rightsDeclared || providerAuthorized;
+  const effectiveNote = String(license_note ?? "").trim().slice(0, 500) ||
+    providerLicenseNote;
+  if (rightsDeclared && providerNameEarly) {
+    await admin.from("provider_licenses").upsert({
+      provider_key: providerNameEarly.toLowerCase(),
+      provider: providerNameEarly, license_note: effectiveNote,
+      valid: true, updated_at: new Date().toISOString() },
+      { onConflict: "provider_key" });
+  }
   // Uma lista (filename/content, formato antigo) OU várias ao mesmo tempo
   // (lists: [{filename, content}]): todas somam numa importação só.
   const rawLists = Array.isArray(body.lists) && body.lists.length
@@ -93,7 +118,10 @@ Deno.serve(async (req) => {
   const rowByUrl = new Map<string, Record<string, unknown>>();
   for (const e of toWrite) {
     const prev = existingByUrl.get(e.url);
-    const pending = e.status === "pending_authorization";
+    // Canal já autorizado (rights_verified_at) nunca fica invisível por
+    // status pendente antigo: publica de novo automaticamente.
+    const pending = e.status === "pending_authorization" &&
+      !prev?.rights_verified_at;
     // Já autorizado/publicado: importação sem direitos NÃO rebaixa,
     // não desativa e não troca a licença — registro preservado.
     if (pending && prev && prev.import_status !== "pending_authorization" &&
@@ -121,7 +149,7 @@ Deno.serve(async (req) => {
         : null,
       rights_verified_at: pending ? null : now,
       license_note: pending ? (prev?.license_note ?? "")
-        : String(license_note ?? "").slice(0, 500) });
+        : (effectiveNote || prev?.license_note || "") });
   }
   const rows = [...rowByUrl.values()];
   const legacyOf = (r: Record<string, unknown>) => ({
@@ -181,7 +209,7 @@ Deno.serve(async (req) => {
     excluded: summary.excluded, duplicates: summary.duplicates,
     incompatible: summary.incompatible, unavailable: summary.unavailable,
     pending_authorization: summary.pending_authorization,
-    rights_confirmed: rights, license_note: String(license_note ?? "").slice(0, 500),
+    rights_confirmed: rights, license_note: effectiveNote,
     created_by: user.id }).select("id").single();
   reportId = report?.id ?? null;
   if (reportId) {
@@ -205,4 +233,9 @@ Deno.serve(async (req) => {
     with_epg_id: items.filter((i) => i.epg_id).length,
     items: items.map((i) => ({ name: i.name, category: i.category,
       logo_url: i.logo_url, status: i.status, reason: i.reason })) });
+};
+Deno.serve(async (req) => {
+  try { return await handleImport(req); }
+  catch (e) { return json({ error: "import_failed",
+    detail: String((e as Error)?.message ?? e).slice(0, 300) }, 500); }
 });
