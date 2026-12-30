@@ -13,7 +13,7 @@ const PLANS: Record<string, { name: string; price_cents: number; duration_months
   anual: { name: "Anual", price_cents: 8990, duration_months: 12 },
 };
 const cors = {
-  "Access-Control-Allow-Origin": (globalThis as any).Deno?.env.get("PUBLIC_URL") ?? "*",
+  "Access-Control-Allow-Origin": (((globalThis as any).Deno?.env.get("PUBLIC_URL") ?? "*").replace(/\/$/,"").replace(/(https?:\/\/[^/]+).*/,"$1")),
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
