@@ -54,13 +54,18 @@ async function fn(name, body = {}) {
     // functions.invoke esconde o corpo do erro ("non-2xx status code");
     // o motivo real (forbidden/save_failed/...) vem em error.context.
     let detail = "";
+    const httpStatus = error.context?.status;
     try { const j = await error.context?.json();
       if (j?.error) detail = j.error + (j.reason ? "/" + j.reason : "")
+        + (j.detail ? ": " + j.detail : "")
         + (j.code ? " (" + j.code + ")" : "")
         + (j.mp_status ? " MP " + j.mp_status : "")
         + (j.mp_code ? " [" + j.mp_code + "]" : "")
         + (j.mp_message ? ": " + j.mp_message : ""); } catch { /* sem corpo JSON */ }
-    throw new Error(detail || error.message || name);
+    if (!detail && httpStatus) detail = name + " respondeu HTTP " + httpStatus +
+      (httpStatus >= 500 ? " (falha no servidor; tente de novo em instantes)" : "");
+    const err = new Error(detail || error.message || name);
+    err.httpStatus = httpStatus; throw err;
   }
   return data;
 }
@@ -3415,15 +3420,60 @@ async function mountCliente() {
       const agg = { found: 0, added: 0, updated: 0, ignored: 0, imported: 0,
         excluded: 0, duplicates: 0, incompatible: 0, unavailable: 0,
         pending_authorization: 0, lists: lists.length, items: [] };
-      for (let li = 0; li < lists.length; li++) {
-        if (status && lists.length > 1)
-          status.textContent = ` Importando lista ${li + 1}/${lists.length} (${lists[li].filename})…`;
-        const part = await fn("subir-lista", { lists: [lists[li]],
-          filename: lists[li].filename, content: lists[li].content,
+      // Lista grande (ex.: 2.861 canais) numa chamada só estourava a Edge
+      // Function e voltava "non-2xx" sem motivo. Agora vai em lotes de
+      // 400 canais, sem duplicar o conteúdo no payload (antes ia em
+      // lists[] E em content), somando o relatório; para ele continua
+      // tudo de uma vez. Falha transitória (5xx/rede) tenta 1 vez mais.
+      const chunkList = (list) => {
+        if (/\.json$/i.test(list.filename)) {
+          try { const d = JSON.parse(list.content);
+            const arr = Array.isArray(d) ? d : null;
+            if (arr && arr.length > 400) { const out = [];
+              for (let i = 0; i < arr.length; i += 400)
+                out.push({ filename: list.filename,
+                  content: JSON.stringify(arr.slice(i, i + 400)) });
+              return out; } } catch { /* JSON inválido: servidor classifica */ }
+          return [list];
+        }
+        const lines = list.content.split(/\r?\n/);
+        const header = lines.find(l => l.trim().startsWith("#EXTM3U")) || "#EXTM3U";
+        const blocks = []; let cur = [];
+        for (const line of lines) {
+          if (line.trim().startsWith("#EXTINF") && cur.length) { blocks.push(cur); cur = []; }
+          if (!line.trim().startsWith("#EXTM3U")) cur.push(line);
+        }
+        if (cur.some(l => l.trim())) blocks.push(cur);
+        if (blocks.length <= 400) return [list];
+        const out = [];
+        for (let i = 0; i < blocks.length; i += 400)
+          out.push({ filename: list.filename,
+            content: header + "\n" + blocks.slice(i, i + 400).flat().join("\n") });
+        return out;
+      };
+      const jobs = lists.flatMap((list, li) =>
+        chunkList(list).map((chunk, ci) => ({ ...chunk, li, ci })));
+      if (f.get("replace") === "on" && jobs.length > 1)
+        toast("Lista grande em lotes: importando sem substituir (nada é apagado).");
+      for (let ji = 0; ji < jobs.length; ji++) {
+        const job = jobs[ji];
+        if (status && jobs.length > 1)
+          status.textContent = ` Importando ${job.filename} — lote ${ji + 1}/${jobs.length}…`;
+        const payload = { lists: [{ filename: job.filename, content: job.content }],
           rights_confirmed: f.get("rights") === "on", license_note: f.get("license_note"),
-          replace: f.get("replace") === "on" && li === 0,
+          // Substituir só em chamada única: em lotes, o 1º lote apagaria
+          // canais que ainda vêm nos lotes seguintes.
+          replace: f.get("replace") === "on" && jobs.length === 1,
           provider: f.get("provider"), epg_url: f.get("epg_url"),
-          access_level: f.get("access_level"), demo_seconds: Number(f.get("demo_seconds")) || 60 });
+          access_level: f.get("access_level"), demo_seconds: Number(f.get("demo_seconds")) || 60 };
+        let part;
+        try { part = await fn("subir-lista", payload); }
+        catch (err) {
+          if (!(err.httpStatus >= 500 || !err.httpStatus)) throw err;
+          if (status) status.textContent = ` Falha transitória (${err.message}); tentando o lote ${ji + 1} de novo…`;
+          await new Promise(r => setTimeout(r, 2000));
+          part = await fn("subir-lista", payload);
+        }
         for (const k of ["found", "added", "updated", "ignored", "imported",
           "excluded", "duplicates", "incompatible", "unavailable",
           "pending_authorization"]) agg[k] += Number(part[k]) || 0;
