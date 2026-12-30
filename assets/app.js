@@ -1463,13 +1463,15 @@ async function mountImportAdmin(container) {
       const item = items.find(x => x.id === b.dataset.impApprove); if (!item) return;
       const note = prompt("Nota de licença/autorização deste canal (obrigatória):", "");
       if (!note?.trim()) return toast("Sem nota de licença, continua pendente e sem reprodução.");
-      const { data: mat, error } = await supa.from("materials").upsert({
+      // insert, não upsert: authenticated não tem SELECT em url (grade
+      // protegida) e ON CONFLICT(url) daria "permission denied".
+      const { data: mat, error } = await supa.from("materials").insert({
         name: item.name, group_name: item.group_name, logo_url: item.logo_url,
         url: item.url, tvg_id: item.tvg_id, epg_id: item.epg_id,
         category: item.category, kind: item.kind, enabled: true,
         access_level: "subscriber", import_status: "imported", block_reason: null,
-        rights_verified_at: new Date().toISOString(), license_note: note.trim() },
-        { onConflict: "url" }).select("id").single();
+        rights_verified_at: new Date().toISOString(), license_note: note.trim() })
+        .select("id").single();
       if (error) return toast("Falha ao liberar: " + error.message);
       await supa.from("import_items").update({ status: "imported", material_id: mat.id,
         reason: "Autorização regularizada pelo admin: " + note.trim(),
@@ -2291,43 +2293,35 @@ async function mountCliente() {
         n + (l.content.match(/#EXTINF/g) || []).length, 0);
       if (status) status.textContent = count
         ? ` Importando ${lists.length} lista(s), ${count} canais…` : " Importando…";
-      let r, fallbackReport = null;
-      try { r = await fn("subir-lista", { lists,
-        filename: lists[0].filename, content: lists[0].content,
-        rights_confirmed: f.get("rights") === "on", license_note: f.get("license_note"), replace: f.get("replace") === "on",
-        provider: f.get("provider"), epg_url: f.get("epg_url"),
-        access_level: f.get("access_level"), demo_seconds: Number(f.get("demo_seconds")) || 60 }); }
-      catch {
-        // Fallback local: junta as listas M3U (cabeçalhos repetidos são
-        // ignorados pelo parser) e classifica tudo de uma vez.
-        const classified = parseM3UReport(
-          lists.filter(l => !/\.json$/i.test(l.filename))
-            .map(l => l.content).join("\n"), f.get("rights") === "on");
-        fallbackReport = { ...classified.summary,
-          items: classified.items.map(({ name, category, logo_url, status, reason }) =>
-            ({ name, category, logo_url, status, reason })) };
-        const items = classified.items.filter(i => i.status === "imported").map(i => ({ ...i,
-          provider: String(f.get("provider") || ""), access_level: f.get("access_level") || "subscriber",
-          demo_seconds: Math.min(3600, Math.max(10, Number(f.get("demo_seconds")) || 60)),
-          availability: "unknown", import_status: "imported", block_reason: null,
-          rights_verified_at: new Date().toISOString(), license_note: f.get("license_note") }));
-        items.forEach(i => { delete i.status; delete i.reason; });
-        if (!items.length) { r = { inserted: 0 }; } else {
-        if (f.get("replace") === "on") await supa.from("materials").delete().neq("id", "00000000-0000-0000-0000-000000000000");
-        let inserted = 0;
-        for (let i = 0; i < items.length; i += 200) {
-          const batch = items.slice(i, i + 200);
-          let { error } = await supa.from("materials").upsert(batch, { onConflict: "url" });
-          if (error) {
-            const legacy = batch.map(({ name, group_name, logo_url, url, enabled,
-              rights_verified_at, license_note }) =>
-              ({ name, group_name, logo_url, url, enabled, rights_verified_at, license_note }));
-            ({ error } = await supa.from("materials").upsert(legacy, { onConflict: "url" }));
-          }
-          if (error) throw error; inserted += batch.length;
-        }
-        r = { inserted }; }
+      // Importação SÓ pela Edge Function (service_role). O fallback antigo
+      // gravava direto em materials como authenticated: esse papel não tem
+      // SELECT na coluna url (proteção da grade), então o UPSERT batia em
+      // "permission denied for table materials" — e, com "substituir"
+      // marcado, o delete direto apagava o catálogo antes de falhar.
+      // Várias listas: manda uma por vez por dentro (payload menor, sem
+      // timeout) e soma os relatórios; para ele continua tudo de uma vez.
+      // "Substituir" vale na 1ª lista (backend só apaga antigos depois de
+      // gravar os novos); as demais somam.
+      const agg = { found: 0, added: 0, updated: 0, ignored: 0, imported: 0,
+        excluded: 0, duplicates: 0, incompatible: 0, unavailable: 0,
+        pending_authorization: 0, lists: lists.length, items: [] };
+      for (let li = 0; li < lists.length; li++) {
+        if (status && lists.length > 1)
+          status.textContent = ` Importando lista ${li + 1}/${lists.length} (${lists[li].filename})…`;
+        const part = await fn("subir-lista", { lists: [lists[li]],
+          filename: lists[li].filename, content: lists[li].content,
+          rights_confirmed: f.get("rights") === "on", license_note: f.get("license_note"),
+          replace: f.get("replace") === "on" && li === 0,
+          provider: f.get("provider"), epg_url: f.get("epg_url"),
+          access_level: f.get("access_level"), demo_seconds: Number(f.get("demo_seconds")) || 60 });
+        for (const k of ["found", "added", "updated", "ignored", "imported",
+          "excluded", "duplicates", "incompatible", "unavailable",
+          "pending_authorization"]) agg[k] += Number(part[k]) || 0;
+        if (Array.isArray(part.items)) agg.items.push(...part.items);
+        if (part.replace_warning)
+          toast("Importado, mas não removeu antigos: " + part.replace_warning);
       }
+      const r = agg, fallbackReport = null;
       const report = r.found ? r : fallbackReport;
       if (report) {
         saveImportReport(report); // enxuto e sem throw: quota não derruba a importação
