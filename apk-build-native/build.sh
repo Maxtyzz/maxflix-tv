@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build do APK MaxFlix TV 1.1.0 (player nativo ExoPlayer).
+# Build do APK MaxFlix TV 1.1.1 (player nativo ExoPlayer).
 # Reusa JDK/SDK locais de ../apk-build/tools e a MESMA chave de assinatura
 # do 1.0.1 (instala por cima). Gradle baixa 1x pra ../apk-build/tools/gradle.
 set -e
@@ -21,9 +21,9 @@ export MAXFLIX_KEY_PASS
 "$GRADLE_HOME/bin/gradle" --no-daemon assembleRelease
 APK=app/build/outputs/apk/release/app-release.apk
 mkdir -p ~/workspace/your_files
-cp "$APK" ~/workspace/your_files/MaxFlix-TV-1.1.0.apk
+cp "$APK" ~/workspace/your_files/MaxFlix-TV-1.1.1.apk
 BT=$ANDROID_HOME/build-tools/34.0.0
-$JAVA_HOME/bin/java -jar $BT/lib/apksigner.jar verify --verbose ~/workspace/your_files/MaxFlix-TV-1.1.0.apk | head -8
-$BT/aapt2 dump badging ~/workspace/your_files/MaxFlix-TV-1.1.0.apk | head -6
-sha256sum ~/workspace/your_files/MaxFlix-TV-1.1.0.apk
-ls -lh ~/workspace/your_files/MaxFlix-TV-1.1.0.apk
+$JAVA_HOME/bin/java -jar $BT/lib/apksigner.jar verify --verbose ~/workspace/your_files/MaxFlix-TV-1.1.1.apk | head -8
+$BT/aapt2 dump badging ~/workspace/your_files/MaxFlix-TV-1.1.1.apk | head -6
+sha256sum ~/workspace/your_files/MaxFlix-TV-1.1.1.apk
+ls -lh ~/workspace/your_files/MaxFlix-TV-1.1.1.apk

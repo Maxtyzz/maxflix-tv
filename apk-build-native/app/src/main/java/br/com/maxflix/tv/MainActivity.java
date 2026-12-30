@@ -1,6 +1,7 @@
 package br.com.maxflix.tv;
 
 import android.app.Activity;
+import android.content.pm.ActivityInfo;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
@@ -32,6 +33,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // APK sempre na horizontal (16:9), nunca 9:16 vertical.
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root = new FrameLayout(this);
         root.setBackgroundColor(0xFF101014);
@@ -50,7 +53,7 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         s.setSupportZoom(false);
-        s.setUserAgentString(s.getUserAgentString() + " MaxFlixTV/1.1.0");
+        s.setUserAgentString(s.getUserAgentString() + " MaxFlixTV/1.1.1");
         web.addJavascriptInterface(new NativeBridge(), "MaxFlixNative");
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
@@ -105,7 +108,7 @@ public class MainActivity extends Activity {
         public boolean isNative() { return true; }
 
         @JavascriptInterface
-        public String version() { return "1.1.0"; }
+        public String version() { return "1.1.1"; }
 
         @JavascriptInterface
         public void play(String payloadJson) {

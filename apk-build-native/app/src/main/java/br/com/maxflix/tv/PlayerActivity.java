@@ -1,6 +1,7 @@
 package br.com.maxflix.tv;
 
 import android.app.Activity;
+import android.content.pm.ActivityInfo;
 import android.app.PictureInPictureParams;
 import android.content.Intent;
 import android.graphics.Color;
@@ -86,6 +87,8 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Player sempre na horizontal (16:9), nunca 9:16 vertical.
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         startedAtMs = System.currentTimeMillis();
         parsePayload(getIntent().getStringExtra(EXTRA_PAYLOAD));
@@ -214,7 +217,7 @@ public class PlayerActivity extends Activity {
 
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(route.userAgent.isEmpty()
-                        ? "MaxFlixTV/1.1.0 (Android) ExoPlayer" : route.userAgent)
+                        ? "MaxFlixTV/1.1.1 (Android) ExoPlayer" : route.userAgent)
                 .setConnectTimeoutMs(12000)
                 .setReadTimeoutMs(20000)
                 .setAllowCrossProtocolRedirects(true);

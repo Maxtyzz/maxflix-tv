@@ -93,25 +93,32 @@ Deno.serve(async (req) => {
     return r;
   };
 
-  let upstream = await fetchUp(target.href);
-  // Canal .ts (Xtream): tenta a variante .m3u8 do mesmo servidor, que o
-  // hls.js toca; se não existir, entrega o .ts original mesmo.
-  if (!u && /\.ts($|\?)/i.test(target.href) &&
-      (!upstream?.ok || !isPlaylist(target.href,
-        upstream.headers.get("content-type") ?? ""))) {
+  // Canal .ts (Xtream): pede a variante .m3u8 ANTES de abrir o .ts.
+  // Abrir o .ts primeiro segurava a unica conexao que o provedor
+  // aceita (stream ao vivo nao termina) e o pedido .m3u8 em seguida
+  // era barrado -- no PC dava "indisponivel", no APK (direto, uma
+  // conexao) tocava. So se a variante nao existir abre o .ts.
+  let upstream = null;
+  let prefetchedPlaylist = null;
+  if (!u && /\.ts($|\?)/i.test(target.href)) {
     const m3u8 = target.href.replace(/\.ts($|\?)/i, ".m3u8$1");
     const alt = await fetchUp(m3u8);
-    if (alt?.ok) {
-      try { await upstream?.body?.cancel(); } catch { /* libera a conexao .ts */ }
-      upstream = alt; target = new URL(m3u8);
+    if (alt?.ok && isPlaylist(m3u8, alt.headers.get("content-type") ?? "")) {
+      const txt = await alt.text().catch(() => "");
+      if (txt.includes("#EXTM3U")) {
+        upstream = alt; target = new URL(m3u8); prefetchedPlaylist = txt;
+      }
+    } else {
+      try { await alt?.body?.cancel(); } catch { /* libera antes do .ts */ }
     }
   }
+  if (!upstream) upstream = await fetchUp(target.href);
   if (!upstream)
     return new Response("fornecedor fora do ar",
       { status: 502, headers: cors });
   const type = upstream.headers.get("content-type") ?? "";
   if (upstream.ok && isPlaylist(target.href, type)) {
-    const text = await upstream.text();
+    const text = prefetchedPlaylist ?? await upstream.text();
     if (text.includes("#EXTM3U")) {
       const self = new URL(req.url);
       const makeUrl = async (absolute: string) => {
