@@ -3,10 +3,30 @@
   "description": "Assinaturas digitais MaxFlix TV",
   "display": "standalone",
   "icons": [
-    { "purpose": "any", "sizes": "any", "src": "assets/favicon.svg", "type": "image/svg+xml" },
-    { "purpose": "any", "sizes": "192x192", "src": "assets/icon-192.png", "type": "image/png" },
-    { "purpose": "any", "sizes": "512x512", "src": "assets/icon-512.png", "type": "image/png" },
-    { "purpose": "maskable", "sizes": "512x512", "src": "assets/icon-maskable-512.png", "type": "image/png" }
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "assets/favicon.svg",
+      "type": "image/svg+xml"
+    },
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "assets/icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "assets/icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "assets/icon-maskable-512.png",
+      "type": "image/png"
+    }
   ],
   "lang": "pt-BR",
   "name": "MaxFlix TV",

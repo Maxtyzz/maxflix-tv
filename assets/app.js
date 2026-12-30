@@ -41,11 +41,52 @@ async function fn(name, body = {}) {
 const withTimeout = (promise, ms, label = "timeout") => Promise.race([promise,
   new Promise((_, r) => setTimeout(() => r(new Error(label)), ms))]);
 const FALLBACK_PLANS = [
-  { id: "mensal", name: "Mensal", price_cents: 999, duration_months: 1 },
-  { id: "trimestral", name: "Trimestral", price_cents: 2690, duration_months: 3 },
-  { id: "semestral", name: "Semestral", price_cents: 4990, duration_months: 6 },
-  { id: "anual", name: "Anual", price_cents: 8990, duration_months: 12 },
+  { id: "mensal", name: "Mensal", price_cents: 999, reseller_price_cents: 1899, duration_months: 1 },
+  { id: "trimestral", name: "Trimestral", price_cents: 2690, reseller_price_cents: 4999, duration_months: 3 },
+  { id: "semestral", name: "Semestral", price_cents: 4990, reseller_price_cents: 8999, duration_months: 6 },
+  { id: "anual", name: "Anual", price_cents: 8990, reseller_price_cents: 15999, duration_months: 12 },
 ];
+// Guia do vendedor: revendedor aprovado define o próprio preço por plano
+// no painel dele, sempre acima da base (mensal acima de R$ 9,99). Cada
+// venda pelo link dele divide 40% revendedor / 60% dono; os 40% nascem
+// pendentes e são repassados no Pix todo último dia do mês. Sem preço
+// próprio salvo, vale o sugerido (reseller_price_cents). Cliente que
+// compra pelo link vira cliente MaxFlix, no nome dele.
+let refPrices = {}; // preços públicos do revendedor do ?ref= (view mínima)
+const validRefPrice = (p, c) => Number.isInteger(Number(c)) &&
+  Number(c) > p.price_cents && Number(c) <= 99900;
+const resellerPrice = (p) => validRefPrice(p, refPrices[p.id])
+  ? Number(refPrices[p.id])
+  : (p.reseller_price_cents
+    || FALLBACK_PLANS.find(x => x.id === p.id)?.reseller_price_cents || p.price_cents);
+const resellerProfit = (p) => Math.round(resellerPrice(p) * 40 / 100);
+const ownerShare = (p) => resellerPrice(p) - resellerProfit(p);
+const refCode = () => localStorage.getItem("maxflix_ref") || "";
+const viaReseller = () => /^[a-z0-9-]{3,30}$/.test(refCode());
+const chargePrice = (p) => viaReseller() ? resellerPrice(p) : p.price_cents;
+async function loadRefPrices() {
+  if (!viaReseller()) return;
+  try {
+    const { data } = await supa.from("reseller_public_prices")
+      .select("code,prices").eq("code", refCode()).maybeSingle();
+    if (data?.prices) { refPrices = data.prices;
+      if (["planos","checkout","inicio","revendedores"].includes(route())) render(); }
+  } catch { /* sem preços públicos: mostra o sugerido, servidor decide */ }
+}
+// Repasse do lucro: todo último dia do mês, no Pix cadastrado.
+const nextPayoutDate = (now = new Date()) =>
+  new Date(now.getFullYear(), now.getMonth() + 1, 0);
+function resellerGuideTable() {
+  return `<div class="compare"><table><tr><th>Plano</th><th>Preço mínimo (base)</th>
+    <th>Preço sugerido de venda</th><th>Seu lucro (40%)</th><th>MaxFlix (60%)</th></tr>
+    ${FALLBACK_PLANS.map(p => `<tr><td>${esc(p.name)}</td><td>acima de ${money(p.price_cents)}</td>
+      <td><b>${money(p.reseller_price_cents)}</b></td><td class="ok"><b>${money(Math.round(p.reseller_price_cents * 40 / 100))}</b></td><td>${money(p.reseller_price_cents - Math.round(p.reseller_price_cents * 40 / 100))}</td></tr>`).join("")}
+    </table></div>
+    <p class="fine"><b>Você coloca o preço que quiser</b> no seu painel, sempre acima da base de cada plano
+    (mensal acima de ${money(999)}). De cada venda pelo seu link, <b>40% é seu</b> e <b>60% é da MaxFlix</b>.
+    Exemplo: mensal a ${money(1899)} — você recebe ${money(760)} e a MaxFlix ${money(1139)}, seu saldo é repassado
+    no Pix cadastrado todo <b>último dia do mês</b>. Quem compra vira <b>cliente MaxFlix</b>, no nome dele.</p>`;
+}
 plans = FALLBACK_PLANS;
 async function loadPlans() {
   try {
@@ -58,11 +99,12 @@ async function loadPlans() {
 }
 const planById = (id) => plans.find(p => p.id === id) || FALLBACK_PLANS.find(p => p.id === id);
 function planCard(p) {
-  const per = Math.round(p.price_cents / p.duration_months);
-  const save = 999 * p.duration_months - p.price_cents;
+  const price = chargePrice(p);
+  const per = Math.round(price / p.duration_months);
+  const save = (viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - price;
   return `<article class="plan ${p.duration_months === 12 ? "featured" : ""}" data-plan-card="${esc(p.id)}" role="button" tabindex="0" aria-label="Assinar plano ${esc(p.name)}">
     ${p.duration_months === 12 ? '<span class="ribbon">Melhor custo-benefício</span>' : save > 0 ? `<span class="ribbon soft">Economize ${money(save)}</span>` : ""}
-    <h3>${esc(p.name)}</h3><div class="price">${money(p.price_cents)}</div>
+    <h3>${esc(p.name)}</h3><div class="price">${money(price)}</div>${viaReseller() ? '<p class="fine">Preço pelo link do revendedor</p>' : ""}
     <p>${p.duration_months} ${p.duration_months > 1 ? "meses" : "mês"} de acesso</p>
     <p class="per">Equivalente a ${money(per)} por mês</p>
     ${save > 0 ? `<p class="save">Economia de ${money(save)}</p>` : ""}
@@ -1006,8 +1048,8 @@ function pagePlanos() {
     <div class="plan-grid" id="plan-grid">${plans.map(planCard).join("")}</div>
     <div class="compare"><table><tr><th>Plano</th><th>Total cobrado</th><th>Por mês</th><th>Economia</th><th>Renovação</th></tr>
     ${plans.map(p => `<tr class="${p.duration_months === 12 ? "best" : ""}"><td>${esc(p.name)}${p.duration_months === 12 ? " ★ Melhor custo-benefício" : ""}</td>
-      <td>${money(p.price_cents)}</td><td>${money(Math.round(p.price_cents / p.duration_months))}</td>
-      <td>${999 * p.duration_months - p.price_cents > 0 ? money(999 * p.duration_months - p.price_cents) : "—"}</td>
+      <td>${money(chargePrice(p))}</td><td>${money(Math.round(chargePrice(p) / p.duration_months))}</td>
+      <td>${(viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - chargePrice(p) > 0 ? money((viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - chargePrice(p)) : "—"}</td>
       <td>Manual, você confirma</td></tr>`).join("")}</table></div>
     <p class="fine center" style="margin-top:16px">Pagamento via Mercado Pago (Pix e cartão). A liberação acontece somente após confirmação verificada do pagamento no servidor.</p>
   </section>`;
@@ -1041,7 +1083,7 @@ function pageDuvidas() {
     ["Existe desconto nos planos maiores?", "Sim. Trimestral R$ 26,90, semestral R$ 49,90 e anual R$ 89,90 custam menos que meses separados."],
     ["Como pago?", "Pelo Mercado Pago, Pix ou cartão, após cadastro. A liberação acontece após confirmação verificada do pagamento no servidor."],
     ["O que acontece quando o acesso vence?", "Novas liberações são bloqueadas e links expiram. Você renova quando quiser, sem cobrança automática escondida."],
-    ["Posso revender?", "Sim. Cadastre-se como revendedor, receba seu link próprio e ganhe comissão em cada venda pelo seu link."],
+    ["Posso revender?", "Sim. No painel do revendedor você define seu preço de venda acima da base (mensal acima de R$ 9,99) e fica com 40% de cada venda pelo seu link; 60% é da MaxFlix. Seu saldo é repassado no Pix todo último dia do mês. Quem compra vira cliente MaxFlix."],
   ];
   return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Perguntas frequentes</div><h2>Ficou com alguma dúvida?</h2></div>
@@ -1059,7 +1101,7 @@ const SUPPORT_LOCAL = [
   [["nao toca","travando","tela preta","sem som"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona), reabra o app e troque de rede. Persistindo, me diga canal e aparelho."],
   [["instalar","aplicativo","android","iphone","smart tv"], "Android (Chrome): menu ⋮ → Instalar aplicativo. iPhone (Safari): Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
-  [["revend","comissao"], "Na aba Revendedores você pega seu link próprio e ganha comissão por venda, repasse no Pix. Cadastro com aprovação do admin."],
+  [["revend","comissao"], "Na aba Revendedores: você define seu preço acima da base (mensal acima de R$ 9,99) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
   [["ola","oi","bom dia","boa tarde","boa noite"], "Olá! Sou o Muse, do suporte da MAXFLIX TV. Ajudo com planos, Pix, cartão, teste grátis, login e canal que não toca. Qual a dúvida?"],
   [["obrigado","obrigada","valeu"], "Por nada! Travou em algo, volta aqui. Bom filme!"],
@@ -1151,17 +1193,22 @@ async function mountSupportAdmin() {
 
 function pageRevendedores() {
   return `<section class="page wrap section"><div class="section-head">
-    <div class="eyebrow">Revendedores</div><h2>Venda e tire seu lucro</h2>
-    <p>Você recebe um link próprio. Cada venda pelo seu link registra seu nome, sua comissão e a parte da MAXFLIX automaticamente; o repasse é feito pelo Pix cadastrado.</p></div>
-    <div class="steps">
+    <div class="eyebrow">Revendedores</div><h2>Guia do vendedor: venda e tire seu lucro</h2>
+    <p>Você recebe um link próprio com preço de revenda. A MaxFlix fica com o preço base,
+    a diferença é seu lucro e o repasse vai para o Pix cadastrado todo último dia do mês. Quem compra pelo seu link
+    vira <b>cliente MaxFlix</b> — conta e assinatura no nome dele, sem você precisar guardar senha de ninguém.</p></div>
+    ${resellerGuideTable()}
+    <div class="steps" style="margin-top:26px">
     <article><span class="step-icon">01</span><h3>Cadastre-se</h3><p>Escolha seu código e sua chave Pix. O admin aprova seu cadastro.</p></article>
-    <article><span class="step-icon">02</span><h3>Divulgue seu link</h3><p>Seu link fica assim: site/?ref=seucodigo. Quem assinar por ele entra na sua conta de vendas.</p></article>
-    <article><span class="step-icon">03</span><h3>Receba sua comissão</h3><p>Acompanhe vendas e saldo no painel do revendedor e receba o repasse no Pix.</p></article></div>
-    <p class="center" style="margin-top:30px"><button class="btn" id="btn-reseller-page">Quero ser revendedor</button></p></section>`;
+    <article><span class="step-icon">02</span><h3>Defina seu preço e divulgue</h3><p>No seu painel você coloca o preço que quiser acima da base. Seu link fica assim: site/?ref=seucodigo e o cliente paga o seu preço.</p></article>
+    <article><span class="step-icon">03</span><h3>Receba seus 40%</h3><p>Cada venda aprovada pelo seu link registra 40% do valor como seu saldo a receber (60% é da MaxFlix); repasse no Pix todo último dia do mês.</p></article></div>
+    <p class="center" style="margin-top:30px"><button class="btn" id="btn-reseller-page">Quero ser revendedor</button>
+    <a class="outline" href="#/revendedor">Abrir painel do revendedor</a></p></section>`;
 }
 function pageCheckout(params) {
   const p = planById(params.get("plano") || "mensal") || FALLBACK_PLANS[0];
-  const save = 999 * p.duration_months - p.price_cents;
+  const price = chargePrice(p);
+  const save = (viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - price;
   return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Checkout</div><h2>Finalizar assinatura</h2>
     <p>Pagamento seguro via Mercado Pago. A liberação acontece somente após confirmação real do pagamento no servidor — nunca só pelo retorno da página.</p></div>
@@ -1172,7 +1219,7 @@ function pageCheckout(params) {
           <button class="pay-method active" data-method="pix">⚡ Pix<br><small>Liberação automática</small></button>
           <button class="pay-method" data-method="card">💳 Cartão<br><small>Sem sair do site</small></button>
         </div>
-        <button class="btn" id="pay-btn" style="width:100%">Gerar Pix · ${money(p.price_cents)}</button>
+        <button class="btn" id="pay-btn" style="width:100%">Gerar Pix · ${money(price)}</button>
         <form id="card-form" hidden>
           <label>Número do cartão<div id="card-number" class="card-field"></div></label>
           <label>Validade<div id="card-expiration" class="card-field"></div></label>
@@ -1180,7 +1227,7 @@ function pageCheckout(params) {
           <label>Nome no cartão<input id="cardholder-name" autocomplete="cc-name"></label>
           <select id="cardholder-doc-type" hidden><option value="CPF">CPF</option></select><label>CPF<input id="cardholder-doc" inputmode="numeric" autocomplete="off"></label>
           <label>Parcelas<select id="card-installments"></select></label>
-          <button class="btn" id="card-pay" style="width:100%">Pagar com cartão · ${money(p.price_cents)}</button>
+          <button class="btn" id="card-pay" style="width:100%">Pagar com cartão · ${money(price)}</button>
         </form>
         <div id="pix-box" hidden>
           <img id="pix-qr" alt="QR Code Pix" width="220" height="220">
@@ -1189,7 +1236,7 @@ function pageCheckout(params) {
           <p class="fine" id="pix-expires"></p>
         </div>
         <div id="pay-status" class="pay-status" hidden></div>
-        <p class="fine">Renovação manual, sem cobrança automática escondida. Pix e cartão conforme disponibilidade da conta Mercado Pago.</p>`
+        ${viaReseller() ? '<p class="fine">Compra pelo link do revendedor <b>' + esc(refCode()) + '</b>: você vira cliente MaxFlix, com conta e assinatura no seu nome.</p>' : ""}<p class="fine">Renovação manual, sem cobrança automática escondida. Pix e cartão conforme disponibilidade da conta Mercado Pago.</p>`
       : `<p class="muted">Crie sua conta ou entre para continuar. Seu plano escolhido fica guardado.</p>
         <button class="btn" id="checkout-signup" style="width:100%">Criar conta e continuar</button>
         <button class="outline" id="checkout-login" style="width:100%;margin-top:10px">Já tenho conta</button>`}
@@ -1197,21 +1244,22 @@ function pageCheckout(params) {
     <div class="panel"><h3>Resumo</h3>
       <div class="summary-row"><span>Plano</span><b>${esc(p.name)}</b></div>
       <div class="summary-row"><span>Período de acesso</span><b>${p.duration_months} ${p.duration_months > 1 ? "meses" : "mês"}</b></div>
-      <div class="summary-row"><span>Equivalente por mês</span><b>${money(Math.round(p.price_cents / p.duration_months))}</b></div>
+      <div class="summary-row"><span>Equivalente por mês</span><b>${money(Math.round(price / p.duration_months))}</b></div>
       ${save > 0 ? `<div class="summary-row"><span>Economia vs. mensal</span><b class="ok">${money(save)}</b></div>` : ""}
       <div class="summary-row"><span>Renovação</span><b>Manual</b></div>
-      <div class="summary-row" style="border:0"><span>Valor total</span><b style="font-size:24px">${money(p.price_cents)}</b></div>
+      <div class="summary-row" style="border:0"><span>Valor total</span><b style="font-size:24px">${money(price)}</b></div>
       <p class="fine">Trocar de plano: <a href="#/planos" style="color:var(--red2);font-weight:700">ver todos os planos</a></p>
     </div></div></section>`;
 }
 function mountCheckout(params) {
   const p = planById(params.get("plano") || "mensal") || FALLBACK_PLANS[0];
+  const price = chargePrice(p);
   let method = "pix";
   document.querySelectorAll("[data-method]").forEach(b => b.onclick = () => {
     method = b.dataset.method;
     document.querySelectorAll("[data-method]").forEach(x => x.classList.toggle("active", x === b));
     const pay = $("#pay-btn");
-    if (pay) pay.textContent = (method === "pix" ? "Gerar Pix · " : "Pagar com cartão · ") + money(p.price_cents);
+    if (pay) pay.textContent = (method === "pix" ? "Gerar Pix · " : "Pagar com cartão · ") + money(price);
   });
   const pay = $("#pay-btn"); if (pay) pay.onclick = () => checkout(p.id, method);
   let cardForm = null;
@@ -1229,7 +1277,7 @@ function mountCheckout(params) {
       });
       const mp = new window.MercadoPago(cfg.public_key, { locale: "pt-BR" });
       cardForm = mp.cardForm({
-        amount: String(p.price_cents / 100), iframe: true,
+        amount: String(price / 100), iframe: true,
         form: { id: "card-form", cardNumber: { id: "card-number", placeholder: "0000 0000 0000 0000" },
           expirationDate: { id: "card-expiration", placeholder: "MM/AA" },
           securityCode: { id: "card-security", placeholder: "CVV" },
@@ -2359,47 +2407,145 @@ function csvDownload(rows, name) {
   a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
   a.download = name; a.click(); URL.revokeObjectURL(a.href);
 }
-async function openReseller() {
-  if (!user) { openAccount("signup"); toast("Crie sua conta e depois cadastre-se como revendedor."); return; }
-  const { data: r } = await supa.from("resellers").select("*").eq("user_id", user.id).single();
+// Painel do revendedor SEPARADO (página própria #/revendedor), fora da
+// área do cliente: guia de preços, link, vendas, lucro e saldo de repasse.
+function openReseller() { location.hash = "#/revendedor"; }
+function pageRevendedor() {
+  return `<section class="page wrap section"><div class="section-head">
+    <div class="eyebrow">Painel do revendedor</div><h2>Suas vendas e seu lucro</h2>
+    <p>Área separada do cliente. Quem compra pelo seu link vira <b>cliente MaxFlix</b>:
+    conta e assinatura no nome dele. Você acompanha aqui só suas vendas e o lucro a repassar.</p></div>
+    ${resellerGuideTable()}
+    <div class="panel" id="reseller-panel" style="margin-top:26px"><p class="muted">Carregando seu painel…</p></div>
+  </section>`;
+}
+async function mountRevendedor() {
+  const box = $("#reseller-panel"); if (!box) return;
+  if (!user) {
+    box.innerHTML = `<h3>Entre para abrir seu painel</h3>
+      <p class="muted">Crie sua conta ou entre, depois cadastre seu código de revendedor e sua chave Pix.</p>
+      <button class="btn" id="reseller-signup">Criar conta</button>
+      <button class="outline" id="reseller-login">Entrar</button>`;
+    $("#reseller-signup").onclick = () => openAccount("signup");
+    $("#reseller-login").onclick = () => openAccount("login");
+    return;
+  }
+  const { data: r } = await supa.from("resellers").select("*").eq("user_id", user.id).maybeSingle();
   if (!r) {
-    openModal(`<h2>Ser revendedor</h2><p>Escolha seu código. Seu link fica assim: <b>site/?ref=seucodigo</b>. A comissão padrão é definida pelo admin; o restante fica com a MaxFlix.</p>
-    <form id="reseller-form"><label>Seu código<input name="code" required pattern="[a-z0-9-]{3,30}" placeholder="ex.: joao-vendas"></label>
-    <label>Chave Pix para repasse<input name="pix_key" required maxlength="120"></label>
-    <button class="btn auth-submit">Pedir cadastro</button></form>`);
+    box.innerHTML = `<h3>Ser revendedor</h3>
+      <p>Escolha seu código. Seu link fica assim: <b>site/?ref=seucodigo</b>.
+      Você define seu preço acima da base no painel e fica com 40% de cada venda pelo seu link (60% MaxFlix).</p>
+      <form id="reseller-form"><label>Seu código<input name="code" required pattern="[a-z0-9-]{3,30}" placeholder="ex.: joao-vendas"></label>
+      <label>Chave Pix para repasse do lucro<input name="pix_key" required maxlength="120"></label>
+      <button class="btn auth-submit">Pedir cadastro</button></form>`;
     $("#reseller-form").onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target);
       const { error } = await supa.from("resellers").insert({ user_id: user.id,
         code: String(f.get("code")).toLowerCase(), pix_key: f.get("pix_key") });
       toast(error ? "Código já usado ou inválido." : "Pedido enviado. Aguarde aprovação do admin.");
-      if (!error) openReseller(); };
+      if (!error) mountRevendedor(); };
     return;
   }
   const { data: sales } = await supa.from("purchases").select("*").eq("reseller_id", r.id)
     .order("paid_at", { ascending: false });
-  const pending = (sales || []).filter(x => x.commission_status === "pending")
+  const list = sales || [];
+  const pending = list.filter(x => x.commission_status === "pending")
+    .reduce((a, x) => a + x.commission_cents, 0);
+  const paidOut = list.filter(x => x.commission_status === "paid")
     .reduce((a, x) => a + x.commission_cents, 0);
   const link = location.origin + location.pathname + "?ref=" + r.code;
-  openModal(`<h2>Painel do revendedor</h2><p>Status: <b>${esc(r.status)}</b></p>
-    <p>Seu link:<br><b>${esc(link)}</b></p>
+  box.innerHTML = `<h3>Seu painel</h3><p>Status: <b>${esc(r.status)}</b>${r.status !== "approved" ? " — aguardando aprovação do admin para o link valer" : ""}</p>
+    <p>Seu link de venda:<br><b>${esc(link)}</b></p>
     <button class="outline" id="copy-link">Copiar link</button>
-    <p>Saldo a receber: <b>${money(pending)}</b> · Vendas: ${(sales || []).length}</p>
-    ${(sales || []).map(x => `<p>${dateBR(x.paid_at)} · ${esc(x.plan_id)} · venda ${money(x.amount_cents)} · sua comissão ${money(x.commission_cents)} (${x.reseller_percent}%) · ${esc(x.commission_status)}</p>`).join("") || "<p>Nenhuma venda ainda.</p>"}`);
+    <div class="summary-row"><span>Saldo de lucro a receber (repasse Pix)</span><b>${money(pending)}</b></div>
+    <div class="summary-row"><span>Próximo repasse (último dia do mês)</span><b>${dateBR(nextPayoutDate())}</b></div>
+    <div class="summary-row"><span>Lucro já repassado</span><b>${money(paidOut)}</b></div>
+    <div class="summary-row"><span>Vendas pelo seu link</span><b>${list.length}</b></div>
+    <p class="fine">Repasse todo último dia do mês: o dono paga seu saldo no Pix cadastrado (<b>${esc(r.pix_key)}</b>) e marca cada venda como repasse pago aqui.</p>
+    <h4>Seus preços de venda</h4>
+    <p class="fine">Coloque o preço que quiser, sempre acima da base de cada plano. De cada venda: <b>40% seu, 60% MaxFlix</b>.</p>
+    <form id="reseller-prices-form">
+    ${FALLBACK_PLANS.map(pl => { const cur = validRefPrice(pl, r.prices?.[pl.id]) ? Number(r.prices[pl.id]) : pl.reseller_price_cents;
+      return `<label>${esc(pl.name)} — seu preço (mínimo acima de ${money(pl.price_cents)})
+      <input name="price_${pl.id}" type="number" step="0.01" min="${((pl.price_cents + 1) / 100).toFixed(2)}" max="999" required
+        value="${(cur / 100).toFixed(2)}" data-plan="${pl.id}">
+      <span class="fine" id="split_${pl.id}">Você ${money(Math.round(cur * 40 / 100))} · MaxFlix ${money(cur - Math.round(cur * 40 / 100))}</span></label>`; }).join("")}
+    <button class="btn auth-submit">Salvar meus preços</button></form>
+    <h4>Suas vendas</h4>
+    ${list.map(x => `<p>${dateBR(x.paid_at)} · ${esc(planById(x.plan_id)?.name || x.plan_id)} · cliente pagou ${money(x.amount_cents)} · MaxFlix 60% ${money(x.owner_cents)} · <b>seu lucro 40% ${money(x.commission_cents)}</b> · repasse ${esc(x.commission_status === "pending" ? "pendente" : x.commission_status === "paid" ? "pago" : x.commission_status)}</p>`).join("") || "<p>Nenhuma venda ainda. Divulgue seu link.</p>"}`;
   $("#copy-link").onclick = () => { navigator.clipboard.writeText(link); toast("Link copiado."); };
+  const pf = $("#reseller-prices-form");
+  pf.querySelectorAll("input[data-plan]").forEach(inp => inp.oninput = () => {
+    const cents = Math.round(Number(inp.value) * 100);
+    const el = $("#split_" + inp.dataset.plan);
+    if (el && cents > 0) el.textContent =
+      `Você ${money(Math.round(cents * 40 / 100))} · MaxFlix ${money(cents - Math.round(cents * 40 / 100))}`;
+  });
+  pf.onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target);
+    const prices = {};
+    for (const pl of FALLBACK_PLANS) {
+      const cents = Math.round(Number(f.get("price_" + pl.id)) * 100);
+      if (!validRefPrice(pl, cents)) {
+        toast(`Preço do ${pl.name} precisa ser acima de ${money(pl.price_cents)}.`); return; }
+      prices[pl.id] = cents;
+    }
+    const { error } = await supa.from("resellers").update({ prices }).eq("id", r.id);
+    toast(error ? "Não salvou: confira os preços (acima da base)." : "Preços salvos. Seu link já cobra o seu preço.");
+    if (!error) mountRevendedor(); };
+}
+// Agenda de pagamentos dos funcionários/revendedores (só admin): quanto
+// pagar pra cada um no último dia do mês, com nome, Pix e ranking de
+// melhor vendedor (mais vendas; empate = maior lucro gerado).
+function resellerAgenda(purchases, resellers, profiles) {
+  const nameBy = Object.fromEntries((profiles || []).map(x => [x.id, x.name]));
+  const rows = (resellers || []).map(r => {
+    const sales = (purchases || []).filter(x => x.reseller_id === r.id && x.status === "paid");
+    const sum = (list) => list.reduce((a, x) => a + (x.commission_cents || 0), 0);
+    return { id: r.id, code: r.code, status: r.status, pix_key: r.pix_key,
+      name: nameBy[r.user_id] || r.code, sales: sales.length,
+      sold_cents: sales.reduce((a, x) => a + (x.amount_cents || 0), 0),
+      profit_cents: sum(sales),
+      pending_cents: sum(sales.filter(x => x.commission_status === "pending")),
+      pending_count: sales.filter(x => x.commission_status === "pending").length,
+      paid_cents: sum(sales.filter(x => x.commission_status === "paid")) };
+  }).sort((a, b) => b.sales - a.sales || b.profit_cents - a.profit_cents);
+  rows.forEach((r, i) => { r.rank = i + 1; });
+  return rows;
 }
 async function openAdminClients() {
-  const [{ data: purchases }, { data: subs }, { data: resellers }, { data: cfgRow }] = await Promise.all([
+  const [{ data: purchases }, { data: subs }, { data: resellers }, { data: profiles }] = await Promise.all([
     supa.from("purchases").select("*").order("paid_at", { ascending: false }),
     supa.from("subscriptions").select("*"),
     supa.from("resellers").select("*").order("created_at", { ascending: false }),
-    supa.from("settings").select("*").eq("key", "reseller_percent").single()]);
+    supa.from("profiles").select("id,name")]);
   const subBy = Object.fromEntries((subs || []).map(x => [x.user_id, x]));
+  const agenda = resellerAgenda(purchases, resellers, profiles);
+  const agendaTotal = agenda.reduce((a, r) => a + r.pending_cents, 0);
+  const best = agenda.find(r => r.sales > 0);
   openModal(`<h2>Admin — clientes que compraram</h2>
     <button class="btn" id="export-csv">Exportar CSV</button>
     ${(purchases || []).map(x => `<p><b>${esc(x.customer_name || "—")}</b> ${esc(x.customer_email)} · ${esc(x.plan_id)} · ${money(x.amount_cents)} · ${esc(x.status)} · vence ${dateBR(subBy[x.user_id]?.expires_at)}${x.ref_code ? " · revendedor " + esc(x.ref_code) + " comissão " + money(x.commission_cents) + " (" + esc(x.commission_status) + ")" : ""}
     ${x.commission_status === "pending" ? `<button class="outline small" data-pay="${x.id}">Marcar repasse pago</button>` : ""}</p>`).join("") || "<p>Nenhuma compra ainda.</p>"}
-    <h3>Revendedores</h3>
-    <form id="percent-form"><label>Comissão padrão do revendedor (%)<input name="percent" type="number" min="0" max="90" value="${esc(cfgRow?.value ?? 30)}"></label><button class="outline">Salvar %</button></form>
-    ${(resellers || []).map(r => `<p><b>${esc(r.code)}</b> · ${esc(r.status)} · Pix ${esc(r.pix_key)}
+    <h3>📅 Agenda de pagamentos — funcionários/revendedores</h3>
+    <p class="fine">Você paga todo <b>último dia do mês</b> (próximo: <b>${dateBR(nextPayoutDate())}</b>),
+    no Pix de cada um. Total a pagar: <b>${money(agendaTotal)}</b>.
+    ${best ? `🏆 Melhor vendedor: <b>${esc(best.name)}</b> (${esc(best.code)}) — ${best.sales} venda(s), lucro ${money(best.profit_cents)}.` : "Nenhuma venda de revendedor ainda."}</p>
+    <button class="outline" id="export-agenda">Exportar agenda CSV</button>
+    <div class="table-wrap"><table class="fin-table"><thead><tr>
+      <th>#</th><th>Funcionário</th><th>Vendas</th><th>Vendeu</th><th>Lucro dele</th>
+      <th>A pagar ${dateBR(nextPayoutDate())}</th><th>Já pago</th><th>Pix</th><th></th></tr></thead>
+      <tbody>${agenda.map(r => `<tr><td>${r.sales ? (r.rank === 1 ? "🏆 1º" : r.rank + "º") : "—"}</td>
+        <td><b>${esc(r.name)}</b><br><span class="fine">${esc(r.code)} · ${esc(r.status)}</span></td>
+        <td>${r.sales}</td><td>${money(r.sold_cents)}</td><td>${money(r.profit_cents)}</td>
+        <td><b>${money(r.pending_cents)}</b>${r.pending_count ? `<br><span class="fine">${r.pending_count} venda(s)</span>` : ""}</td>
+        <td>${money(r.paid_cents)}</td><td>${esc(r.pix_key || "—")}</td>
+        <td>${r.pending_cents > 0 ? `<button class="outline small" data-pay-all="${r.id}">Marcar tudo pago</button>` : "✅ em dia"}</td></tr>`).join("")
+        || '<tr><td colspan="9">Nenhum revendedor cadastrado ainda.</td></tr>'}
+      </tbody></table></div>
+    <h3>Revendedores — guia de preços e repasse</h3>
+    ${resellerGuideTable()}
+    <p class="fine">Repasse do lucro todo último dia do mês: pague o saldo pendente no Pix do revendedor e clique
+    "Marcar repasse pago" em cada venda acima. Cliente da venda é cliente MaxFlix.</p>
+    ${(resellers || []).map(r => `<p><b>${esc(r.code)}</b> · ${esc(r.status)} · Pix ${esc(r.pix_key)} · lucro pendente <b>${money((purchases || []).filter(x => x.reseller_id === r.id && x.commission_status === "pending").reduce((a, x) => a + x.commission_cents, 0))}</b>
       ${r.status !== "approved" ? `<button class="outline small" data-approve="${r.id}">Aprovar</button>` : ""}
       ${r.status === "approved" ? `<button class="outline small" data-suspend="${r.id}">Suspender</button>` : ""}</p>`).join("") || "<p>Nenhum revendedor.</p>"}`);
   $("#export-csv").onclick = () => csvDownload(
@@ -2408,6 +2554,20 @@ async function openAdminClients() {
        (x.amount_cents/100).toFixed(2), x.status, subBy[x.user_id]?.expires_at || "",
        x.ref_code || "", (x.commission_cents/100).toFixed(2), x.commission_status, x.paid_at])],
     "maxflix-clientes.csv");
+  $("#export-agenda").onclick = () => csvDownload(
+    [["posicao","funcionario","codigo","status","vendas","vendeu","lucro_total","a_pagar","ja_pago","pix","data_pagamento"],
+     ...agenda.map(r => [r.rank, r.name, r.code, r.status, r.sales,
+       (r.sold_cents/100).toFixed(2), (r.profit_cents/100).toFixed(2),
+       (r.pending_cents/100).toFixed(2), (r.paid_cents/100).toFixed(2),
+       r.pix_key || "", dateBR(nextPayoutDate())])],
+    "maxflix-agenda-pagamentos.csv");
+  document.querySelectorAll("[data-pay-all]").forEach(b => b.onclick = async () => {
+    const r = agenda.find(x => x.id === b.dataset.payAll);
+    if (!confirm(`Marcar ${money(r.pending_cents)} de ${r.name} como pago? Faça isso só depois de enviar o Pix.`)) return;
+    await supa.from("purchases").update({ commission_status: "paid",
+      commission_paid_at: new Date().toISOString() })
+      .eq("reseller_id", r.id).eq("commission_status", "pending");
+    openAdminClients(); });
   document.querySelectorAll("[data-pay]").forEach(b => b.onclick = async () => {
     await supa.from("purchases").update({ commission_status: "paid",
       commission_paid_at: new Date().toISOString() }).eq("id", b.dataset.pay); openAdminClients(); });
@@ -2415,11 +2575,6 @@ async function openAdminClients() {
     await supa.from("resellers").update({ status: "approved" }).eq("id", b.dataset.approve); openAdminClients(); });
   document.querySelectorAll("[data-suspend]").forEach(b => b.onclick = async () => {
     await supa.from("resellers").update({ status: "suspended" }).eq("id", b.dataset.suspend); openAdminClients(); });
-  $("#percent-form").onsubmit = async (e) => { e.preventDefault();
-    const v = Math.min(90, Math.max(0, Number(new FormData(e.target).get("percent"))));
-    await supa.from("settings").update({ value: String(v) }).eq("key", "reseller_percent");
-    await supa.from("settings").update({ value: String(100 - v) }).eq("key", "owner_percent");
-    toast("Comissão salva: revendedor " + v + "%, MaxFlix " + (100 - v) + "%."); };
 }
 
 
@@ -3057,7 +3212,7 @@ async function mountEmbedAdmin() {
 
 /* ---------- roteador SPA ---------- */
 const ROUTES = ["inicio","canais","filmes","series","filme","serie","videos","assistir","planos","como-funciona",
-  "aplicativos","duvidas","suporte","revendedores","cliente","checkout","teste","adulto"];
+  "aplicativos","duvidas","suporte","revendedores","revendedor","cliente","checkout","teste","adulto"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
   return ROUTES.includes(h) ? h : "inicio";
@@ -3096,6 +3251,7 @@ async function render() {
   else if (r === "suporte") { app.innerHTML = pageSuporte(); mountSuporte(); }
   else if (r === "revendedores") { app.innerHTML = pageRevendedores();
     $("#btn-reseller-page").onclick = openReseller; }
+  else if (r === "revendedor") { app.innerHTML = pageRevendedor(); mountRevendedor(); }
   else if (r === "checkout") { app.innerHTML = pageCheckout(routeParams()); mountCheckout(routeParams()); }
   else if (r === "cliente") { app.innerHTML = await pageCliente(); mountCliente(); }
   else if (r === "teste") { app.innerHTML = pageTrial(); mountTrial(); }
@@ -3120,6 +3276,7 @@ $(".close").onclick = () => $("#modal").close();
 $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", "#/inicio");
 render();
-loadMe().then(() => { if (["cliente","checkout","canais","filmes","series","filme","serie","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
+loadRefPrices();
+loadMe().then(() => { if (["cliente","revendedor","checkout","canais","filmes","series","filme","serie","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
 loadPlans();
 loadDemoConfig();
