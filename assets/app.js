@@ -71,6 +71,23 @@ async function fn(name, body = {}) {
 }
 const withTimeout = (promise, ms, label = "timeout") => Promise.race([promise,
   new Promise((_, r) => setTimeout(() => r(new Error(label)), ms))]);
+// Busca sem travar: espera parar de digitar p/ redesenhar lista grande.
+const debounce = (fn2, ms = 180) => { let t = null;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => fn2(...a), ms); }; };
+// hls.min.js (406 KB) só baixa quando alguém dá play — fora do caminho
+// da abertura da página (antes carregava em toda visita, até na home).
+let hlsLibPromise = null;
+function ensureHls() {
+  if (window.Hls) return Promise.resolve(window.Hls);
+  if (!hlsLibPromise) hlsLibPromise = new Promise((resolve, reject) => {
+    const el = document.createElement("script");
+    el.src = "assets/hls.min.js?v=20261230leve1";
+    el.onload = () => resolve(window.Hls);
+    el.onerror = () => { hlsLibPromise = null; reject(new Error("hls_load")); };
+    document.head.appendChild(el);
+  });
+  return hlsLibPromise;
+}
 const FALLBACK_PLANS = [
   { id: "mensal", name: "Mensal", price_cents: 999, reseller_price_cents: 1899, duration_months: 1 },
   { id: "trimestral", name: "Trimestral", price_cents: 2690, reseller_price_cents: 4999, duration_months: 3 },
@@ -307,7 +324,11 @@ function openDemo(demo) {
   </section>`;
   const video = $("#demo-video");
   let demoHls = null;
-  function attachStream() {
+  async function attachStream() {
+    if (video.canPlayType("application/vnd.apple.mpegurl") && !window.Hls) {
+      video.src = demo.stream; return; }
+    try { await ensureHls(); } catch { streamError(); return; }
+    if (!video.isConnected) return;
     if (window.Hls?.isSupported()) { demoHls = new window.Hls(); demoHls.loadSource(demo.stream); demoHls.attachMedia(video);
       demoHls.on(window.Hls.Events.ERROR, (e, d) => { if (d.fatal) streamError(); }); }
     else if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = demo.stream;
@@ -358,9 +379,9 @@ function openDemo(demo) {
     if (!demoUnlimited() && demoUsed(demo.id)) return;
     stateEl.hidden = true; // overlay some já no clique, vídeo carrega limpo atrás
     showLoadingSoon();
-    if (!video.src && !demoHls) attachStream();
     video.muted = $("#p-vol").value == 0;
-    video.play().catch(streamError);
+    Promise.resolve(!video.src && !demoHls ? attachStream() : null)
+      .then(() => video.play()).catch(streamError);
   }
   video.addEventListener("playing", () => {
     hideLoading(); stateEl.hidden = true;
@@ -723,7 +744,8 @@ function mountImportReport(r) {
     const f = $("#import-report-filter")?.value || "";
     const list = (r.items || []).filter(i =>
       (!f || i.status === f) &&
-      (i.name + " " + i.category + " " + i.reason).toLowerCase().includes(q)).slice(0, 500);
+      (i._search ??= (i.name + " " + i.category + " " + i.reason).toLowerCase())
+        .includes(q)).slice(0, 200);
     listEl.innerHTML = list.map(i => `<article class="import-item">
       <div class="channel-logo small-logo">${i.logo_url
         ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy" onerror="this.remove()">`
@@ -734,7 +756,7 @@ function mountImportReport(r) {
       || "<p class='muted'>Nada neste filtro.</p>";
   };
   const search = $("#import-report-search"), filter = $("#import-report-filter");
-  if (search) search.oninput = draw;
+  if (search) search.oninput = debounce(draw);
   if (filter) filter.onchange = draw;
   draw();
 }
@@ -852,7 +874,12 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
         });
       } else { video.src = src; tryPlay(); }
     };
-    load(url);
+    // Sem Hls.js ainda (lazy): baixa agora, só no play. Safari toca
+    // HLS nativo e nem baixa a biblioteca.
+    if ((type === "hls" || isHlsUrl(url)) && !window.Hls &&
+        !video.canPlayType("application/vnd.apple.mpegurl"))
+      ensureHls().then(() => load(url), () => fail());
+    else load(url);
   });
 }
 // Rota que funcionou neste aparelho (direto x proxy) entra primeiro:
@@ -1082,6 +1109,7 @@ function mountCatalog(kind) {
   let catalogItems = [], loadFailed = false, loaded = false;
   let guide = "Todos", query = normTv(pendingSearch);
   let filtered = [], current = null, seq = 0, demoStartedFor = -1, currentSourceId = null;
+  let shownLimit = 200; // guia desenha 200 por vez (antes 800 de uma vez)
   if (pendingSearch) { $("#cat-search").value = pendingSearch; pendingSearch = ""; }
 
   const guides = () => ["Todos", "Favoritos", "Demonstração",
@@ -1101,7 +1129,8 @@ function mountCatalog(kind) {
       : guide === "Demonstração" ? "DEMONSTRAÇÃO GRÁTIS"
       : guide === "Todos" ? "MINHAS LISTAS" : guide.toUpperCase();
     document.querySelectorAll("[data-tv-guide]").forEach((ch) =>
-      ch.onclick = () => { guide = ch.dataset.tvGuide; drawGuides(); draw(); maybeSelectFirst(); });
+      ch.onclick = () => { guide = ch.dataset.tvGuide; shownLimit = 200;
+        drawGuides(); draw(); maybeSelectFirst(); });
   }
   function rowSub(e) {
     const now = (e.epg || [])[0];
@@ -1114,15 +1143,18 @@ function mountCatalog(kind) {
       ((e.source_count || 1) > 1 ? ` · ${e.source_count} fontes` : "");
   }
   function draw() {
-    entries.forEach((e, i) => e.number = i + 1);
+    entries.forEach((e, i) => { e.number = i + 1;
+      // Texto de busca pronto 1x (normalize+regex por canal a cada
+      // tecla/clique era o que travava a guia com centenas de canais).
+      if (!e._search) e._search = normTv(
+        `${e.name} ${e.category} ${e.group_name || ""} ${e.provider || ""}`); });
     filtered = entries.filter((e) =>
       (guide === "Todos" || (guide === "Favoritos" ? isFav(e)
         : guide === "Demonstração" ? e.demo : e.category === guide)) &&
-      normTv(`${e.number} ${e.name} ${e.category} ${e.group_name || ""} ${e.provider || ""}`)
-        .includes(query));
+      (!query || e._search.includes(query) || String(e.number) === query));
     $("#tv-count").textContent = filtered.length;
     $("#tv-total").textContent = entries.length;
-    const shown = filtered.slice(0, 800);
+    const shown = filtered.slice(0, shownLimit);
     grid.innerHTML = shown.map((e) => `
       <div class="tv-row ${current?.uid === e.uid ? "on" : ""}" data-tv-row="${esc(e.uid)}">
         <button class="tv-row-main" data-tv-uid="${esc(e.uid)}" role="option"
@@ -1136,7 +1168,8 @@ function mountCatalog(kind) {
           title="Favoritar (S)">${isFav(e) ? "★" : "☆"}</button>
       </div>`).join("")
       + (filtered.length > shown.length
-        ? `<p class="tv-more">Mostrando ${shown.length} de ${filtered.length} — refine a busca ou a guia.</p>` : "")
+        ? `<p class="tv-more">Mostrando ${shown.length} de ${filtered.length} — refine a busca ou
+           <button class="text-btn" data-tv-more>mostrar mais</button></p>` : "")
       || `<div class="tv-empty"><b>${!loaded ? "Carregando canais…"
           : guide === "Favoritos" ? "Nenhum favorito ainda"
           : "Nenhum canal encontrado"}</b>
@@ -1150,13 +1183,19 @@ function mountCatalog(kind) {
     });
     grid.querySelectorAll("[data-tv-fav]").forEach((b) =>
       b.onclick = () => toggleFav(entryOf(b.dataset.tvFav)));
+    const more = grid.querySelector("[data-tv-more]");
+    if (more) more.onclick = () => { shownLimit += 400; draw(); };
   }
   function toggleFav(e) {
     if (!e) return;
     isFav(e) ? favorites.delete(e.uid) : favorites.add(e.uid);
     safeSetLocal("maxflix_tv_favorites", JSON.stringify([...favorites]));
     toast(isFav(e) ? `★ ${e.name} nos favoritos` : `${e.name} saiu dos favoritos`);
-    draw(); updateFavBtn();
+    if (guide === "Favoritos") draw();
+    else { const b = grid.querySelector(`[data-tv-fav="${CSS.escape(e.uid)}"]`);
+      if (b) { b.textContent = isFav(e) ? "★" : "☆";
+        b.classList.toggle("on", isFav(e)); } }
+    updateFavBtn();
   }
   function updateSourceBtn(e, idx, total) {
     const b = $("#tv-source"); if (!b) return;
@@ -1220,9 +1259,18 @@ function mountCatalog(kind) {
     current = e; seq++;
     if (changed) { currentSourceId = null; updateSourceBtn(e); }
     if (changed) stopPlayback();
-    updateInfo(e); draw();
-    grid.querySelector(`[data-tv-row="${CSS.escape(e.uid)}"]`)
-      ?.scrollIntoView({ block: "nearest" });
+    updateInfo(e);
+    // Só troca o destaque: redesenhar a guia inteira a cada clique
+    // travava bem na hora de abrir o canal.
+    let row = grid.querySelector(`[data-tv-row="${CSS.escape(e.uid)}"]`);
+    if (!row && filtered.some((x) => x.uid === e.uid)) { draw();
+      row = grid.querySelector(`[data-tv-row="${CSS.escape(e.uid)}"]`); }
+    grid.querySelectorAll(".tv-row.on").forEach((r) => {
+      r.classList.remove("on");
+      r.querySelector("[data-tv-uid]")?.setAttribute("aria-selected", "false"); });
+    if (row) { row.classList.add("on");
+      row.querySelector("[data-tv-uid]")?.setAttribute("aria-selected", "true");
+      row.scrollIntoView({ block: "nearest" }); }
     if (play) playEntry(e);
     else if (changed) showState(idleState(e));
   }
@@ -1306,8 +1354,10 @@ function mountCatalog(kind) {
     if (filtered.length && video.paused && !hls &&
         !filtered.some((e) => e.uid === current?.uid)) select(filtered[0], false);
   };
-  $("#cat-search").oninput = (ev) => { query = normTv(ev.target.value); draw(); maybeSelectFirst(); };
-  $("#tv-list").onchange = (ev) => { guide = ev.target.value; drawGuides(); draw(); maybeSelectFirst(); };
+  $("#cat-search").oninput = debounce((ev) => {
+    query = normTv(ev.target.value); shownLimit = 200; draw(); maybeSelectFirst(); });
+  $("#tv-list").onchange = (ev) => { guide = ev.target.value; shownLimit = 200;
+    drawGuides(); draw(); maybeSelectFirst(); };
   $("#tv-prev").onclick = () => step(-1);
   $("#tv-next").onclick = () => step(1);
   $("#tv-fav").onclick = () => toggleFav(current);
@@ -1394,7 +1444,7 @@ function mountCatalog(kind) {
     }
     drawGuides(); draw();
     if (query && filtered.length && current?.demo) select(filtered[0], false);
-    else if (current) { updateInfo(current); draw(); }
+    else if (current) updateInfo(current);
   })();
 }
 
@@ -2382,21 +2432,28 @@ function mountCheckout(params) {
 /* ---------- admin: canais premium (fornecedor licenciado) ---------- */
 let adminChannels = [], adminPlansByChannel = {}, adminPermsByChannel = {};
 async function loadAdminChannels() {
-  let { data, error } = await fetchAllMaterials(
-    GRADE_COLS + ",license_note,provider,check_error,import_status,block_reason,rights_verified_at");
+  // Tudo em paralelo e só as colunas usadas: antes eram 3 idas
+  // sequenciais ao banco (canais -> planos -> permissões, select *).
+  const [main, mp, perm] = await Promise.all([
+    fetchAllMaterials(
+      GRADE_COLS + ",license_note,provider,check_error,import_status,block_reason,rights_verified_at"),
+    supa.from("material_plans").select("material_id,plan_id")
+      .then(r => r.data || [], () => []),
+    supa.from("material_permissions").select("material_id,user_id")
+      .then(r => r.data || [], () => []),
+  ]);
+  let { data, error } = main;
   if (error) ({ data, error } = await fetchAllMaterials(
     "id,name,group_name,logo_url,enabled", { legacy: true }));
   if (error) throw error;
   // Admin vê TODOS os canais cadastrados, qualquer status (sem dedupe:
   // reserva/duplicado também aparece p/ gerenciar).
   adminChannels = (data || []).map(normalizeChannel);
+  adminChannels.forEach(i => i._search =
+    (i.name + " " + i.category + " " + (i.provider || "")).toLowerCase());
   adminPlansByChannel = {}; adminPermsByChannel = {};
-  try {
-    const { data: mp } = await supa.from("material_plans").select("*");
-    (mp || []).forEach(r => { (adminPlansByChannel[r.material_id] ??= []).push(r.plan_id); });
-    const { data: perm } = await supa.from("material_permissions").select("*");
-    (perm || []).forEach(r => { (adminPermsByChannel[r.material_id] ??= []).push(r); });
-  } catch { /* migração canais premium ainda não rodada */ }
+  mp.forEach(r => { (adminPlansByChannel[r.material_id] ??= []).push(r.plan_id); });
+  perm.forEach(r => { (adminPermsByChannel[r.material_id] ??= []).push(r); });
   return adminChannels;
 }
 const EPG_BRASIL_URL = "https://raw.githubusercontent.com/globetvapp/epg/refs/heads/main/Brazil/brazil1.xml";
@@ -2428,7 +2485,8 @@ async function mountImportAdmin(container) {
       .select("*").order("created_at", { ascending: false }).limit(1);
     report = reports?.[0] || null;
     if (report) {
-      const { data } = await supa.from("import_items").select("*")
+      const { data } = await supa.from("import_items")
+        .select("id,name,category,logo_url,status,reason,material_id,group_name,url,tvg_id,epg_id,kind")
         .eq("report_id", report.id).order("status").order("name").limit(10000);
       items = data || [];
     }
@@ -2473,7 +2531,8 @@ async function mountImportAdmin(container) {
     const q = (container.querySelector("#imp-admin-search").value || "").toLowerCase();
     const f = container.querySelector("#imp-admin-filter").value;
     const list = items.filter(i => (!f || i.status === f) &&
-      (i.name + " " + i.category + " " + i.reason).toLowerCase().includes(q)).slice(0, 500);
+      (i._search ??= (i.name + " " + i.category + " " + i.reason).toLowerCase())
+        .includes(q)).slice(0, 200);
     listEl.innerHTML = list.map(i => `<article class="import-item">
       <div class="channel-logo small-logo">${i.logo_url
         ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy" onerror="this.remove()">`
@@ -2559,7 +2618,7 @@ async function mountImportAdmin(container) {
       mountAdminChannels();
     };
   }
-  container.querySelector("#imp-admin-search").oninput = draw;
+  container.querySelector("#imp-admin-search").oninput = debounce(draw);
   container.querySelector("#imp-admin-filter").onchange = draw;
   draw();
 }
@@ -2623,14 +2682,21 @@ async function mountAdminChannels() {
         <option value="pending">Pendentes de autorização</option></select></div>
     <div id="admin-channel-list"></div><div id="import-admin" style="margin-top:28px"></div>`;
   const listEl = $("#admin-channel-list");
+  // Desenha 60 formulários por vez: desenhar TODOS (milhares, cada um
+  // com ~30 campos) era o que deixava o admin pesado/travando.
+  let adminShown = 60;
   const draw = () => {
     const q = ($("#admin-channel-search").value || "").toLowerCase();
     const f = $("#admin-channel-filter").value;
-    const list = adminChannels.filter(i =>
+    const all = adminChannels.filter(i =>
       (!f || (f === "demo" ? i.demo_enabled : f === "disabled" ? !i.enabled
         : i.import_status === "pending_authorization")) &&
-      (i.name + " " + i.category + " " + (i.provider || "")).toLowerCase().includes(q));
-    listEl.innerHTML = list.map(i => {
+      (i._search || "").includes(q));
+    const list = all.slice(0, adminShown);
+    listEl.innerHTML = (all.length > list.length
+      ? `<p class="muted">Mostrando ${list.length} de ${all.length} canais — busque pelo nome ou
+         <button class="text-btn" data-admin-more>mostrar mais</button></p>` : "")
+      + list.map(i => {
       const plansSel = adminPlansByChannel[i.id] || [];
       const perms = adminPermsByChannel[i.id] || [];
       return `<article class="admin-channel" data-row="${esc(i.id)}">
@@ -2672,6 +2738,8 @@ async function mountAdminChannels() {
         </p>
       </div></article>`; }).join("")
       || "<p class='muted'>Nenhum canal. Importe a lista M3U/M3U8 do fornecedor autorizado na aba Colocar lista M3U.</p>";
+    const moreBtn = listEl.querySelector("[data-admin-more]");
+    if (moreBtn) moreBtn.onclick = () => { adminShown += 120; draw(); };
     listEl.querySelectorAll("[data-row]").forEach(row => {
       const id = row.dataset.row;
       const activateOne = row.querySelector("[data-activate-one]");
@@ -2747,8 +2815,8 @@ async function mountAdminChannels() {
         toast("Permissão removida."); mountAdminChannels(); });
     });
   };
-  $("#admin-channel-search").oninput = draw;
-  $("#admin-channel-filter").onchange = draw;
+  $("#admin-channel-search").oninput = debounce(() => { adminShown = 60; draw(); });
+  $("#admin-channel-filter").onchange = () => { adminShown = 60; draw(); };
   draw();
   // Tirar do invisível e ativar: todos ou só os de um fornecedor.
   const activatePending = async (provider, btn) => {
@@ -2814,7 +2882,15 @@ async function mountAdminChannels() {
     } catch (err) { status.textContent = " Falhou: " + err.message;
       toast("Falha no EPG: " + err.message + " Se foi pela URL, envie o arquivo .xml."); }
   };
-  mountImportAdmin($("#import-admin")).catch(() => {});
+  // Relatório de importação só carrega ao clicar: baixar até 10 mil
+  // itens junto com o admin deixava a abertura pesada sem necessidade.
+  const impBox = $("#import-admin");
+  impBox.innerHTML = `<h4>Relatório de importação</h4>
+    <p class="muted">Carrega sob demanda para o painel abrir leve.</p>
+    <button class="outline small" id="load-import-report">Ver relatório de importação</button>`;
+  impBox.querySelector("#load-import-report").onclick = (ev) => {
+    ev.target.disabled = true; ev.target.textContent = "Carregando relatório…";
+    mountImportAdmin(impBox).catch(() => {}); };
 }
 
 /* ---------- addons unificados (manifest -> catálogos/metadados) ----------
@@ -2964,15 +3040,21 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
     v.addEventListener("canplay", ok, { once: true });
     v.addEventListener("playing", ok, { once: true });
     v.addEventListener("error", () => next("video-error-" + (v.error?.code || "?")), { once: true });
-    if (isHlsUrl(stream.url) && window.Hls?.isSupported()) {
-      hlsInst = new window.Hls();
-      hlsInst.on(window.Hls.Events.ERROR, (e, d) => { if (d.fatal) next("hls-" + d.type); });
-      hlsInst.loadSource(stream.url); hlsInst.attachMedia(v);
-    } else v.src = stream.url;
-    v.play().catch(err => {
-      // Autoplay barrado não é fonte quebrada: deixa o play na mão do usuário.
-      if (err?.name === "NotAllowedError") { status.textContent = "Toque no ▶ para assistir."; ok(); }
-    });
+    const startStream = () => {
+      if (isHlsUrl(stream.url) && window.Hls?.isSupported()) {
+        hlsInst = new window.Hls();
+        hlsInst.on(window.Hls.Events.ERROR, (e, d) => { if (d.fatal) next("hls-" + d.type); });
+        hlsInst.loadSource(stream.url); hlsInst.attachMedia(v);
+      } else v.src = stream.url;
+      v.play().catch(err => {
+        // Autoplay barrado não é fonte quebrada: deixa o play na mão do usuário.
+        if (err?.name === "NotAllowedError") { status.textContent = "Toque no ▶ para assistir."; ok(); }
+      });
+    };
+    if (isHlsUrl(stream.url) && !window.Hls &&
+        !v.canPlayType("application/vnd.apple.mpegurl"))
+      ensureHls().then(startStream, () => next("hls-load"));
+    else startStream();
   };
   attempt();
   tryFullscreen(box.querySelector("video"));
@@ -4222,8 +4304,10 @@ async function mountTrial() {
   const video = $("#trial-video"), countEl = $("#trial-count"),
     warnEl = $("#trial-warn"), stateEl = $("#trial-state");
   let hlsT = null;
-  const attach = () => {
+  const attach = async () => {
     if (hlsT) { hlsT.destroy(); hlsT = null; }
+    if (!window.Hls && !video.canPlayType("application/vnd.apple.mpegurl")) {
+      try { await ensureHls(); } catch { return; } }
     if (window.Hls?.isSupported()) { hlsT = new window.Hls();
       hlsT.loadSource(current.stream); hlsT.attachMedia(video); }
     else if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = current.stream;
@@ -4265,7 +4349,8 @@ async function mountTrial() {
       startClock(r.remaining_seconds);
     } catch { startClock(remaining); }
   });
-  const play = () => { stateEl.hidden = true; attach(); video.play().catch(() => {
+  const play = () => { stateEl.hidden = true;
+    Promise.resolve(attach()).then(() => video.play()).catch(() => {
     stateEl.hidden = false;
     stateEl.innerHTML = `<div><h2>Canal indisponível agora</h2>
       <p class="muted">Tente outro canal do teste; seu tempo só começa quando reproduzir.</p></div>`; }); };

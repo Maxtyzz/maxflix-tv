@@ -881,3 +881,8 @@ body{background:#07070f}
   .tv-vol{display:none}
   .tv-keys{display:none}
 }
+
+/* Site leve: navegador só desenha linha/card perto da tela. */
+.tv-row,.import-item{content-visibility:auto;contain-intrinsic-size:auto 64px}
+.admin-channel{content-visibility:auto;contain-intrinsic-size:auto 340px}
+.channel-card,.poster-card{content-visibility:auto;contain-intrinsic-size:auto 260px}

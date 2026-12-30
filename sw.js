@@ -1,10 +1,10 @@
 // Service worker MaxFlix: cache só da casca do site. Nunca cacheia API, login,
 // checkout nem URL de material (lista continua só pra assinante ativo).
 // v46: atualização forçada — rede sempre primeiro, sem HTTP cache velho do Pages.
-const CACHE = "maxflix-v61-fontes-proxy";
+const CACHE = "maxflix-v62-site-leve";
 const SHELL = ["./", "./index.html", "./app.html", "./manifest.webmanifest",
   "./assets/style.css", "./assets/app.js", "./assets/config.js",
-  "./assets/tmdb-cache.js", "./assets/hls.min.js", "./assets/icon-192.png", "./assets/icon-512.png"];
+  "./assets/tmdb-cache.js", "./assets/icon-192.png", "./assets/icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);
