@@ -427,3 +427,23 @@ input,select,textarea{background:#12151E}
 .page-head{padding-top:20px}
 @media(max-width:640px){.top-actions .outline{display:none}.top-actions{margin-left:auto}}
 .page-head{margin:6px auto 22px}
+
+/* Temporadas de vidro clicáveis (abre/fecha episódios) */
+.season-glass-wrap{display:flex;flex-direction:column;gap:10px;margin:14px 0}
+.season-glass{display:flex;align-items:center;gap:12px;width:100%;text-align:left;cursor:pointer;
+  padding:15px 18px;border-radius:16px;color:#fff;font:inherit;font-weight:800;font-size:16px;
+  background:linear-gradient(135deg,#ffffff1f,#ffffff08);
+  border:1px solid #ffffff30;box-shadow:inset 0 1px 0 #ffffff40,0 10px 30px #0006;
+  -webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);
+  transition:background .2s,border-color .2s,transform .15s}
+.season-glass:hover{background:linear-gradient(135deg,#ffffff2e,#ffffff12);border-color:#ffffff55}
+.season-glass:active{transform:scale(.995)}
+.season-glass small{color:var(--muted);font-weight:700}
+.season-glass .season-chevron{margin-left:auto;transition:transform .25s;color:#ffffffcc}
+.season-glass.open{border-color:#ef233c99;background:linear-gradient(135deg,#ef233c33,#ffffff0d)}
+.season-glass.open .season-chevron{transform:rotate(180deg)}
+.season-panel{padding:4px 2px 8px}
+.season-panel .episode-list{margin:4px 0}
+.episode-glass{background:#ffffff0d!important;border:1px solid #ffffff26!important;color:#fff!important;
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-radius:12px}
+.episode-glass:hover:not(:disabled){background:#ffffff1f!important;border-color:#ffffff4d!important}

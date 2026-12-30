@@ -1896,15 +1896,38 @@ async function mountAddonCatalog(type) {
         </div>
         <p class="show-overview">${esc(m.description || "Sinopse não informada pelo addon.")}</p>
         <div class="show-detail-extra">
-        ${seasons.length ? `<p><b>Temporadas:</b> ${seasons.map(s =>
-          `<span class="genre-tag">${s}ª (${videos.filter(v => v.season === s).length} ep.)</span>`).join(" ")}</p>` : ""}
-        ${videos.length ? `<div class="episode-list">${videos.slice(0, 60).map(v =>
-          `<button class="outline small" data-addon-stream="${esc(v.id)}" ${reason ? "disabled" : ""}>
-            ${v.season ? `T${v.season}E${v.episode || ""} · ` : ""}${esc(v.title || v.name || "Episódio")}</button>`).join("")}</div>` : ""}
+        ${(() => {
+          // Temporadas de vidro clicáveis: clica abre só os episódios dela,
+          // clica de novo fecha; abrir outra fecha a anterior (menos informação).
+          const epBtn = v => `<button class="outline small episode-glass" data-addon-stream="${esc(v.id)}" ${reason ? "disabled" : ""}>
+            ${v.season ? `T${v.season}E${v.episode || ""} · ` : ""}${esc(v.title || v.name || "Episódio")}</button>`;
+          const groups = seasons.map(sn => ({ label: `Temporada ${sn}`,
+            eps: videos.filter(v => v.season === sn)
+              .sort((x, y) => (x.episode || 0) - (y.episode || 0)) }));
+          const extras = videos.filter(v => !v.season);
+          if (extras.length && seasons.length) groups.push({ label: "Extras", eps: extras });
+          if (!groups.length) return videos.length
+            ? `<div class="episode-list">${videos.map(epBtn).join("")}</div>` : "";
+          return `<div class="season-glass-wrap">${groups.map((g, gi) => `
+            <button type="button" class="season-glass" data-season-toggle="${gi}" aria-expanded="false">
+              <span>${esc(g.label)}</span><small>${g.eps.length} ep.</small>
+              <span class="season-chevron" aria-hidden="true">▾</span></button>
+            <div class="season-panel" data-season-panel="${gi}" hidden>
+              <div class="episode-list">${g.eps.map(epBtn).join("")}</div></div>`).join("")}</div>`;
+        })()}
         ${reason ? `<p class="muted">🔒 ${esc(reason)}</p>
           ${!activeSub() && !isAdmin() ? '<a class="btn" href="#/planos">Ver planos</a>' : ""}` : ""}
         <div id="addon-player" style="margin-top:16px"></div>
         </div></div>`);
+      document.querySelectorAll("[data-season-toggle]").forEach(btn => btn.onclick = () => {
+        const panel = document.querySelector(`[data-season-panel="${btn.dataset.seasonToggle}"]`);
+        const opening = panel.hidden;
+        document.querySelectorAll("[data-season-panel]").forEach(x => x.hidden = true);
+        document.querySelectorAll("[data-season-toggle]").forEach(x => {
+          x.setAttribute("aria-expanded", "false"); x.classList.remove("open"); });
+        if (opening) { panel.hidden = false;
+          btn.setAttribute("aria-expanded", "true"); btn.classList.add("open"); }
+      });
       document.querySelectorAll("[data-addon-stream]").forEach(btn => btn.onclick = async () => {
         const box = $("#addon-player");
         box.innerHTML = "<p class='muted'>Buscando transmissão autorizada…</p>";
