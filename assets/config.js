@@ -3,5 +3,5 @@
 // NUNCA coloque service_role, token Mercado Pago ou segredo de webhook aqui.
 window.MAXFLIX_CONFIG = {
   supabaseUrl: "https://rampcaaoeaadhvgrmqbm.supabase.co",
-  supabaseAnonKey: "COLE-A-ANON-KEY-AQUI",
+  supabaseAnonKey: "sb_publishable_OXOzgo0bGQCblqeQGq-GOw_tZyHZeWt",
 };
