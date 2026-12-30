@@ -95,8 +95,30 @@ const DEMOS = [
     logo: "https://i.imgur.com/MQ6lJpS.png",
     stream: "https://streaming.procergs.com.br:8443/tve/stve/playlist.m3u8" },
 ];
-const DEMO_SECONDS = 60;
-const demoUsed = (id) => localStorage.getItem("maxflix_demo_" + id) === "used";
+let DEMO_SECONDS = 60;
+let demoChannels = [...DEMOS];
+const demoUsed = (id) => localStorage.getItem("maxflix_demo_" + id) === "used" ||
+  sessionStorage.getItem("maxflix_demo_" + id) === "used";
+const demoUnlimited = () => activeSub() || isAdmin();
+async function loadDemoConfig() {
+  try {
+    const { data } = await supa.from("settings").select("value").eq("key", "demo_config").single();
+    const cfgDemo = data?.value ? JSON.parse(data.value) : null;
+    if (cfgDemo) applyDemoConfig(cfgDemo);
+  } catch {}
+  try { const local = JSON.parse(localStorage.getItem("maxflix_demo_config") || "null");
+    if (local && !demoChannels._fromServer) applyDemoConfig(local); } catch {}
+  if (["inicio","canais"].includes(route())) render();
+}
+function applyDemoConfig(c) {
+  if (Number(c.seconds) >= 10 && Number(c.seconds) <= 3600) DEMO_SECONDS = Number(c.seconds);
+  if (Array.isArray(c.channels) && c.channels.length) {
+    demoChannels = c.channels.filter(x => x && x.name && /^https:\/\//.test(x.stream || ""))
+      .map((x,i)=>({ id: x.id || "demo-custom-"+i, name:x.name, cat:x.cat||"Demonstração",
+        hue: x.hue ?? 348, label:(x.name||"M")[0], logo:x.logo||"", stream:x.stream }));
+    if (!demoChannels.length) demoChannels=[...DEMOS];
+  }
+}
 let demoTimer = null, demoAnim = null;
 function stopDemo() { clearInterval(demoTimer); cancelAnimationFrame(demoAnim); demoTimer = demoAnim = null; }
 function drawDemoScene(ctx, w, h, demo, t) {
@@ -121,19 +143,19 @@ function drawDemoScene(ctx, w, h, demo, t) {
 }
 function openDemo(demo) {
   stopDemo();
-  const used = demoUsed(demo.id);
+  const used = !demoUnlimited() && demoUsed(demo.id);
   $("#app").innerHTML = `<section class="page wrap section">
     <p><a href="#/canais" class="muted">← Voltar aos canais</a></p>
     <div class="player-wrap" id="player-wrap">
       <video id="demo-video" playsinline muted></video>
       <div class="player-top"><span class="live-tag">AO VIVO</span><span>${esc(demo.name)}</span>
         <span class="quality">HD · Demonstração</span></div>
-      <div class="demo-count" id="demo-count" hidden>60s restantes</div>
+      <div class="demo-count" id="demo-count" hidden>${DEMO_SECONDS}s restantes</div>
       <div class="demo-warn" id="demo-warn" hidden>Continue assistindo com a MAXFLIX TV.</div>
       <div class="player-state" id="player-state">${used
         ? convertHTML("Sua demonstração deste canal já foi usada.")
         : `<div><div class="spinner" id="demo-spinner" hidden></div>
-           <h2>${esc(demo.name)}</h2><p class="muted">${esc(demo.cat)} · demonstração gratuita de 60 segundos, sem cadastro.</p>
+           <h2>${esc(demo.name)}</h2><p class="muted">${esc(demo.cat)} · demonstração gratuita de ${DEMO_SECONDS} segundos, sem cadastro.</p>
            <button class="btn" id="demo-start">▶ Assistir demonstração</button></div>`}</div>
       <div class="player-bar">
         <button id="p-play" aria-label="Play/Pause">▶</button>
@@ -166,6 +188,8 @@ function openDemo(demo) {
   function finish() {
     stopDemo(); playing = false;
     localStorage.setItem("maxflix_demo_" + demo.id, "used");
+    sessionStorage.setItem("maxflix_demo_" + demo.id, "used");
+    $("#player-wrap")?.classList.add("demo-ended");
     countEl.hidden = warnEl.hidden = true;
     video.pause(); video.removeAttribute("src"); video.load();
     if (demoHls) { demoHls.destroy(); demoHls = null; }
@@ -173,20 +197,21 @@ function openDemo(demo) {
     $("#p-play").textContent = "▶";
   }
   function tick() {
+    if (demoUnlimited()) { countEl.hidden = true; warnEl.hidden = true; return; }
     remaining = DEMO_SECONDS - Math.floor(elapsedBefore + (Date.now() - startedAt) / 1000);
     countEl.textContent = Math.max(0, remaining) + "s restantes";
     warnEl.hidden = remaining > 10 || remaining <= 0;
     if (remaining <= 0) finish();
   }
   function play() {
-    if (demoUsed(demo.id)) return;
+    if (!demoUnlimited() && demoUsed(demo.id)) return;
     if (!video.src && !demoHls) attachStream();
     video.muted = $("#p-vol").value == 0;
     video.play().catch(streamError);
   }
   video.addEventListener("playing", () => {
     if (playing) return;
-    stateEl.hidden = true; countEl.hidden = false; playing = true;
+    stateEl.hidden = true; countEl.hidden = demoUnlimited(); playing = true;
     startedAt = Date.now(); $("#p-play").textContent = "⏸";
     clearInterval(demoTimer); demoTimer = setInterval(tick, 250); tick();
   });
@@ -208,10 +233,10 @@ function openDemo(demo) {
 }
 function convertHTML(note) {
   return `<div class="convert"><div class="lock-big">🔒</div>
-    <h2>Gostou do que viu?</h2>
-    <p class="muted">${esc(note)} Assine agora e desbloqueie todos os canais disponíveis no seu plano.</p>
-    <p>A partir de <strong style="font-size:26px">R$ 9,99</strong> por mês.</p>
-    <a class="btn" href="#/planos">QUERO LIBERAR MEU ACESSO</a>
+    <h2>Seu entretenimento não precisa parar aqui!</h2>
+    <p class="muted">${esc(note)} Assine a MAXFLIX TV e desbloqueie todos os canais disponíveis no seu plano.</p>
+    <p><strong style="font-size:26px">A partir de R$ 9,99/mês.</strong></p>
+    <a class="btn pulse-btn" href="#/planos">QUERO CONTINUAR ASSISTINDO</a>
     <a class="outline" href="#/planos">CONHECER TODOS OS PLANOS</a></div>`;
 }
 
@@ -257,7 +282,7 @@ async function playItem(id) {
 }
 function catalogSection(kind) {
   const isSub = activeSub() || isAdmin();
-  const demoCards = DEMOS.map(d => posterCard(d.name, d.cat + " · demo 60s grátis", d.cat, false, ""))
+  const demoCards = demoChannels.map(d => posterCard(d.name, d.cat + " · demo ${DEMO_SECONDS}s grátis", d.cat, false, ""))
     .join("");
   return `<section class="page wrap section">
     <div class="section-head"><div class="eyebrow">${kind}</div>
@@ -268,11 +293,11 @@ function catalogSection(kind) {
     <div class="chips" id="cat-chips">${["Todos", ...CATEGORIES].map((c, i) =>
       `<button class="chip ${i === 0 ? "on" : ""}" data-chip="${esc(c)}">${esc(c)}</button>`).join("")}</div>
     ${kind === "Canais" ? `<h3>Destaque: experimente antes de assinar</h3>
-      <div class="rail" id="demo-rail">${DEMOS.map(d =>
+      <div class="rail" id="demo-rail">${demoChannels.map(d =>
         `<article class="demo-card" style="width:300px"><div class="demo-logo" style="background:linear-gradient(140deg,hsl(${d.hue} 85% 45%),hsl(${d.hue} 85% 22%))">${d.logo ? `<img src="${esc(d.logo)}" alt="" style="width:46px;height:46px;object-fit:contain" onerror="this.remove()">` : esc(d.label)}</div>
         <b>${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
-        <p class="avail">● Disponível · demonstração gratuita de 60 segundos</p>
-        <button class="btn" data-demo="${d.id}" ${demoUsed(d.id) ? "disabled style='opacity:.5'" : ""}>${demoUsed(d.id) ? "Demonstração usada" : "▶ Assistir"}</button></article>`).join("")}</div>` : ""}
+        <p class="avail">● Disponível · demonstração gratuita de ${DEMO_SECONDS} segundos</p>
+        <button class="btn" data-demo="${d.id}" ${(!demoUnlimited() && demoUsed(d.id)) ? "disabled style='opacity:.5'" : ""}>${(!demoUnlimited() && demoUsed(d.id)) ? "Demonstração usada" : "▶ Assistir"}</button></article>`).join("")}</div>` : ""}
     <div id="cat-grid" class="grid">${isSub
       ? '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>'
       : CATEGORIES.map(c => posterCard(c, kind + " · " + c, c)).join("")}</div>
@@ -281,7 +306,7 @@ function catalogSection(kind) {
 }
 async function mountCatalog(kind) {
   document.querySelectorAll("[data-demo]").forEach(b =>
-    b.onclick = () => openDemo(DEMOS.find(d => d.id === b.dataset.demo)));
+    b.onclick = () => openDemo(demoChannels.find(d => d.id === b.dataset.demo)));
   bindCatalog();
   let filter = "Todos", query = "";
   const draw = async () => {
@@ -327,13 +352,13 @@ function pageInicio() {
     </div></div></div>
   <div class="wrap section" style="padding-top:26px">
     <div class="section-head"><div class="eyebrow">Experimente antes de assinar</div>
-    <h2>Demonstração gratuita de 60 segundos</h2>
+    <h2>Demonstração gratuita de ${DEMO_SECONDS} segundos</h2>
     <p>Sem cadastro para começar. Três canais públicos brasileiros, testados reproduzindo de verdade.</p></div>
-    <div class="demo-grid">${DEMOS.map(d => `<article class="demo-card">
+    <div class="demo-grid">${demoChannels.map(d => `<article class="demo-card">
       <div class="demo-logo" style="background:linear-gradient(140deg,hsl(${d.hue} 85% 45%),hsl(${d.hue} 85% 22%))">${d.logo ? `<img src="${esc(d.logo)}" alt="" style="width:46px;height:46px;object-fit:contain" onerror="this.remove()">` : esc(d.label)}</div>
       <b style="font-size:19px">${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
       <p class="avail">● Disponível agora</p>
-      <button class="btn" data-demo="${d.id}" ${demoUsed(d.id) ? "disabled style='opacity:.5'" : ""}>${demoUsed(d.id) ? "Demonstração usada" : "▶ Assistir grátis"}</button>
+      <button class="btn" data-demo="${d.id}" ${(!demoUnlimited() && demoUsed(d.id)) ? "disabled style='opacity:.5'" : ""}>${(!demoUnlimited() && demoUsed(d.id)) ? "Demonstração usada" : "▶ Assistir grátis"}</button>
     </article>`).join("")}</div>
   </div></section>`;
 }
@@ -355,7 +380,7 @@ function pageComo() {
   return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Como funciona</div><h2>Comece em três passos</h2></div>
     <div class="steps">
-    <article><span class="step-icon">01</span><h3>Experimente grátis</h3><p>Assista à demonstração de 60 segundos sem cadastro e explore o catálogo.</p></article>
+    <article><span class="step-icon">01</span><h3>Experimente grátis</h3><p>Assista à demonstração gratuita sem cadastro e explore o catálogo.</p></article>
     <article><span class="step-icon">02</span><h3>Escolha e pague</h3><p>Selecione o plano e pague pelo Mercado Pago, no Pix ou cartão. A confirmação é verificada no servidor.</p></article>
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
@@ -375,7 +400,7 @@ function pageApps() {
 }
 function pageDuvidas() {
   const q = [
-    ["A demonstração é realmente grátis?", "Sim: 60 segundos por canal demonstrativo, sem cadastro para começar. Depois, a assinatura libera o catálogo do seu plano."],
+    ["A demonstração é realmente grátis?", "Sim: tempo configurado por canal demonstrativo, sem cadastro para começar. Depois, a assinatura libera o catálogo do seu plano."],
     ["O plano mensal precisa ser renovado?", "Sim. R$ 9,99 por mês, com renovação manual confirmada por você a cada período."],
     ["Existe desconto nos planos maiores?", "Sim. Trimestral R$ 26,90, semestral R$ 49,90 e anual R$ 89,90 custam menos que meses separados."],
     ["Como pago?", "Pelo Mercado Pago, Pix ou cartão, após cadastro. A liberação acontece após confirmação verificada do pagamento no servidor."],
@@ -465,6 +490,17 @@ async function pageCliente() {
       <label class="check"><input type="checkbox" name="rights" required> Confirmo que tenho autorização comercial para distribuir esta lista</label>
       <label class="check"><input type="checkbox" name="replace"> Substituir lista atual</label>
       <button class="btn" style="margin-top:14px">Enviar lista</button></form></div>` : ""}
+    ${isAdmin() ? `<div class="panel" style="margin-top:26px"><h3>Admin — canais demonstrativos</h3>
+      <p class="muted">Selecione os canais da demonstração gratuita e o tempo. Use somente transmissões devidamente autorizadas. Assinante ativo assiste sem limite.</p>
+      <form id="demo-config-form">
+      <label>Tempo de demonstração (segundos)<input name="seconds" type="number" min="10" max="3600" value="${DEMO_SECONDS}" required></label>
+      ${DEMOS.map(d=>`<label class="check"><input type="checkbox" name="demo-ch" value="${esc(d.id)}" ${demoChannels.some(x=>x.id===d.id)?"checked":""}> ${esc(d.name)} · ${esc(d.cat)}</label>`).join("")}
+      <label>Canal autorizado extra — nome<input name="extra_name" maxlength="80" placeholder="Opcional"></label>
+      <label>Categoria<input name="extra_cat" maxlength="60" placeholder="Ex.: Documentários"></label>
+      <label>URL da transmissão HTTPS autorizada<input name="extra_stream" type="url" placeholder="https://.../playlist.m3u8"></label>
+      <label>Logo (URL HTTPS, opcional)<input name="extra_logo" type="url"></label>
+      <label class="check"><input type="checkbox" name="extra_rights"> Confirmo autorização para demonstração pública deste canal extra</label>
+      <button class="btn" style="margin-top:14px">Salvar demonstração</button></form></div>` : ""}
     <p class="fine" style="margin-top:22px">Suporte: fale com a MAXFLIX TV pelo canal onde você assinou ou com seu revendedor.</p>
   </section>`;
 }
@@ -482,6 +518,30 @@ async function mountCliente() {
         rights_confirmed: true, license_note: f.get("license_note"), replace: f.get("replace") === "on" });
       toast(`Lista enviada: ${r.inserted} itens.`); catalog = []; mountClienteGrid(); }
     catch (err) { toast("Falha no envio: " + err.message); } };
+  const dc = $("#demo-config-form");
+  if (dc) dc.onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(dc);
+    const selected = f.getAll("demo-ch").map(id => DEMOS.find(d => d.id === id)).filter(Boolean);
+    const extraName = String(f.get("extra_name")||"").trim();
+    const extraStream = String(f.get("extra_stream")||"").trim();
+    if (extraName || extraStream) {
+      if (!extraName || !/^https:\/\//.test(extraStream) || f.get("extra_rights") !== "on")
+        return toast("Canal extra exige nome, URL HTTPS e confirmação de autorização.");
+      selected.push({ id:"demo-extra-"+Date.now(), name:extraName,
+        cat:String(f.get("extra_cat")||"Demonstração"), hue:348, label:extraName[0],
+        logo:String(f.get("extra_logo")||""), stream:extraStream });
+    }
+    if (!selected.length) return toast("Selecione ao menos um canal demonstrativo.");
+    const config = { seconds: Math.min(3600, Math.max(10, Number(f.get("seconds"))||60)),
+      channels: selected };
+    applyDemoConfig(config);
+    localStorage.setItem("maxflix_demo_config", JSON.stringify(config));
+    const { error } = await supa.from("settings")
+      .upsert({ key:"demo_config", value:JSON.stringify(config) }, { onConflict:"key" });
+    toast(error ? "Salvo neste navegador. Para valer para todos, rode a migração demo no Supabase."
+                : "Demonstração salva para todos os visitantes.");
+    render();
+  };
   if (activeSub() || isAdmin()) mountClienteGrid();
 }
 async function mountClienteGrid() {
@@ -635,7 +695,7 @@ async function render() {
   window.scrollTo({ top: 0 });
   if (r === "inicio") { app.innerHTML = pageInicio();
     document.querySelectorAll("[data-demo]").forEach(b =>
-      b.onclick = () => openDemo(DEMOS.find(d => d.id === b.dataset.demo)));
+      b.onclick = () => openDemo(demoChannels.find(d => d.id === b.dataset.demo)));
     bindCatalog();
   } else if (r === "canais") { app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
   else if (r === "filmes") { app.innerHTML = catalogSection("Filmes"); mountCatalog("Filmes"); }
@@ -669,3 +729,4 @@ if (!location.hash) history.replaceState(null, "", "#/inicio");
 render();
 loadMe().then(() => { if (["cliente","checkout","canais","filmes","series"].includes(route())) render(); }).catch(() => {});
 loadPlans();
+loadDemoConfig();
