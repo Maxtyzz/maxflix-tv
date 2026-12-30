@@ -1400,31 +1400,155 @@ async function mountPlataforma(id) {
 }
 
 /* ---------- páginas ---------- */
+/* ---------- página inicial moderna (v47) ----------
+   Hero cinematográfico de ponta a ponta (igual Filmes/Séries aprovados),
+   trilhas em alta com capas limpas, plataformas, demonstração, benefícios,
+   planos e CTA final — feita para a pessoa querer assinar. Só metadado
+   real da vitrine; assistir continua só na lista autorizada. */
 function pageInicio() {
-  return `<section class="page">
-  <div class="wrap page-head"><h2>Descubra</h2><p>Filmes, séries e canais ao vivo em um só lugar.</p></div>
-  <div class="wrap hero"><div class="hero-banner"><div class="hero-img"></div><div class="hero-shade"></div>
-    <div class="hero-copy"><div class="eyebrow"><span class="live-dot"></span>ENTRETENIMENTO SEM COMPLICAÇÃO</div>
-    <h1>Seu entretenimento começa aqui.</h1>
-    <p>Explore, experimente e descubra uma nova maneira de assistir aos seus conteúdos favoritos.</p>
-    <div class="hero-actions"><button class="btn pulse-btn" id="btn-trial">EXPERIMENTE 1 HORA GRÁTIS</button>
-    <a class="outline" href="#/canais">Demonstração 60s</a>
-    <a class="outline" href="#/planos">CONHECER OS PLANOS</a></div>
-    <div class="hero-price">A partir de <strong>R$ 9,99</strong>/mês · Pix e cartão · Multidispositivos</div>
-    </div></div></div>
-  ${platformsSection()}
-  <div class="wrap section" style="padding-top:26px">
-    <div class="section-head"><div class="eyebrow">Experimente antes de assinar</div>
-    <h2>Demonstração gratuita de ${DEMO_SECONDS} segundos</h2>
-    <p>Sem cadastro para começar. Três canais públicos brasileiros, testados reproduzindo de verdade.</p></div>
-    <div class="demo-grid">${demoChannels.map(d => `<article class="demo-card">
-      <div class="demo-logo" style="background:linear-gradient(140deg,hsl(${d.hue} 85% 45%),hsl(${d.hue} 85% 22%))">${d.logo ? `<img src="${esc(d.logo)}" alt="" style="width:46px;height:46px;object-fit:contain" onerror="this.remove()">` : esc(d.label)}</div>
-      <b style="font-size:19px">${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
-      <p class="avail">● Disponível agora</p>
-      <button class="btn" data-demo="${d.id}" ${(!demoUnlimited() && demoUsed(d.id)) ? "disabled style='opacity:.5'" : ""}>${(!demoUnlimited() && demoUsed(d.id)) ? "Demonstração usada" : "▶ Assistir grátis"}</button>
-    </article>`).join("")}</div>
+  const member = activeSub() || isAdmin();
+  return `<section class="page home">
+  <div class="home-hero" id="home-hero">
+    <div class="hero-img home-hero-fallback" aria-hidden="true"></div>
+    <img class="home-hero-bg" id="home-hero-bg" alt="" hidden>
+    <span class="home-hero-shade" aria-hidden="true"></span>
+    <div class="home-hero-copy">
+      <div class="eyebrow"><span class="live-dot"></span>MAXFLIX TV · FILMES, SÉRIES E CANAIS AO VIVO</div>
+      <h1 id="home-hero-title">Seu entretenimento começa aqui.</h1>
+      <p class="home-hero-meta" id="home-hero-meta" hidden></p>
+      <p class="home-hero-overview" id="home-hero-overview">Explore o catálogo, experimente grátis e assista aos seus
+      conteúdos favoritos no celular, no computador e na TV — tudo em um só lugar.</p>
+      <div class="hero-actions">
+        ${member
+          ? `<a class="btn pulse-btn" href="#/canais">▶ Continuar assistindo</a>
+             <a class="outline glass-btn" href="#/filmes">Explorar catálogo</a>`
+          : `<button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
+             <a class="outline glass-btn" id="home-hero-secondary" href="#/planos">Ver planos</a>`}
+      </div>
+      ${member ? "" : `<div class="home-price-pill">A partir de <strong>${money(chargePrice(FALLBACK_PLANS[0]))}</strong>/mês
+        <span>· Pix e cartão · renovação manual, sem cobrança surpresa</span></div>`}
+    </div>
+    <div class="home-hero-dots" id="home-hero-dots" role="tablist" aria-label="Destaques"></div>
+  </div>
+  <div class="home-body">
+    <div id="home-rails"></div>
+    ${platformsSection()}
+    <div class="wrap section home-demo">
+      <div class="rail-head"><div><div class="eyebrow">Experimente antes de assinar</div>
+      <h2>Demonstração gratuita de ${DEMO_SECONDS} segundos</h2>
+      <p>Sem cadastro para começar. Canais públicos brasileiros, testados reproduzindo de verdade.</p></div>
+      <a class="rail-more" href="#/canais">Canais ao vivo →</a></div>
+      <div class="demo-grid">${demoChannels.map(d => `<article class="demo-card">
+        <div class="demo-logo" style="background:linear-gradient(140deg,hsl(${d.hue} 85% 45%),hsl(${d.hue} 85% 22%))">${d.logo ? `<img src="${esc(d.logo)}" alt="" onerror="this.remove()">` : esc(d.label)}</div>
+        <div class="demo-info"><b>${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
+        <p class="avail">● Disponível agora</p></div>
+        <button class="btn" data-demo="${d.id}" ${(!demoUnlimited() && demoUsed(d.id)) ? "disabled style='opacity:.5'" : ""}>${(!demoUnlimited() && demoUsed(d.id)) ? "Demonstração usada" : "▶ Assistir grátis"}</button>
+      </article>`).join("")}</div>
+    </div>
+    <div class="wrap home-benefits">
+      <article><span class="benefit-ico">▶</span><b>1 hora grátis</b>
+        <p>Teste a MaxFlix TV antes de pagar qualquer plano.</p></article>
+      <article><span class="benefit-ico">⚡</span><b>Liberação automática</b>
+        <p>Pagou no Pix ou cartão, o acesso libera sozinho após a confirmação.</p></article>
+      <article><span class="benefit-ico">▣</span><b>Multidispositivos</b>
+        <p>Celular, computador e TV com a mesma conta e assinatura.</p></article>
+      <article><span class="benefit-ico">◆</span><b>Sem cobrança surpresa</b>
+        <p>Renovação manual: você confirma cada período, nada renova sozinho.</p></article>
+    </div>
+    <div class="wrap section home-plans">
+      <div class="rail-head"><div><div class="eyebrow">Planos</div>
+      <h2>Mais entretenimento. Menos gastos.</h2>
+      <p>Valor total, período e renovação manual claros desde o começo.</p></div>
+      <a class="rail-more" href="#/planos">Comparar planos →</a></div>
+      <div class="plan-grid">${plans.map(planCard).join("")}</div>
+      <p class="fine center" style="margin-top:16px">Pagamento via Mercado Pago (Pix e cartão).
+      A liberação acontece somente após confirmação verificada do pagamento no servidor.</p>
+    </div>
+    ${member ? "" : `<div class="wrap"><div class="home-final-cta">
+      <h2>Pronto para assistir?</h2>
+      <p>Comece com 1 hora grátis e, se gostar, assine a partir de ${money(chargePrice(FALLBACK_PLANS[0]))}/mês.</p>
+      <div class="hero-actions" style="justify-content:center">
+        <button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
+        <a class="outline glass-btn" href="#/planos">Ver planos</a></div>
+    </div></div>`}
+    <div class="wrap">${tmdbAttribution()}</div>
   </div></section>`;
 }
+let homeHeroTimer = null;
+async function mountHome() {
+  clearInterval(homeHeroTimer); homeHeroTimer = null;
+  const railsEl = $("#home-rails");
+  let movies = [], series = [];
+  try { [movies, series] = await Promise.all([tmdbItems("movie"), tmdbItems("tv")]); }
+  catch { /* home segue com hero da marca, plataformas, demo e planos */ }
+  if (route() !== "inicio" || !railsEl || !document.body.contains(railsEl)) return;
+  if ((activeSub() || isAdmin()) && !catalog.length) {
+    try { await ensureCatalog(); } catch { /* vitrine segue informativa */ } }
+  const byPop = (a, b) => (b.popularity || 0) - (a.popularity || 0);
+  const rail = (title, href, list) => list.length ? `
+    <div class="wrap home-rail">
+      <div class="rail-head"><h2>${esc(title)}</h2>
+      <a class="rail-more" href="${href}">Ver tudo →</a></div>
+      <div class="rail show-rail">${list.map(showcaseCard).join("")}</div>
+    </div>` : "";
+  railsEl.innerHTML =
+    rail("Filmes em alta", "#/filmes", [...movies].sort(byPop).slice(0, 14)) +
+    rail("Séries em alta", "#/series", [...series].sort(byPop).slice(0, 14));
+  // Hero rotativo com os destaques reais da vitrine (filme/série alternados)
+  const topM = [...movies].filter(i => i.poster || i.backdrop).sort(byPop);
+  const topS = [...series].filter(i => i.poster || i.backdrop).sort(byPop);
+  const featured = [];
+  for (let i = 0; featured.length < 5 && (topM[i] || topS[i]); i++) {
+    if (topS[i]) featured.push(topS[i]);
+    if (featured.length < 5 && topM[i]) featured.push(topM[i]);
+  }
+  const hero = $("#home-hero"), bg = $("#home-hero-bg"), title = $("#home-hero-title"),
+    meta = $("#home-hero-meta"), overview = $("#home-hero-overview"),
+    dots = $("#home-hero-dots"), secondary = $("#home-hero-secondary");
+  if (!hero || !bg || !featured.length) return;
+  let idx = 0;
+  const show = (n) => {
+    idx = (n + featured.length) % featured.length;
+    const f = featured[idx];
+    hero.classList.add("swap");
+    setTimeout(() => {
+      if (!document.body.contains(hero)) return;
+      bg.src = tmdbBackdrop(f); bg.hidden = false;
+      bg.onerror = () => { bg.hidden = true; };
+      title.textContent = f.title;
+      meta.hidden = false;
+      meta.textContent = [f.type === "movie" ? "Filme" : "Série", f.year || "",
+        f.rating ? "★ " + String(f.rating).replace(".", ",") : "",
+        (f.genres || []).join(", ")].filter(Boolean).join(" · ");
+      if (f.overview) overview.textContent = f.overview;
+      if (secondary) {
+        secondary.textContent = "Ver detalhes";
+        secondary.href = `#/${f.type === "movie" ? "filme" : "serie"}?id=${f.id}`;
+      }
+      dots.querySelectorAll("button").forEach((d, i) =>
+        d.classList.toggle("on", i === idx));
+      hero.classList.remove("swap");
+    }, 220);
+  };
+  dots.innerHTML = featured.map((f, i) =>
+    `<button role="tab" aria-label="Destaque: ${esc(f.title)}" data-home-dot="${i}"></button>`).join("");
+  dots.querySelectorAll("[data-home-dot]").forEach(d =>
+    d.onclick = () => { show(Number(d.dataset.homeDot)); restart(); });
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const restart = () => {
+    clearInterval(homeHeroTimer); homeHeroTimer = null;
+    if (reduced || featured.length < 2) return;
+    homeHeroTimer = setInterval(() => {
+      if (!document.body.contains(hero) || route() !== "inicio") {
+        clearInterval(homeHeroTimer); homeHeroTimer = null; return; }
+      show(idx + 1);
+    }, 7000);
+  };
+  hero.addEventListener("mouseenter", () => clearInterval(homeHeroTimer));
+  hero.addEventListener("mouseleave", restart);
+  show(0); restart();
+}
+
 function pagePlanos() {
   return `<section class="page wrap section">
     <div class="section-head"><div class="eyebrow">Nossos planos</div>
@@ -3948,8 +4072,8 @@ async function render() {
   if (r === "inicio") { app.innerHTML = pageInicio();
     document.querySelectorAll("[data-demo]").forEach(b =>
       b.onclick = () => openDemo(demoChannels.find(d => d.id === b.dataset.demo)));
-    const bt = $("#btn-trial"); if (bt) bt.onclick = openTrialSignup;
-    bindCatalog();
+    document.querySelectorAll("[data-trial]").forEach(b => b.onclick = openTrialSignup);
+    bindPlans(); bindCatalog(); mountHome();
   } else if (r === "canais") { app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
   else if (r === "filmes") { app.innerHTML = showcaseSection("Filmes"); mountShowcase("Filmes"); }
   else if (r === "series") { app.innerHTML = showcaseSection("Séries"); mountShowcase("Séries"); }
@@ -4008,6 +4132,6 @@ $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", "#/inicio");
 render();
 loadRefPrices();
-loadMe().then(() => { if (["cliente","revendedor","checkout","canais","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
+loadMe().then(() => { if (["inicio","cliente","revendedor","checkout","canais","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
 loadPlans();
 loadDemoConfig();

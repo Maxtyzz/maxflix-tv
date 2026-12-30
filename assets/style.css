@@ -654,3 +654,94 @@ body{background:#07070f}
 .platform-filters input{flex:1;min-width:220px}
 @media(max-width:900px){.platform-page .show-card{flex-basis:142px;width:142px}
   .platform-page .show-grid .show-card{width:auto}}
+
+/* ===== Página inicial moderna v47 (igual Filmes/Séries aprovados) =====
+   Hero cinematográfico de ponta a ponta com destaques reais da vitrine,
+   trilhas em alta de capas limpas, vidro transparente, benefícios,
+   planos e CTA final — feita para a pessoa querer assinar. */
+.home{padding-bottom:64px}
+.home-hero{position:relative;display:flex;align-items:flex-end;overflow:hidden;
+  min-height:min(76vh,720px);background:#0b0b14;isolation:isolate}
+.home-hero .hero-img{position:absolute;inset:0;height:100%;min-height:0;max-height:none;z-index:-2}
+.home-hero-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  object-position:center 22%;z-index:-2;animation:herozoom 24s ease-in-out infinite alternate;
+  transition:opacity .35s ease}
+.home-hero-shade{position:absolute;inset:0;z-index:-1;background:
+  radial-gradient(900px 420px at 12% 100%,#ef233c2e,transparent 60%),
+  linear-gradient(90deg,#07070fe8 0%,#07070f9e 42%,#07070f33 72%,#07070f66 100%),
+  linear-gradient(0deg,#07070f 0%,transparent 52%),
+  linear-gradient(180deg,#07070f80 0%,transparent 30%)}
+.home-hero-copy{position:relative;z-index:2;max-width:690px;
+  padding:clamp(28px,5vw,64px);padding-bottom:clamp(56px,8vh,84px);
+  transition:opacity .22s ease,transform .22s ease}
+.home-hero.swap .home-hero-copy,.home-hero.swap .home-hero-bg{opacity:.15;transform:translateY(8px)}
+.home-hero-copy h1{font-size:clamp(42px,6vw,76px);line-height:1.02;letter-spacing:-1.5px;
+  margin:12px 0 10px;text-shadow:0 4px 30px #000;overflow-wrap:break-word}
+.home-hero-meta{font-weight:800;font-size:16px;color:#fff;margin:0 0 8px;text-shadow:0 2px 14px #000}
+.home-hero-overview{color:#e7e7ee;font-size:16.5px;line-height:1.6;max-width:560px;margin:0;
+  text-shadow:0 2px 14px #000;display:-webkit-box;-webkit-line-clamp:3;
+  -webkit-box-orient:vertical;overflow:hidden}
+.home-hero .hero-actions{margin-top:26px}
+.home-hero .hero-actions .btn{border-radius:99px;padding:16px 34px;font-size:16px;min-height:56px}
+.glass-btn{border-radius:99px;padding:16px 30px;font-size:16px;min-height:56px;
+  background:#ffffff1f;border:1px solid #ffffff26;backdrop-filter:blur(12px)}
+.glass-btn:hover{background:#ffffff33}
+.home-price-pill{display:inline-flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin-top:20px;
+  background:#ffffff14;border:1px solid #ffffff26;border-radius:99px;padding:10px 20px;
+  backdrop-filter:blur(12px);color:#e7e7ee;font-weight:600}
+.home-price-pill strong{font-family:Outfit,Inter,sans-serif;font-size:24px;color:#fff}
+.home-hero-dots{position:absolute;right:clamp(20px,4vw,56px);bottom:30px;z-index:3;
+  display:flex;gap:8px}
+.home-hero-dots button{width:28px;height:5px;border:0;border-radius:99px;padding:0;
+  background:#ffffff40;cursor:pointer;transition:.3s}
+.home-hero-dots button.on{width:46px;background:linear-gradient(90deg,var(--red2),var(--red));
+  box-shadow:0 0 14px #ef233c88}
+.home-rail{margin-top:38px}
+.rail-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.rail-head h2{font-size:clamp(24px,3vw,34px);letter-spacing:-.6px;margin:6px 0}
+.rail-head p{color:var(--muted);margin:0;max-width:640px}
+.rail-more{flex:0 0 auto;background:#ffffff12;border:1px solid #ffffff1a;border-radius:99px;
+  padding:10px 20px;font-weight:700;backdrop-filter:blur(12px);transition:.2s}
+.rail-more:hover{background:#ffffff26;border-color:#ef233c88}
+.home .rail{gap:18px;padding:16px 2px 20px;scrollbar-width:none}
+.home .rail::-webkit-scrollbar{display:none}
+.home .show-poster{aspect-ratio:2/3}
+.home .platforms-section{padding-top:46px;padding-bottom:6px}
+.home-demo{padding:44px 0 6px}
+.home-demo .demo-grid{margin-top:22px}
+.home-demo .demo-card{display:flex;flex-direction:column;gap:4px;border-radius:18px;
+  background:linear-gradient(160deg,#ffffff10,#ffffff05);border:1px solid #ffffff1a;
+  backdrop-filter:blur(10px)}
+.home-demo .demo-card:hover{box-shadow:0 22px 50px #000b,0 0 34px #ef233c2e}
+.home-demo .demo-info b{font-size:19px}
+.home-demo .demo-info p{margin:2px 0}
+.home-demo .demo-card .btn{margin-top:auto;border-radius:99px;width:100%}
+.home-benefits{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:44px}
+.home-benefits article{background:linear-gradient(160deg,#ffffff0d,#ffffff04);
+  border:1px solid #ffffff1a;border-radius:18px;padding:24px;transition:.25s}
+.home-benefits article:hover{transform:translateY(-4px);border-color:#ef233c66}
+.benefit-ico{display:grid;place-items:center;width:46px;height:46px;border-radius:14px;
+  background:linear-gradient(135deg,var(--red2),var(--red));font-size:20px;font-weight:900;
+  box-shadow:0 10px 26px #ef233c55;margin-bottom:14px}
+.home-benefits b{font-family:Outfit,Inter,sans-serif;font-size:19px}
+.home-benefits p{color:var(--muted);margin:6px 0 0}
+.home-plans{padding-top:46px;padding-bottom:10px}
+.home-plans .plan-grid{margin-top:24px}
+.home-final-cta{margin-top:34px;text-align:center;border-radius:24px;
+  padding:clamp(36px,6vw,60px) 24px;border:1px solid #ef233c55;
+  background:radial-gradient(700px 300px at 50% -20%,#ef233c40,transparent 65%),
+  linear-gradient(160deg,#1a0d13,#0d0d16);
+  box-shadow:0 30px 80px #000c,0 0 70px #ef233c26}
+.home-final-cta h2{font-size:clamp(32px,4.5vw,52px);letter-spacing:-1px;margin:0 0 10px}
+.home-final-cta p{color:#e7e7ee;margin:0 auto;max-width:560px}
+.home-final-cta .btn{border-radius:99px;padding:16px 34px;font-size:16px;min-height:56px}
+.home .tmdb-credit{margin-top:40px;opacity:.75}
+@media(max-width:900px){
+  .home-hero{min-height:68vh}
+  .home-hero-copy{padding:24px 18px 72px}
+  .home-hero-copy h1{font-size:clamp(36px,10vw,48px)}
+  .home-hero-dots{right:18px;bottom:22px}
+  .home-benefits{grid-template-columns:1fr 1fr}
+  .home .show-card{flex-basis:142px;width:142px}
+}
+@media(max-width:560px){.home-benefits{grid-template-columns:1fr}}
