@@ -102,6 +102,10 @@ const cors = {
   "Access-Control-Expose-Headers": "content-length, content-range, accept-ranges",
 };
 
+// URL do canal em memória do isolate (5 min): segmento não espera
+// consulta ao banco a cada pedaço do vídeo.
+const materialCache = new Map<string, { url: string; exp: number }>();
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "GET" && req.method !== "HEAD")
@@ -113,10 +117,18 @@ Deno.serve(async (req) => {
   if (!(await validProxyToken(id, exp, sig)))
     return new Response("token inválido ou expirado",
       { status: 403, headers: cors });
-  const admin = createClient(Deno.env.get("SUPABASE_URL")!, proxyServiceKey(),
-    { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: mat } = await admin.from("materials")
-    .select("url").eq("id", id).eq("enabled", true).maybeSingle();
+  const cached = materialCache.get(id);
+  let mat = cached && cached.exp > Date.now() ? cached : null;
+  if (!mat) {
+    const admin = createClient(Deno.env.get("SUPABASE_URL")!, proxyServiceKey(),
+      { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data } = await admin.from("materials")
+      .select("url").eq("id", id).eq("enabled", true).maybeSingle();
+    if (data?.url) {
+      mat = { url: data.url, exp: Date.now() + 300000 };
+      materialCache.set(id, mat);
+    }
+  }
   if (!mat?.url)
     return new Response("canal não encontrado", { status: 404, headers: cors });
   let target: URL;
@@ -139,7 +151,8 @@ Deno.serve(async (req) => {
   const range = req.headers.get("range");
   if (range) headers.Range = range;
   const fetchUp = (url: string) =>
-    fetch(url, { headers, redirect: "follow" }).catch(() => null);
+    fetch(url, { headers, redirect: "follow",
+      signal: AbortSignal.timeout(u ? 30000 : 8000) }).catch(() => null);
 
   let upstream = await fetchUp(target.href);
   // Canal .ts (Xtream): tenta a variante .m3u8 do mesmo servidor, que o
@@ -181,6 +194,7 @@ Deno.serve(async (req) => {
     "accept-ranges"])
     if (upstream.headers.get(h)) out.set(h, upstream.headers.get(h)!);
   if (!out.has("content-type")) out.set("content-type", "video/mp2t");
+  out.set("Cache-Control", "private, max-age=60");
   return new Response(req.method === "HEAD" ? null : upstream.body,
     { status: upstream.status, headers: out });
 });
