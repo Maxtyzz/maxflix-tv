@@ -1047,6 +1047,108 @@ function pageDuvidas() {
     <div class="eyebrow">Perguntas frequentes</div><h2>Ficou com alguma dúvida?</h2></div>
     <div class="faq">${q.map(([a, b]) => `<details><summary>${a}</summary><p>${b}</p></details>`).join("")}</div></section>`;
 }
+
+/* ---------- suporte: Muse responde na hora ---------- */
+const SUPPORT_LOCAL = [
+  [["preco","valor","plano","quanto custa"], "Os planos são: Mensal R$ 9,99 · Trimestral R$ 26,90 · Semestral R$ 49,90 · Anual R$ 89,90. Renovação manual, sem cobrança automática escondida. Toque em Planos para assinar."],
+  [["pix","qr code"], "Escolha o plano, crie a conta e pague com Pix: aparece QR Code e copia-e-cola válidos por 30 minutos. Pagou, libera sozinho na tela, sem comprovante."],
+  [["cartao","credito","debito"], "Aceitamos cartão pelo Mercado Pago na tela de pagamento do site. Aprovou, o acesso libera na hora."],
+  [["paguei","nao liberou","nao ativou"], "A liberação é automática após a confirmação do Mercado Pago (segundos no Pix). Atualize a Área do cliente. Passou de 10 minutos? Me diga e-mail da conta e horário do pagamento que registro para conferência. Não pague de novo."],
+  [["teste","gratis","demonstracao","demo"], "Tem demonstração grátis nos canais demonstrativos, sem cadastro, e teste de 1 hora com cadastro (1 por conta)."],
+  [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
+  [["nao toca","travando","tela preta","sem som"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona), reabra o app e troque de rede. Persistindo, me diga canal e aparelho."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "Android (Chrome): menu ⋮ → Instalar aplicativo. iPhone (Safari): Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
+  [["revend","comissao"], "Na aba Revendedores você pega seu link próprio e ganha comissão por venda, repasse no Pix. Cadastro com aprovação do admin."],
+  [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
+  [["ola","oi","bom dia","boa tarde","boa noite"], "Olá! Sou o Muse, do suporte da MAXFLIX TV. Ajudo com planos, Pix, cartão, teste grátis, login e canal que não toca. Qual a dúvida?"],
+  [["obrigado","obrigada","valeu"], "Por nada! Travou em algo, volta aqui. Bom filme!"],
+];
+function supportLocalAnswer(q) {
+  const t = " " + q.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") + " ";
+  let best = null, score = 0;
+  for (const [keys, ans] of SUPPORT_LOCAL) {
+    let sc = 0; for (const k of keys) if (t.includes(k)) sc += k.length;
+    if (sc > score) { score = sc; best = ans; }
+  }
+  return score >= 2 ? best : null;
+}
+function pageSuporte() {
+  return `<section class="page wrap section"><div class="section-head">
+    <div class="eyebrow">Suporte</div><h2>Fala com o Muse</h2>
+    <p>Sou o Muse, atendente virtual da MAXFLIX TV. Pergunte aqui que eu respondo na hora — planos, Pix, cartão, teste grátis, login, canal travando. O que eu não resolver fica registrado para o responsável.</p></div>
+    <div class="support-box" id="support-box">
+      <div class="support-msgs" id="support-msgs" aria-live="polite">
+        <div class="support-msg bot"><b>Muse</b><p>Olá! Qual é a sua dúvida?</p></div>
+      </div>
+      <div class="support-chips">
+        ${["Quanto custa?","Como pago no Pix?","Paguei e não liberou","Teste grátis","Canal travando","Instalar no celular"].map(c =>
+          `<button type="button" class="outline small" data-support-chip="${esc(c)}">${esc(c)}</button>`).join("")}
+      </div>
+      <form id="support-form" class="support-form">
+        <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
+        <input name="email" type="email" placeholder="Seu e-mail (opcional, p/ retorno)" autocomplete="email">
+        <div class="support-row">
+          <input name="question" required maxlength="1000" placeholder="Escreva sua dúvida…" autocomplete="off">
+          <button class="btn" type="submit">Enviar</button>
+        </div>
+      </form>
+    </div></section>`;
+}
+function mountSuporte() {
+  const msgs = $("#support-msgs"), form = $("#support-form");
+  if (!msgs || !form) return;
+  const add = (who, text) => {
+    const d = document.createElement("div");
+    d.className = "support-msg " + who;
+    d.innerHTML = `<b>${who === "bot" ? "Muse" : "Você"}</b><p></p>`;
+    d.querySelector("p").textContent = text;
+    msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight; return d;
+  };
+  const ask = async (question, email) => {
+    add("user", question);
+    const typing = add("bot", "…");
+    let answer = null;
+    try {
+      const r = await withTimeout(fn("suporte", { action: "ask", question, email: email || "" }), 6000);
+      answer = r?.answer || null;
+    } catch { /* função ainda não publicada: responde local */ }
+    if (!answer) answer = supportLocalAnswer(question) ||
+      "Essa eu não consegui resolver sozinho. Deixe seu e-mail junto da pergunta que fica registrado para o responsável responder.";
+    typing.querySelector("p").textContent = answer;
+    msgs.scrollTop = msgs.scrollHeight;
+  };
+  form.onsubmit = (e) => { e.preventDefault();
+    const f = new FormData(form); const q = String(f.get("question") || "").trim();
+    if (!q) return; form.reset(); ask(q, String(f.get("email") || "")); };
+  document.querySelectorAll("[data-support-chip]").forEach(b =>
+    b.onclick = () => ask(b.dataset.supportChip, ""));
+}
+async function mountSupportAdmin() {
+  const box = $("#support-admin-list"); if (!box) return;
+  box.innerHTML = '<p class="muted">Carregando chamados…</p>';
+  try {
+    const r = await fn("suporte", { action: "admin_list" });
+    const list = r.tickets || [];
+    if (!list.length) { box.innerHTML = '<p class="muted">Nenhum chamado ainda. O Muse responde na aba Suporte e o que ele não resolver aparece aqui.</p>'; return; }
+    box.innerHTML = list.map(t => `<article class="support-ticket">
+      <p><b>${esc(t.status === "open" ? "🟠 Aberto" : t.status === "auto_answered" ? "🤖 Muse respondeu" : esc(t.status))}</b>
+      <small class="muted"> ${esc(t.topic)} · ${esc(new Date(t.created_at).toLocaleString("pt-BR"))}${t.email ? " · " + esc(t.email) : ""}</small></p>
+      <p><b>Pergunta:</b> ${esc(t.question)}</p>
+      <p class="muted"><b>Muse:</b> ${esc(t.auto_answer)}</p>
+      ${t.admin_reply ? `<p><b>Sua resposta:</b> ${esc(t.admin_reply)}</p>` : ""}
+      ${t.status === "open" ? `<form data-support-reply="${esc(t.id)}" class="support-row">
+        <input name="reply" required maxlength="2000" placeholder="Responder…"><button class="btn small" type="submit">Responder</button></form>` : ""}
+    </article>`).join("");
+    box.querySelectorAll("[data-support-reply]").forEach(f => f.onsubmit = async (e) => {
+      e.preventDefault();
+      try { await fn("suporte", { action: "admin_reply", id: f.dataset.supportReply,
+        reply: String(new FormData(f).get("reply") || "") });
+        toast("Resposta salva."); mountSupportAdmin();
+      } catch (err) { toast("Não salvou: " + err.message); } });
+  } catch (e) { box.innerHTML = `<p class="muted">Publique a Edge Function suporte e rode a migração de suporte. (${esc(e.message)})</p>`; }
+}
+
 function pageRevendedores() {
   return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Revendedores</div><h2>Venda e tire seu lucro</h2>
@@ -1763,6 +1865,7 @@ function adminPanelHTML() {
       <button class="btn" data-admin-tab="testes">⏱ Testes gratuitos</button>
       <button class="btn" data-admin-tab="adulto">🔞 Área +18</button>
       <button class="btn" data-admin-tab="embeds">🎬 Vídeos incorporados</button>
+      <button class="btn" data-admin-tab="suporte">💬 Suporte (Muse)</button>
       <button class="outline" id="btn-clients-top">Clientes e revendedores</button>
     </div>
 
@@ -1874,6 +1977,11 @@ function adminPanelHTML() {
       <div id="adult-addon-list"><p class="muted">Abra esta aba para carregar.</p></div>
     </div>
 
+    <div class="admin-tab" id="admin-tab-suporte" hidden>
+      <h4>Suporte — o Muse responde na aba Suporte</h4>
+      <p class="muted">Chamados abertos são os que o Muse não resolveu sozinho. Responda aqui.</p>
+      <div id="support-admin-list"></div>
+    </div>
     <div class="admin-tab" id="admin-tab-embeds" hidden>
       <h4>Vídeos incorporados (iframe/embed oficial)</h4>
       <p class="muted">Cadastre a <b>URL oficial de incorporação</b> do fornecedor (ex.: youtube-nocookie.com/embed/…). O player original carrega dentro da MAXFLIX; nada é baixado e nenhum link de transmissão é extraído. Use <b>exclusivamente</b> fornecedores que permitem incorporação e uso comercial.</p>
@@ -1961,7 +2069,7 @@ async function pageCliente() {
     : `<div class="panel" style="margin-top:26px"><h3>Assine para liberar o catálogo</h3>
        <p class="muted">Planos a partir de R$ 9,99/mês. Enquanto isso, experimente a demonstração gratuita.</p>
        <a class="btn" href="#/planos">Ver planos</a> <a class="outline" href="#/canais">Demonstração grátis</a></div>`}
-    <p class="fine" style="margin-top:22px">Suporte: fale com a MAXFLIX TV pelo canal onde você assinou ou com seu revendedor.</p>
+    <p class="fine" style="margin-top:22px">Suporte: <a href="#/suporte">fale com o Muse na aba Suporte</a> — responde na hora.</p>
   </section>`;
 }
 async function mountCliente() {
@@ -1980,6 +2088,7 @@ async function mountCliente() {
     if (b.dataset.adminTab === "testes") mountTrialAdmin();
     if (b.dataset.adminTab === "adulto") mountAdultAdmin();
     if (b.dataset.adminTab === "embeds") mountEmbedAdmin();
+    if (b.dataset.adminTab === "suporte") mountSupportAdmin();
     $("#admin-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
   const bct = $("#btn-clients-top"); if (bct) bct.onclick = openAdminClients;
   const up = $("#upload-form");
@@ -2948,7 +3057,7 @@ async function mountEmbedAdmin() {
 
 /* ---------- roteador SPA ---------- */
 const ROUTES = ["inicio","canais","filmes","series","filme","serie","videos","assistir","planos","como-funciona",
-  "aplicativos","duvidas","revendedores","cliente","checkout","teste","adulto"];
+  "aplicativos","duvidas","suporte","revendedores","cliente","checkout","teste","adulto"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
   return ROUTES.includes(h) ? h : "inicio";
@@ -2984,6 +3093,7 @@ async function render() {
     if (b && deferredInstall) { b.hidden = false;
       b.onclick = async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; }; } }
   else if (r === "duvidas") app.innerHTML = pageDuvidas();
+  else if (r === "suporte") { app.innerHTML = pageSuporte(); mountSuporte(); }
   else if (r === "revendedores") { app.innerHTML = pageRevendedores();
     $("#btn-reseller-page").onclick = openReseller; }
   else if (r === "checkout") { app.innerHTML = pageCheckout(routeParams()); mountCheckout(routeParams()); }

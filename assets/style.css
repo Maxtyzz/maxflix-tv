@@ -316,3 +316,13 @@ dialog::backdrop{background:#000c;backdrop-filter:blur(4px)}
 .stream-player-box:fullscreen .fine,.stream-player-box:fullscreen [data-stream-fs]{display:none}
 [data-stream-fs].fs-fallback{background:var(--red,#ef233c);color:#fff;border-color:transparent;font-weight:700}
 #card-form{display:grid;gap:10px;margin-top:14px}.card-field{min-height:42px;border:1px solid #444;border-radius:10px;padding:10px;background:#111}
+
+/* suporte (Muse) */
+.support-box{max-width:760px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.support-msgs{display:grid;gap:10px;max-height:420px;overflow:auto;padding:4px}
+.support-msg{max-width:85%;padding:10px 14px;border-radius:14px;background:#17171c;border:1px solid var(--line)}
+.support-msg p{margin:4px 0 0;white-space:pre-wrap}
+.support-msg.bot{justify-self:start}.support-msg.user{justify-self:end;background:#2a1218}
+.support-chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.support-form{display:grid;gap:10px}.support-row{display:flex;gap:10px}
+.support-row input{flex:1}.support-ticket{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
