@@ -3,14 +3,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#101014"><title>Baixar o app MaxFlix TV</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="assets/icon-192.png">
-<link rel="stylesheet" href="assets/style.css?v=20261230admincanais2"><link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=tv1"></head>
+<link rel="stylesheet" href="assets/style.css?v=20261230logofilme1"><link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=tv1"></head>
 <body><main class="wrap section">
 <div class="section-head"><div class="eyebrow">App MaxFlix TV</div>
 <h2>Baixe o APK ou instale no celular.</h2>
 <p>Um APK só para celular e Smart TV Android: no celular navega em pé (9:16) e o vídeo abre deitado; na Smart TV fica deitado (16:9) com menu no topo, com player nativo.
 O site dentro do APK atualiza sozinho — planos, pagamento Pix/cartão e catálogo são
 os mesmos daqui, sem baixar de novo. Sua conta e assinatura são as mesmas do site.</p></div>
-<p class="center"><button class="btn" id="apk">Baixar o APK v1.2.2 · 3,7 MB</button>
+<p class="center"><button class="btn" id="apk">Baixar o APK v1.2.3 · 3,7 MB</button>
 <button class="btn" id="install" hidden>Instalar o app</button>
 <button class="btn" id="ext">Baixar a extensão do Chrome (PC) · 13 KB</button>
 <a class="outline" href="index.html">Abrir o site</a></p>
@@ -22,8 +22,8 @@ abra o menu ⋮ do Chrome e toque em <b>Instalar aplicativo</b> / <b>Adicionar �
 <details open><summary>E o APK?</summary><p>É o botão acima: baixe e toque no arquivo
 para instalar. APK fora da Play Store pede permissão de “instalar apps desconhecidos”
 e o Android mostra aviso — isso é normal. Assinado com a chave própria da MaxFlix.
-SHA-256 do arquivo v1.2.2:
-20260f7e76029890926e6f855cb9141aa787e2b5a72489dce39625d99418c073</p></details>
+SHA-256 do arquivo v1.2.3:
+c78f60321cc47ecc613a2b31949f2869d360da09b533a98226583c205d78a2ca</p></details>
 <details open><summary>Computador (Chrome) — extensão igual ao APK</summary><p>No PC o navegador bloqueia muitos canais
 ("Transmissão indisponível" com o canal no ar). Baixe a extensão acima, extraia o ZIP numa pasta fixa, abra
 <b>chrome://extensions</b>, ligue o <b>Modo do desenvolvedor</b>, clique em <b>Carregar sem compactação</b> e escolha a pasta
@@ -39,7 +39,7 @@ document.querySelector("#apk").onclick = async (ev) => {
   try {
     btn.disabled = true; btn.textContent = "Baixando o APK…";
     const parts = await Promise.all(Array.from({ length: 16 }, async (_, i) => {
-      const r = await fetch("downloads/MaxFlix-TV-1.2.2.apk.b64.part" + String(i + 1).padStart(2, "0"),
+      const r = await fetch("downloads/MaxFlix-TV-1.2.3.apk.b64.part" + String(i + 1).padStart(2, "0"),
         { cache: "no-cache" });
       if (!r.ok) throw new Error(r.status);
       return r.text();
@@ -50,7 +50,7 @@ document.querySelector("#apk").onclick = async (ev) => {
     const url = URL.createObjectURL(new Blob([bytes],
       { type: "application/vnd.android.package-archive" }));
     const a = document.createElement("a");
-    a.href = url; a.download = "MaxFlix-TV-1.2.2.apk";
+    a.href = url; a.download = "MaxFlix-TV-1.2.3.apk";
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     btn.textContent = "APK baixado — toque no arquivo para instalar";

@@ -471,6 +471,18 @@ const cleanLogoUrl = (url) => {
   const u = String(url || "").trim().replace(/^http:\/\//i, "https://");
   try { return encodeURI(u); } catch { return u; }
 };
+// Titulo do player (30/12 20:35): a fonte do addon manda nome com
+// emoji e varias linhas ("fogo Homem-Aranha / Dublado / Zeus") e isso
+// virava nome duplicado na tela e "?" no meio. Player mostra UMA linha
+// limpa; dublado/legendado vira informacao, nao parte do nome.
+function cleanPlayerTitle(raw, fallback = "MaxFlix TV") {
+  const first = String(raw || "").split(/\r?\n/).map(x => x.trim())
+    .find(Boolean) || "";
+  const t = cleanDisplayName(first.replace(/^[^\p{L}\p{N}]+/u, ""));
+  return t && t !== "Canal" ? t : fallback;
+}
+const streamAudioInfo = (raw) => /dublado/i.test(raw || "") ? "Dublado"
+  : /legendado/i.test(raw || "") ? "Legendado" : "";
 function normalizeCategory(cat, name, group) {
   const raw = String(cat || "").trim();
   const key = raw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -2631,7 +2643,7 @@ function pageInicio() {
         <span class="home-quick-ico" aria-hidden="true">↓</span>
         <div><div class="eyebrow">Aplicativo</div><h2>Baixe o APK da MaxFlix</h2>
         <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p></div>
-        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.2.2</button>
+        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.2.3</button>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
       <article class="home-quick-card home-quick-pay">
@@ -2784,8 +2796,8 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.2.2.apk";
-const APK_SHA256 = "20260f7e76029890926e6f855cb9141aa787e2b5a72489dce39625d99418c073";
+const APK_FILE = "MaxFlix-TV-1.2.3.apk";
+const APK_SHA256 = "c78f60321cc47ecc613a2b31949f2869d360da09b533a98226583c205d78a2ca";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -2839,7 +2851,7 @@ function pageApps() {
     <div class="eyebrow">Aplicativos</div><h2>Baixe o APK ou instale no celular</h2>
     <p>Um APK só para celular e Smart TV Android: no celular navega em pé (9:16) e o vídeo abre deitado; na Smart TV fica deitado (16:9), com player nativo e a mesma conta e assinatura do site. O site dentro do APK atualiza sozinho — planos, pagamento Pix/cartão e catálogo são os mesmos daqui, sem baixar de novo.</p></div>
     <div class="steps">
-    <article><h3>APK Android + TV (v1.2.2)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
+    <article><h3>APK Android + TV (v1.2.3)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
     <button class="btn" id="apk-btn">Baixar o APK · 3,7 MB</button>
     <p class="fine">SHA-256: ${APK_SHA256}</p></article>
     <article><h3>Android sem APK (Chrome)</h3><p>Toque em instalar abaixo. Se o botão não aparecer, abra o menu ⋮ e toque em <b>Instalar aplicativo</b>.</p>
@@ -2879,7 +2891,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem demonstração grátis nos canais demonstrativos, sem cadastro, e teste de 1 hora com cadastro (1 por conta)."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador, instale a extensão do Chrome na aba Download: ela faz o PC tocar igual ao APK, sem o bloqueio do navegador. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.2.2) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.2.3) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço acima da base (mensal acima de R$ 9,99) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -3751,7 +3763,7 @@ function streamCandidates(streams) {
     .sort((a, b) => score(b) - score(a));
 }
 const isHlsUrl = (url) => /\.m3u8($|\?)/i.test(url) || /[?&](format|type)=m3u8/i.test(url);
-function playStreamCandidates(box, streams, { onPlaying } = {}) {
+function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
   const candidates = streamCandidates(streams);
   if (!candidates.length) {
     box.innerHTML = "<p class='muted'>Nenhuma transmissão HTTPS direta autorizada para este título.</p>";
@@ -3759,9 +3771,18 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
   }
   const native = nativePlayer();
   if (native) {
+    // Logo do filme no meio carregando: logo do titulo, senao capa,
+    // senao fundo (o player tenta na ordem ate uma carregar).
+    const logos = [meta?.logo, meta?.poster, meta?.background]
+      .map(cleanLogoUrl).filter(Boolean);
     native.play(JSON.stringify({
-      title: candidates[0]?.title || candidates[0]?.name || "MaxFlix TV",
+      title: cleanPlayerTitle(meta?.title || meta?.name
+        || candidates[0]?.title || candidates[0]?.name),
       live: false,
+      info: { logo_url: logos[0] || "", logo_urls: logos,
+        category: [meta?.type === "series" ? "Série" : "Filme",
+          streamAudioInfo(candidates[0]?.title || candidates[0]?.name)]
+          .filter(Boolean).join(" · ") },
       sources: candidates.map((c) => ({ url: c.url,
         type: isHlsUrl(c.url) ? "hls" : "file",
         referer: c.behaviorHints?.proxyHeaders?.request?.Referer || "",
@@ -3795,15 +3816,16 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
       ou formato incompatível. Tente de novo em alguns minutos ou escolha outro título.</p>
       <button class="btn" data-retry-stream>Tentar de novo</button></div>`;
     box.querySelector("[data-retry-stream]").onclick = () =>
-      playStreamCandidates(box, streams, { onPlaying });
+      playStreamCandidates(box, streams, { onPlaying, meta });
   };
   const attempt = () => {
     if (idx >= candidates.length) return failAll();
     const stream = candidates[idx];
     settled = false;
     box.innerHTML = `<div class="player-wrap"><video controlsList="nodownload" oncontextmenu="return false" controls playsinline preload="auto"></video></div>
-      <p class="fine">${esc(stream.title || stream.name || "Transmissão do addon autorizado")}
-      ${candidates.length > 1 ? `· fonte ${idx + 1} de ${candidates.length}` : ""}</p>
+      <p class="fine">${esc(cleanPlayerTitle(meta?.title || meta?.name
+        || stream.title || stream.name, "Transmissão"))}${streamAudioInfo(stream.title || stream.name)
+        ? " · " + streamAudioInfo(stream.title || stream.name) : ""}</p>
       <p class="muted" data-stream-status>Carregando transmissão…</p>
       <button class="outline small fs-toggle" data-stream-fs aria-label="Tela cheia / diminuir tela">⛶ Tela cheia</button>`;
     const v = box.querySelector("video");
@@ -4128,11 +4150,11 @@ function bindAddonMetaButtons(rails, addons) {
               addonFetch(x, `/stream/${mtype}/${encodeURIComponent(btn.dataset.addonStream)}.json`)
                 .then(sd => sd.streams || []).catch(() => [])));
             const streams = achadas.flat();
-            if (streams.length) playStreamCandidates(box, streams);
+            if (streams.length) playStreamCandidates(box, streams, { meta: { ...m, type: mtype } });
             else box.innerHTML = `<p class="muted">Este título ainda não está nos addons autorizados da MAXFLIX TV.</p>`;
           } else {
             const sd = await addonFetch(a, `/stream/${mtype}/${encodeURIComponent(btn.dataset.addonStream)}.json`);
-            playStreamCandidates(box, sd.streams || []);
+            playStreamCandidates(box, sd.streams || [], { meta: { ...m, type: mtype } });
           }
         } catch (e) { box.innerHTML = `<p class="muted">Falha: ${esc(e.message)}</p>`; }
       });
@@ -5347,7 +5369,7 @@ async function mountAdultCatalog(box) {
           const s = await fn("area-adulta", { action: "stream", session_token: adultToken,
             addon_id: addonId, type, meta_id: id });
           playStreamCandidates(slot, s.streams || [{ url: s.url, title: s.title }],
-            { onPlaying: armAdultIdle });
+            { onPlaying: armAdultIdle, meta: { ...meta, type } });
           armAdultIdle();
         } catch { slot.innerHTML = "<p class='muted'>Transmissão autorizada indisponível agora.</p>"; }
       };
