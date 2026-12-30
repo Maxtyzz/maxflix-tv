@@ -818,6 +818,77 @@ function prefetchChannel(item) {
     if (src?.id) deliverMaterial(src.id).catch(() => {});
   }, 180);
 }
+/* Barra para selecionar a parte que quer assistir (foto 30/12 17:37: no
+   player de filme/serie a barra nativa some na tela cheia e nao da para
+   avancar/voltar). Barra propria sempre visivel acima dos controles
+   nativos: clicar/arrastar pula para o ponto, botoes -10s/+10s, tempo
+   atual/total. So aparece com duracao finita (filme/serie); ao vivo
+   (duration Infinity) fica escondida. */
+function fmtSeekTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  const t = Math.floor(sec), h = Math.floor(t / 3600),
+    m = Math.floor((t % 3600) / 60), ss = String(t % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+function mountSeekBar(video) {
+  if (!video || video.dataset.seekMounted) return;
+  const wrap = video.closest(".player-wrap") || video.parentElement;
+  if (!wrap) return;
+  video.dataset.seekMounted = "1";
+  const bar = document.createElement("div");
+  bar.className = "seekbar"; bar.hidden = true;
+  bar.innerHTML = `<button type="button" data-seek-back aria-label="Voltar 10 segundos">⏪ 10</button>
+    <span class="seek-time">0:00</span>
+    <input type="range" min="0" max="1000" step="1" value="0"
+      aria-label="Selecionar a parte que quer assistir">
+    <span class="seek-dur">0:00</span>
+    <button type="button" data-seek-fwd aria-label="Avancar 10 segundos">10 ⏩</button>`;
+  wrap.appendChild(bar);
+  const range = bar.querySelector("input[type=range]");
+  const cur = bar.querySelector(".seek-time");
+  const dur = bar.querySelector(".seek-dur");
+  let scrubbing = false;
+  const isVod = () => Number.isFinite(video.duration) && video.duration > 0;
+  const sync = () => {
+    if (!isVod()) { bar.hidden = true; return; }
+    bar.hidden = false;
+    dur.textContent = fmtSeekTime(video.duration);
+    if (!scrubbing) {
+      range.value = String(Math.round(
+        (video.currentTime / video.duration) * 1000));
+      cur.textContent = fmtSeekTime(video.currentTime);
+    }
+    range.style.setProperty("--seek-pct",
+      (Number(range.value) / 10) + "%");
+  };
+  const seekTo = (sec) => {
+    if (!isVod()) return;
+    video.currentTime = Math.min(video.duration,
+      Math.max(0, sec));
+    sync();
+  };
+  range.addEventListener("pointerdown", () => { scrubbing = true; });
+  range.addEventListener("input", () => {
+    scrubbing = true;
+    if (!isVod()) return;
+    const target = (Number(range.value) / 1000) * video.duration;
+    cur.textContent = fmtSeekTime(target);
+    range.style.setProperty("--seek-pct",
+      (Number(range.value) / 10) + "%");
+    video.currentTime = target;
+  });
+  range.addEventListener("change", () => { scrubbing = false; sync(); });
+  range.addEventListener("pointerup", () => { scrubbing = false; sync(); });
+  bar.querySelector("[data-seek-back]").onclick =
+    () => seekTo(video.currentTime - 10);
+  bar.querySelector("[data-seek-fwd]").onclick =
+    () => seekTo(video.currentTime + 10);
+  bar.addEventListener("click", (e) => e.stopPropagation());
+  ["loadedmetadata", "durationchange", "timeupdate", "seeked",
+    "emptied", "canplay"].forEach(ev =>
+    video.addEventListener(ev, sync));
+  sync();
+}
 function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
   if (hls) { hls.destroy(); hls = null; }
   // Resolve quando começa a tocar; rejeita se a transmissão morrer de vez
@@ -3056,6 +3127,7 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
       <p class="muted" data-stream-status>Carregando transmissão…</p>
       <button class="outline small fs-toggle" data-stream-fs aria-label="Tela cheia / diminuir tela">⛶ Tela cheia</button>`;
     const v = box.querySelector("video");
+    mountSeekBar(v);
     const status = box.querySelector("[data-stream-status]");
     const fsBtn = box.querySelector("[data-stream-fs]");
     const syncFsBtn = () => { if (!fsBtn.isConnected) return; const on = document.fullscreenElement === box;
@@ -3932,6 +4004,7 @@ async function mountCliente() {
   if (activeSub() || isAdmin()) mountClienteGrid();
 }
 async function mountClienteGrid() {
+  mountSeekBar($("#player"));
   const grid = $("#catalog-grid"); if (!grid) return;
   try { await ensureCatalog(); }
   catch { grid.textContent = "Lista indisponível para sua assinatura."; return; }
