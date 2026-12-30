@@ -8,6 +8,14 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  // kind opcional (channel/movie/series): a guia de TV pede so canais
+  // em vez de arrastar a lista inteira (21 mil itens/12 MB com os
+  // filmes da importacao nova, estourando o prazo no navegador).
+  let kind: string | null = null;
+  try {
+    const body = await req.json().catch(() => ({}));
+    if (["channel", "movie", "series"].includes(body?.kind)) kind = body.kind;
+  } catch { /* sem corpo: grade completa */ }
   let userId: string | null = null, isAdmin = false;
   const auth = req.headers.get("Authorization") ?? "";
   if (auth) {
@@ -28,6 +36,7 @@ Deno.serve(async (req) => {
     const all: Record<string, unknown>[] = [];
     for (let from = 0; ; from += 1000) {
       let q = admin.from("materials").select(select).eq("enabled", true);
+      if (kind && !legacy) q = q.eq("kind", kind);
       q = legacy ? q.order("group_name").order("name")
         : q.order("sort_order").order("category").order("name");
       const { data, error } = await q.range(from, from + 999);
