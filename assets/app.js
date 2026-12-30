@@ -24,7 +24,15 @@ function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.ad
   setTimeout(() => t.classList.remove("show"), 3800); }
 async function fn(name, body = {}) {
   const { data, error } = await supa.functions.invoke(name, { body });
-  if (error) throw new Error(error.message || name);
+  if (error) {
+    // functions.invoke esconde o corpo do erro ("non-2xx status code");
+    // o motivo real (forbidden/save_failed/...) vem em error.context.
+    let detail = "";
+    try { const j = await error.context?.json();
+      if (j?.error) detail = j.error + (j.reason ? "/" + j.reason : "")
+        + (j.code ? " (" + j.code + ")" : ""); } catch { /* sem corpo JSON */ }
+    throw new Error(detail || error.message || name);
+  }
   return data;
 }
 const FALLBACK_PLANS = [
