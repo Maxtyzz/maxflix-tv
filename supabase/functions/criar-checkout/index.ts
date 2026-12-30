@@ -1,6 +1,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { PLANS, cors, json } from "../_shared/plans.ts";
-import { paymentsMode, mpErrorInfo, cleanMpToken, payerEmailForMode } from "../_shared/payments.ts";
+import { paymentsMode, mpErrorInfo, cleanMpToken, payerEmailForMode,
+  buildPixOrderPayload, extractPixOrder } from "../_shared/payments.ts";
 
 // Checkout premium: Pix no próprio site (QR + copia e cola) ou cartão via
 // página segura do Mercado Pago. Preço vem do mapa travado, nunca do navegador.
@@ -43,21 +44,20 @@ Deno.serve(async (req) => {
     "Content-Type": "application/json", "X-Idempotency-Key": order.id };
 
   if (payMethod === "pix") {
-    const r = await fetch("https://api.mercadopago.com/v1/payments", {
+    // Orders API: token de app Checkout Transparente não cria em
+    // /v1/payments (401 live credentials). Webhook é o da aplicação
+    // (tópico Order), sem notification_url por cobrança.
+    const r = await fetch("https://api.mercadopago.com/v1/orders", {
       method: "POST", headers,
-      body: JSON.stringify({
-        transaction_amount: plan.price_cents / 100,
+      body: JSON.stringify(buildPixOrderPayload({
+        orderId: order.id, amountCents: plan.price_cents,
+        payerEmail, mode: gate.mode,
         description: `MaxFlix TV ${plan.name}`,
-        payment_method_id: "pix",
-        payer: { email: payerEmail },
-        external_reference: order.id,
-        notification_url: notificationUrl,
-        date_of_expiration: expiresAt.toISOString(),
-      }),
+      })),
     });
     const pay = await r.json().catch(() => ({}));
-    const tx = pay?.point_of_interaction?.transaction_data ?? {};
-    if (!r.ok || !tx.qr_code) {
+    const tx = extractPixOrder(pay);
+    if (!r.ok || !tx.qr_code || !tx.providerOrderId) {
       const e = mpErrorInfo(pay, r.status);
       console.error("mp pix falhou", JSON.stringify({ order_id: order.id, ...e }));
       await admin.from("orders").update({ state: "rejected",
@@ -67,11 +67,14 @@ Deno.serve(async (req) => {
         mp_code: e.code, mp_message: e.message }, 502);
     }
     await admin.from("orders").update({
-      provider_payment_id: String(pay.id), provider_status: pay.status ?? "pending",
+      provider_payment_id: tx.providerOrderId,
+      provider_status: tx.status || "action_required",
+      status_detail: tx.statusDetail || "waiting_transfer",
     }).eq("id", order.id);
-    return json({ method: "pix", order_id: order.id, status: pay.status ?? "pending",
-      qr_code: tx.qr_code, qr_code_base64: tx.qr_code_base64 ?? null,
-      ticket_url: tx.ticket_url ?? null, expires_at: expiresAt.toISOString(),
+    return json({ method: "pix", order_id: order.id, status: "pending",
+      provider_status: tx.status, qr_code: tx.qr_code,
+      qr_code_base64: tx.qr_code_base64, ticket_url: tx.ticket_url,
+      expires_at: expiresAt.toISOString(),
       amount_cents: plan.price_cents, mode: gate.mode });
   }
 

@@ -52,6 +52,13 @@ Notas:
   pelo usuário logado, se houver.
 - `MP_MODE=sandbox` + token `TEST-...` para teste; produção só com token real
   e `MP_LIVE_APPROVED=true` após validação (trava no código de `criar-checkout`).
+- Pix vai pela **Orders API** (`POST /v1/orders`, app Checkout Transparente;
+  em `/v1/payments` esse token dá 401 live credentials). Sandbox manda
+  `payer.first_name="APRO"` (aprova sozinho). Webhook da aplicação nova:
+  tópico **Order (Mercado Pago)** → `.../functions/v1/mp-webhook`; se a
+  assinatura dela for outra, trocar `MP_WEBHOOK_SECRET`. Cartão segue
+  preference. ⚠️ Token `APP_USR` da conta real move dinheiro real mesmo com
+  `MP_MODE=sandbox` — sandbox exige token da seller de teste.
 - Valor esperado de `PUBLIC_URL`: `https://maxtyzz.github.io/maxflix-tv/`.
 
 ## Conteúdo de cada bundle

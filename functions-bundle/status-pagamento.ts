@@ -44,6 +44,12 @@ function mapStatus(mpStatus: string, statusDetail = ""): OrderState {
       return /expir/i.test(statusDetail) ? "expired" : "cancelled";
     case "refunded": return "refunded";
     case "charged_back": return "contested";
+    // Orders API (Checkout Transparente): status próprios.
+    case "processed":
+      return /accredited|approved/i.test(statusDetail) ? "paid" : "processing";
+    case "action_required": case "created": return "pending";
+    case "failed": return "rejected";
+    case "expired": return "expired";
     default: return "pending";
   }
 }
@@ -128,6 +134,12 @@ function decideTransition(order: OrderLike, pay: PayLike,
   return { action: "update", state };
 }
 
+// Secret colado pode vir com aspas/espaços/quebras — token MP não tem nenhum.
+function cleanMpToken(value: unknown): string {
+  return String(value ?? "").replace(/\s+/g, "")
+    .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, "");
+}
+
 // Trava de produção: cobrança real só com MP_LIVE_APPROVED=true após sandbox.
 // Token de teste (TEST-) é sempre sandbox.
 function paymentsMode(token: string, envMode = "", liveApproved = ""):
@@ -140,11 +152,121 @@ function paymentsMode(token: string, envMode = "", liveApproved = ""):
   return { mode: "production", allowed: true, reason: "" };
 }
 
+// Sandbox: pagador precisa ser o comprador de teste (MP_TEST_PAYER_EMAIL),
+// nunca o e-mail real — senão o MP recusa (live credentials/policy).
+// Produção: sempre o e-mail real do cliente; secret de teste é ignorado.
+function payerEmailForMode(mode: string, userEmail: unknown,
+  testPayerEmail: unknown): string | undefined {
+  if (mode === "sandbox") {
+    const t = String(testPayerEmail ?? "").replace(/\s+/g, "")
+      .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, "").toLowerCase();
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) return t;
+  }
+  const u = String(userEmail ?? "").trim();
+  return u || undefined;
+}
+
 // Manifest da assinatura do webhook (documentação Mercado Pago).
 function signatureManifest(dataId: string, requestId: string, ts: string) {
   let m = `id:${dataId.toLowerCase()};`;
   if (requestId) m += `request-id:${requestId};`;
   return m + `ts:${ts};`;
+}
+
+// Erro Mercado Pago sanitizado p/ log/order/cliente: só status HTTP, código e
+// mensagem — nunca token, e-mail ou corpo cru da resposta.
+function mpErrorInfo(body: any, httpStatus = 0) {
+  const clean = (v: unknown) => String(v ?? "")
+    .replace(/(TEST|APP_USR)-[A-Za-z0-9._-]+/g, "[token]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [token]")
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]")
+    .replace(/\s+/g, " ").trim().slice(0, 200);
+  const cause = Array.isArray(body?.cause) ? body.cause[0] : null;
+  const code = clean(cause?.code ?? body?.error ?? body?.status_detail ?? "").slice(0, 60);
+  const message = clean(cause?.description ?? body?.message ?? "");
+  const status = Number(body?.status) || httpStatus || 0;
+  return { status, code, message,
+    detail: [code, message].filter(Boolean).join(": ").slice(0, 240) };
+}
+
+// ---- Orders API (Checkout Transparente) ----
+// Token APP_USR de app Checkout Transparente só cria cobrança em
+// POST /v1/orders; em /v1/payments o MP responde 401 [7]
+// "Unauthorized use of live credentials". Pix vai por Orders; cartão
+// segue preference (Checkout Pro) até migração própria.
+function centsToAmount(cents: number): string {
+  return (Math.round(cents) / 100).toFixed(2);
+}
+
+function buildPixOrderPayload(opts: {
+  orderId: string; amountCents: number; payerEmail?: string;
+  mode: string; description?: string;
+}) {
+  const amount = centsToAmount(opts.amountCents);
+  const payer: Record<string, string> = {};
+  if (opts.payerEmail) payer.email = opts.payerEmail;
+  // Sandbox: APRO aprova sozinho e dispara webhook order.processed.
+  // Produção: nunca APRO — pagador real paga o QR de verdade.
+  if (opts.mode === "sandbox") payer.first_name = "APRO";
+  return {
+    type: "online",
+    external_reference: opts.orderId,
+    total_amount: amount,
+    ...(opts.description ? { description: opts.description } : {}),
+    expiration_time: "PT30M",
+    payer,
+    transactions: { payments: [{
+      amount,
+      payment_method: { id: "pix", type: "bank_transfer" },
+    }] },
+  };
+}
+
+// Extrai QR/copia-e-cola da resposta da Orders API.
+function extractPixOrder(body: any) {
+  const pay = body?.transactions?.payments?.[0] ?? {};
+  const pm = pay?.payment_method ?? {};
+  return {
+    providerOrderId: String(body?.id ?? ""),
+    providerPaymentId: String(pay?.id ?? ""),
+    status: String(body?.status ?? pay?.status ?? ""),
+    statusDetail: String(body?.status_detail ?? pay?.status_detail ?? ""),
+    qr_code: String(pm?.qr_code ?? ""),
+    qr_code_base64: pm?.qr_code_base64 ? String(pm.qr_code_base64) : null,
+    ticket_url: pm?.ticket_url ? String(pm.ticket_url) : null,
+  };
+}
+
+// Converte uma order da Orders API no formato PayLike que decideTransition
+// já valida (valor/moeda/referência/conta). id = ORD... (guardado em
+// provider_payment_id; status/webhook reconsultam /v1/orders/{id}).
+function normalizeMpOrder(body: any): PayLike {
+  const pay = body?.transactions?.payments?.[0] ?? {};
+  const status = String(body?.status ?? pay?.status ?? "").toLowerCase();
+  const detail = String(body?.status_detail ?? pay?.status_detail ?? "");
+  const mapped = status === "processed" && /accredited|approved/i.test(detail)
+    ? "approved"
+    : status === "action_required" || status === "created" ? "pending"
+    : status === "failed" ? "rejected"
+    : status;
+  return {
+    id: String(body?.id ?? ""),
+    status: mapped,
+    status_detail: detail,
+    transaction_amount: Number(body?.total_amount ?? pay?.amount),
+    currency_id: body?.currency_id ??
+      (String(body?.country_code ?? "BRA") === "BRA" ? "BRL" : String(body?.country_code)),
+    external_reference: String(body?.external_reference ?? ""),
+    collector_id: body?.user_id ?? body?.collector_id,
+    payment_method_id: pay?.payment_method?.id ?? "pix",
+    payment_type_id: pay?.payment_method?.type ?? "bank_transfer",
+    fee_details: Array.isArray(pay?.fee_details) ? pay.fee_details : undefined,
+    date_last_updated: body?.last_updated_date ?? body?.date_last_updated,
+  };
+}
+
+function isMpOrderId(id: unknown): boolean {
+  return /^ORD/i.test(String(id ?? ""));
 }
 
 // ---- embutido: _shared/apply-payment.ts ----
@@ -262,11 +384,18 @@ async function applyPayment(admin: Admin, pay: PayLike) {
   return { ok: true, state: decision.state, order_id: order.id };
 }
 
+// Consulta na API: ORD... é Orders API (Pix), resto é Payments (cartão/legado).
 async function fetchMpPayment(paymentId: string) {
-  const r = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
-    { headers: { Authorization: `Bearer ${Deno.env.get("MP_ACCESS_TOKEN")}` } });
+  const token = cleanMpToken(Deno.env.get("MP_ACCESS_TOKEN"));
+  if (!token) return null;
+  const isOrder = isMpOrderId(paymentId);
+  const url = isOrder
+    ? `https://api.mercadopago.com/v1/orders/${encodeURIComponent(paymentId)}`
+    : `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`;
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   if (!r.ok) return null;
-  return await r.json();
+  const body = await r.json();
+  return isOrder ? normalizeMpOrder(body) : body;
 }
 
 // ---- status-pagamento/index.ts ----

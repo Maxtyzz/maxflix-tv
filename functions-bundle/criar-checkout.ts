@@ -44,6 +44,12 @@ function mapStatus(mpStatus: string, statusDetail = ""): OrderState {
       return /expir/i.test(statusDetail) ? "expired" : "cancelled";
     case "refunded": return "refunded";
     case "charged_back": return "contested";
+    // Orders API (Checkout Transparente): status próprios.
+    case "processed":
+      return /accredited|approved/i.test(statusDetail) ? "paid" : "processing";
+    case "action_required": case "created": return "pending";
+    case "failed": return "rejected";
+    case "expired": return "expired";
     default: return "pending";
   }
 }
@@ -183,6 +189,86 @@ function mpErrorInfo(body: any, httpStatus = 0) {
     detail: [code, message].filter(Boolean).join(": ").slice(0, 240) };
 }
 
+// ---- Orders API (Checkout Transparente) ----
+// Token APP_USR de app Checkout Transparente só cria cobrança em
+// POST /v1/orders; em /v1/payments o MP responde 401 [7]
+// "Unauthorized use of live credentials". Pix vai por Orders; cartão
+// segue preference (Checkout Pro) até migração própria.
+function centsToAmount(cents: number): string {
+  return (Math.round(cents) / 100).toFixed(2);
+}
+
+function buildPixOrderPayload(opts: {
+  orderId: string; amountCents: number; payerEmail?: string;
+  mode: string; description?: string;
+}) {
+  const amount = centsToAmount(opts.amountCents);
+  const payer: Record<string, string> = {};
+  if (opts.payerEmail) payer.email = opts.payerEmail;
+  // Sandbox: APRO aprova sozinho e dispara webhook order.processed.
+  // Produção: nunca APRO — pagador real paga o QR de verdade.
+  if (opts.mode === "sandbox") payer.first_name = "APRO";
+  return {
+    type: "online",
+    external_reference: opts.orderId,
+    total_amount: amount,
+    ...(opts.description ? { description: opts.description } : {}),
+    expiration_time: "PT30M",
+    payer,
+    transactions: { payments: [{
+      amount,
+      payment_method: { id: "pix", type: "bank_transfer" },
+    }] },
+  };
+}
+
+// Extrai QR/copia-e-cola da resposta da Orders API.
+function extractPixOrder(body: any) {
+  const pay = body?.transactions?.payments?.[0] ?? {};
+  const pm = pay?.payment_method ?? {};
+  return {
+    providerOrderId: String(body?.id ?? ""),
+    providerPaymentId: String(pay?.id ?? ""),
+    status: String(body?.status ?? pay?.status ?? ""),
+    statusDetail: String(body?.status_detail ?? pay?.status_detail ?? ""),
+    qr_code: String(pm?.qr_code ?? ""),
+    qr_code_base64: pm?.qr_code_base64 ? String(pm.qr_code_base64) : null,
+    ticket_url: pm?.ticket_url ? String(pm.ticket_url) : null,
+  };
+}
+
+// Converte uma order da Orders API no formato PayLike que decideTransition
+// já valida (valor/moeda/referência/conta). id = ORD... (guardado em
+// provider_payment_id; status/webhook reconsultam /v1/orders/{id}).
+function normalizeMpOrder(body: any): PayLike {
+  const pay = body?.transactions?.payments?.[0] ?? {};
+  const status = String(body?.status ?? pay?.status ?? "").toLowerCase();
+  const detail = String(body?.status_detail ?? pay?.status_detail ?? "");
+  const mapped = status === "processed" && /accredited|approved/i.test(detail)
+    ? "approved"
+    : status === "action_required" || status === "created" ? "pending"
+    : status === "failed" ? "rejected"
+    : status;
+  return {
+    id: String(body?.id ?? ""),
+    status: mapped,
+    status_detail: detail,
+    transaction_amount: Number(body?.total_amount ?? pay?.amount),
+    currency_id: body?.currency_id ??
+      (String(body?.country_code ?? "BRA") === "BRA" ? "BRL" : String(body?.country_code)),
+    external_reference: String(body?.external_reference ?? ""),
+    collector_id: body?.user_id ?? body?.collector_id,
+    payment_method_id: pay?.payment_method?.id ?? "pix",
+    payment_type_id: pay?.payment_method?.type ?? "bank_transfer",
+    fee_details: Array.isArray(pay?.fee_details) ? pay.fee_details : undefined,
+    date_last_updated: body?.last_updated_date ?? body?.date_last_updated,
+  };
+}
+
+function isMpOrderId(id: unknown): boolean {
+  return /^ORD/i.test(String(id ?? ""));
+}
+
 // ---- criar-checkout/index.ts ----
 // Checkout premium: Pix no próprio site (QR + copia e cola) ou cartão via
 // página segura do Mercado Pago. Preço vem do mapa travado, nunca do navegador.
@@ -225,21 +311,20 @@ Deno.serve(async (req) => {
     "Content-Type": "application/json", "X-Idempotency-Key": order.id };
 
   if (payMethod === "pix") {
-    const r = await fetch("https://api.mercadopago.com/v1/payments", {
+    // Orders API: token de app Checkout Transparente não cria em
+    // /v1/payments (401 live credentials). Webhook é o da aplicação
+    // (tópico Order), sem notification_url por cobrança.
+    const r = await fetch("https://api.mercadopago.com/v1/orders", {
       method: "POST", headers,
-      body: JSON.stringify({
-        transaction_amount: plan.price_cents / 100,
+      body: JSON.stringify(buildPixOrderPayload({
+        orderId: order.id, amountCents: plan.price_cents,
+        payerEmail, mode: gate.mode,
         description: `MaxFlix TV ${plan.name}`,
-        payment_method_id: "pix",
-        payer: { email: payerEmail },
-        external_reference: order.id,
-        notification_url: notificationUrl,
-        date_of_expiration: expiresAt.toISOString(),
-      }),
+      })),
     });
     const pay = await r.json().catch(() => ({}));
-    const tx = pay?.point_of_interaction?.transaction_data ?? {};
-    if (!r.ok || !tx.qr_code) {
+    const tx = extractPixOrder(pay);
+    if (!r.ok || !tx.qr_code || !tx.providerOrderId) {
       const e = mpErrorInfo(pay, r.status);
       console.error("mp pix falhou", JSON.stringify({ order_id: order.id, ...e }));
       await admin.from("orders").update({ state: "rejected",
@@ -249,11 +334,14 @@ Deno.serve(async (req) => {
         mp_code: e.code, mp_message: e.message }, 502);
     }
     await admin.from("orders").update({
-      provider_payment_id: String(pay.id), provider_status: pay.status ?? "pending",
+      provider_payment_id: tx.providerOrderId,
+      provider_status: tx.status || "action_required",
+      status_detail: tx.statusDetail || "waiting_transfer",
     }).eq("id", order.id);
-    return json({ method: "pix", order_id: order.id, status: pay.status ?? "pending",
-      qr_code: tx.qr_code, qr_code_base64: tx.qr_code_base64 ?? null,
-      ticket_url: tx.ticket_url ?? null, expires_at: expiresAt.toISOString(),
+    return json({ method: "pix", order_id: order.id, status: "pending",
+      provider_status: tx.status, qr_code: tx.qr_code,
+      qr_code_base64: tx.qr_code_base64, ticket_url: tx.ticket_url,
+      expires_at: expiresAt.toISOString(),
       amount_cents: plan.price_cents, mode: gate.mode });
   }
 

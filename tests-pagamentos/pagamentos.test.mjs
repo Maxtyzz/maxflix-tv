@@ -121,3 +121,70 @@ test("sandbox usa comprador de teste; produção usa e-mail real", () => {
     "test_user_1@testuser.com"), "real@exemplo.com");
   assert.equal(payerEmailForMode("production", null, "t@testuser.com"), undefined);
 });
+
+import { buildPixOrderPayload, extractPixOrder, normalizeMpOrder,
+  isMpOrderId, centsToAmount } from "../supabase/functions/_shared/payments.ts";
+
+test("Pix Orders API: payload sandbox com APRO e valor string", () => {
+  const p = buildPixOrderPayload({ orderId: "ord-1", amountCents: 999,
+    payerEmail: "test_user_1@testuser.com", mode: "sandbox",
+    description: "MaxFlix TV Mensal" });
+  assert.equal(p.type, "online");
+  assert.equal(p.external_reference, "ord-1");
+  assert.equal(p.total_amount, "9.99");
+  assert.equal(p.payer.first_name, "APRO");
+  assert.deepEqual(p.transactions.payments[0],
+    { amount: "9.99", payment_method: { id: "pix", type: "bank_transfer" } });
+  assert.equal(centsToAmount(8990), "89.90");
+});
+
+test("Pix Orders API: produção nunca manda APRO", () => {
+  const p = buildPixOrderPayload({ orderId: "ord-1", amountCents: 2690,
+    payerEmail: "real@exemplo.com", mode: "production" });
+  assert.equal(p.payer.first_name, undefined);
+  assert.equal(p.total_amount, "26.90");
+});
+
+const mpOrder = (status, detail) => ({
+  id: "ORD01JP84C939T20S0P1DN382FQ6K", type: "online",
+  external_reference: "ord-1", total_amount: "9.99", country_code: "BRA",
+  user_id: "999", status, status_detail: detail,
+  last_updated_date: "2026-12-30T06:00:00Z",
+  transactions: { payments: [{ id: "PAY01JP84C939T20S0P1DN6FCMWQC",
+    amount: "9.99", status, status_detail: detail,
+    payment_method: { id: "pix", type: "bank_transfer",
+      qr_code: "000201pix", qr_code_base64: "aW1n",
+      ticket_url: "https://www.mercadopago.com.br/sandbox/ticket" } }] },
+});
+
+test("Pix Orders API: extrai QR e id ORD da resposta", () => {
+  const tx = extractPixOrder(mpOrder("action_required", "waiting_transfer"));
+  assert.equal(tx.providerOrderId, "ORD01JP84C939T20S0P1DN382FQ6K");
+  assert.equal(tx.qr_code, "000201pix");
+  assert.equal(tx.qr_code_base64, "aW1n");
+  assert.equal(isMpOrderId(tx.providerOrderId), true);
+  assert.equal(isMpOrderId("123456"), false);
+});
+
+test("Orders API: action_required pendente, processed/accredited libera", () => {
+  const pend = normalizeMpOrder(mpOrder("action_required", "waiting_transfer"));
+  assert.equal(pend.status, "pending");
+  assert.equal(decideTransition(order(), pend).action, "update");
+  const ok = normalizeMpOrder(mpOrder("processed", "accredited"));
+  assert.equal(ok.status, "approved");
+  assert.equal(ok.transaction_amount, 9.99);
+  assert.equal(ok.currency_id, "BRL");
+  assert.equal(decideTransition(order(), ok, "999").action, "activate");
+  assert.equal(decideTransition(order(), ok, "111").reason, "collector_mismatch");
+  const paid = order("paid", { applied_at: "2026-12-30T00:00:00Z" });
+  assert.equal(decideTransition(paid, ok).reason, "duplicate_approved");
+});
+
+test("Orders API: failed/cancelled/expired não liberam", () => {
+  assert.equal(mapStatus("action_required", "waiting_transfer"), "pending");
+  assert.equal(mapStatus("processed", "accredited"), "paid");
+  assert.equal(mapStatus("failed"), "rejected");
+  assert.equal(normalizeMpOrder(mpOrder("failed", "rejected")).status, "rejected");
+  assert.equal(decideTransition(order(),
+    normalizeMpOrder(mpOrder("cancelled", "expired"))).state, "expired");
+});
