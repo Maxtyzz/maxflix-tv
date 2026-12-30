@@ -701,17 +701,54 @@ async function deliverMaterial(id) {
     return { url: data, type: /\.m3u8(\?|$)/.test(data) ? "hls" : "mp4" };
   }
 }
-function attachPlayer(video, url, type) {
+function attachPlayer(video, url, type, fallbackUrl) {
   if (hls) { hls.destroy(); hls = null; }
-  video.onerror = () => toast("Não deu play: fonte fora do ar ou formato incompatível neste navegador.");
-  if ((type === "hls" || isHlsUrl(url)) && window.Hls?.isSupported()) {
-    hls = new window.Hls(); hls.loadSource(url); hls.attachMedia(video);
-    hls.on(window.Hls.Events.ERROR, (e, d) => {
-      if (d.fatal) toast("Transmissão indisponível agora. Tente outro canal."); });
-  } else video.src = url;
-  return video.play().catch(err => {
-    if (err?.name !== "NotAllowedError")
-      toast("Não deu play: fonte fora do ar ou formato incompatível neste navegador.");
+  // Resolve quando começa a tocar; rejeita se a transmissão morrer de vez
+  // (quem chamou troca o "Carregando…" pelo painel de tentar de novo).
+  // HTTPS direto sem CORS é o erro mais comum: tenta recuperar, depois
+  // cai para a URL do proxy assinado (fallbackUrl) uma vez.
+  return new Promise((resolve, reject) => {
+    let settled = false, netRetries = 0, mediaRetries = 0, usedFallback = false;
+    const ok = () => { if (!settled) { settled = true; resolve(); } };
+    const fail = () => {
+      if (settled) { // já tocava e caiu: avisa sem derrubar a tela
+        toast("Transmissão indisponível agora. Tente outro canal.");
+        return;
+      }
+      settled = true;
+      reject(new Error("transmissao_indisponivel"));
+    };
+    video.onplaying = ok;
+    video.onerror = () => { if (!hls) fail(); };
+    const tryPlay = () => video.play().then(ok).catch(err => {
+      if (err?.name === "NotAllowedError") ok(); // autoplay barrado: usuário aperta play
+    });
+    const load = (src) => {
+      if ((type === "hls" || isHlsUrl(src)) && window.Hls?.isSupported()) {
+        if (hls) hls.destroy();
+        hls = new window.Hls({ capLevelToPlayerSize: true,
+          maxBufferLength: 30, manifestLoadingMaxRetry: 2,
+          levelLoadingMaxRetry: 3, fragLoadingMaxRetry: 3 });
+        hls.loadSource(src); hls.attachMedia(video);
+        hls.on(window.Hls.Events.MANIFEST_PARSED, tryPlay);
+        hls.on(window.Hls.Events.ERROR, (e, d) => {
+          if (!d.fatal) return;
+          const H = window.Hls;
+          if (d.type === H.ErrorTypes.NETWORK_ERROR && netRetries < 2) {
+            netRetries++; setTimeout(() => hls?.startLoad(), 1000 * netRetries);
+          } else if (d.type === H.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+            mediaRetries++;
+            if (mediaRetries === 2) hls.swapAudioCodec();
+            hls.recoverMediaError();
+          } else if (fallbackUrl && !usedFallback && src !== fallbackUrl) {
+            usedFallback = true; netRetries = 0; mediaRetries = 0;
+            load(fallbackUrl);
+          } else fail();
+        });
+      } else { video.src = src; tryPlay(); }
+    };
+    load(url);
+    setTimeout(() => { if (!settled && video.readyState < 2) fail(); }, 30000);
   });
 }
 function bindCatalog(root = document) {
@@ -726,9 +763,9 @@ async function playItem(id) {
   setTimeout(async () => {
     const video = $("#player"); if (!video) return;
     try {
-      const { url, type, name } = await deliverMaterial(id);
+      const { url, proxy_url, type, name } = await deliverMaterial(id);
       if (name && $("#now-playing")) $("#now-playing").textContent = name;
-      await attachPlayer(video, url, type);
+      await attachPlayer(video, url, type, proxy_url);
       video.scrollIntoView({ behavior: "smooth", block: "center" });
     } catch { toast("Não foi possível liberar este item. Confira sua assinatura."); }
   }, 350);
@@ -1042,10 +1079,10 @@ function mountCatalog(kind) {
       if (e.demo) {
         await attachPlayer(video, e.stream, "hls");
       } else {
-        const { url, type, name } = await deliverMaterial(e.id);
+        const { url, proxy_url, type, name } = await deliverMaterial(e.id);
         if (mySeq !== seq) return;
         if (name) $("#channel-now").textContent = name;
-        await attachPlayer(video, url, type);
+        await attachPlayer(video, url, type, proxy_url);
       }
       if (mySeq !== seq) return;
       showState("");
