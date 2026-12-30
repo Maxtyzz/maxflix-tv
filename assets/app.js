@@ -835,6 +835,24 @@ function mountSeekBar(video) {
   const wrap = video.closest(".player-wrap") || video.parentElement;
   if (!wrap) return;
   video.dataset.seekMounted = "1";
+  /* Tela cheia tem que ser do conteiner, nunca so do video: o botao
+     nativo de fullscreen (e o duplo clique) poe SO o video em tela cheia
+     e a barra, que e irma dele, fica fora -- foto 30/12 17:44 "ainda sem
+     barra na tela cheia". Tira o fullscreen nativo (fica o botao
+     "Tela cheia/Diminuir tela" do conteiner) e, se mesmo assim o video
+     entrar sozinho, troca na hora para o conteiner com a barra. */
+  try { video.setAttribute("controlsList", "nodownload nofullscreen"); } catch {}
+  const fsTarget = () => video.closest(".stream-player-box") || wrap;
+  video.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else fsTarget().requestFullscreen?.().catch(() => {});
+  });
+  document.addEventListener("fullscreenchange", () => {
+    if (document.fullscreenElement === video)
+      fsTarget().requestFullscreen?.().catch(() => {});
+    sync();
+  });
   const bar = document.createElement("div");
   bar.className = "seekbar"; bar.hidden = true;
   bar.innerHTML = `<button type="button" data-seek-back aria-label="Voltar 10 segundos">⏪ 10</button>
@@ -885,7 +903,7 @@ function mountSeekBar(video) {
     () => seekTo(video.currentTime + 10);
   bar.addEventListener("click", (e) => e.stopPropagation());
   ["loadedmetadata", "durationchange", "timeupdate", "seeked",
-    "emptied", "canplay"].forEach(ev =>
+    "emptied", "canplay", "play", "playing"].forEach(ev =>
     video.addEventListener(ev, sync));
   sync();
 }
