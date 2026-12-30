@@ -53,7 +53,7 @@ Deno.serve(async (req) => {
   // EPG agora/a seguir por epg_id
   const now = new Date().toISOString();
   const { data: epg } = await admin.from("epg_programs")
-    .select("material_id,epg_id,title,description,starts_at,ends_at")
+    .select("material_id,epg_id,title,starts_at,ends_at")
     .gte("ends_at", now).order("starts_at").limit(4000);
   const epgBy = new Map<string, Record<string, unknown>[]>();
   for (const p of epg ?? []) {
@@ -61,18 +61,47 @@ Deno.serve(async (req) => {
     if (!epgBy.has(key)) epgBy.set(key, []);
     if ((epgBy.get(key)?.length ?? 0) < 2) epgBy.get(key)?.push(p);
   }
-  // Admin libera tudo sem RPC; assinante em paralelo (antes era 1 RPC
-  // sequencial por canal: 280 canais = grade travada em skeleton).
+  // Acesso em lote (3 consultas), mesma regra de can_access_material:
+  // antes era 1 RPC por canal (milhares = grade lenta/timeout no site).
+  // A liberação real continua validada em entregar-material.
   const rows = list as Record<string, unknown>[];
   const access = new Map<string, boolean>();
   if (userId && !isAdmin) {
-    for (let k = 0; k < rows.length; k += 50) {
-      await Promise.all(rows.slice(k, k + 50).map(async (i) => {
-        if (i.access_level === "free") { access.set(String(i.id), true); return; }
-        const { data } = await admin.rpc("can_access_material",
-          { p_material: i.id, p_user: userId });
-        access.set(String(i.id), data === true);
-      }));
+    const [sub, perms, plans] = await Promise.all([
+      admin.from("subscriptions").select("plan_id")
+        .eq("user_id", userId).eq("status", "active")
+        .gt("expires_at", now).limit(1),
+      admin.from("material_permissions").select("material_id,expires_at")
+        .eq("user_id", userId),
+      admin.from("material_plans").select("material_id,plan_id"),
+    ]);
+    if (!sub.error && !perms.error && !plans.error) {
+      const planId = sub.data?.[0]?.plan_id ?? null;
+      const permSet = new Set((perms.data ?? [])
+        .filter((r: Record<string, unknown>) =>
+          !r.expires_at || String(r.expires_at) > now)
+        .map((r: Record<string, unknown>) => String(r.material_id)));
+      const plansBy = new Map<string, Set<string>>();
+      for (const r of plans.data ?? []) {
+        const k = String((r as Record<string, unknown>).material_id);
+        if (!plansBy.has(k)) plansBy.set(k, new Set());
+        plansBy.get(k)!.add(String((r as Record<string, unknown>).plan_id));
+      }
+      for (const i of rows) {
+        const id = String(i.id), allowed = plansBy.get(id);
+        access.set(id, i.access_level === "free" || permSet.has(id) ||
+          (i.access_level === "subscriber" && !!planId &&
+            (!allowed || allowed.has(String(planId)))));
+      }
+    } else { // banco sem alguma tabela: caminho antigo, canal a canal
+      for (let k = 0; k < rows.length; k += 50) {
+        await Promise.all(rows.slice(k, k + 50).map(async (i) => {
+          if (i.access_level === "free") { access.set(String(i.id), true); return; }
+          const { data } = await admin.rpc("can_access_material",
+            { p_material: i.id, p_user: userId });
+          access.set(String(i.id), data === true);
+        }));
+      }
     }
   }
   const out = rows.map((i) => {
