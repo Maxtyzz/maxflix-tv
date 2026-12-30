@@ -210,8 +210,8 @@ dialog::backdrop{background:#000c;backdrop-filter:blur(4px)}
 .channel-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
 .channel-card{background:linear-gradient(160deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:8px;transition:.25s}
 .channel-card:hover{transform:translateY(-4px);border-color:#ef233c77}
-.channel-logo{width:72px;height:72px;border-radius:16px;background:#ffffff10;display:grid;place-items:center;overflow:hidden;font-family:Outfit;font-weight:900;font-size:28px}
-.channel-logo img{width:100%;height:100%;object-fit:contain;padding:6px}
+.channel-logo{width:72px;height:72px;border-radius:16px;background:radial-gradient(circle at 50% 42%,#3f3f46,#18181b 72%);display:grid;place-items:center;overflow:hidden;font-family:Outfit;font-weight:900;font-size:28px}
+.channel-logo img{width:100%;height:100%;object-fit:contain;padding:6px;filter:brightness(1.18) drop-shadow(0 1px 2px rgba(255,255,255,.45))}
 .small-logo{width:52px;height:52px;flex:0 0 auto;font-size:20px;border-radius:12px}
 .epg-line{color:#d4d4d8;font-size:13px}.channel-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
 .admin-channel{display:flex;gap:16px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0}
@@ -800,18 +800,18 @@ body{background:#07070f}
 .tv-row-main{flex:1;min-width:0;display:flex;align-items:center;gap:13px;background:none;border:0;
   color:#fff;text-align:left;padding:11px 6px 11px 12px;border-radius:14px}
 .tv-row-main:focus-visible{outline:3px solid #2dd4bf;outline-offset:-3px}
-.tv-num{flex:0 0 34px;text-align:center;color:#9d9db0;font-family:Outfit,Inter,sans-serif;
+.tv-num{flex:0 0 30px;text-align:center;color:#9d9db0;font-family:Outfit,Inter,sans-serif;
   font-weight:800;font-size:16px}
 .tv-row.on .tv-num{color:#2dd4bf}
 .tv-row-logo{position:relative;flex:0 0 52px;width:52px;height:52px;border-radius:13px;background:#ffffff12;
   display:grid;place-items:center;overflow:hidden;font-family:Outfit,Inter,sans-serif;
   font-weight:900;font-size:21px}
-.tv-row-logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:5px;background:#1b1b26}
+.tv-row-logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:5px;background:radial-gradient(circle at 50% 42%,#45454f,#1b1b26 74%);filter:brightness(1.18) drop-shadow(0 1px 2px rgba(255,255,255,.45))}
 .tv-row-text{flex:1;min-width:0}
 .tv-row-text b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16.5px}
 .tv-row-text small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   color:#9d9db0;font-size:13px;margin-top:1px}
-.tv-fav{flex:0 0 42px;background:none;border:0;color:#8b8b9c;font-size:20px;border-radius:12px}
+.tv-fav{flex:0 0 38px;background:none;border:0;color:#8b8b9c;font-size:20px;border-radius:12px}
 .tv-fav:hover{color:#fff;background:#ffffff12}
 .tv-fav.on{color:#facc15}
 .tv-row-skeleton{height:76px;border-radius:16px;flex:0 0 auto;
@@ -843,7 +843,7 @@ body{background:#07070f}
 .tv-info-logo{position:relative;display:grid;place-items:center;width:66px;height:66px;border-radius:16px;
   background:#00000073;border:1px solid #ffffff2b;backdrop-filter:blur(10px);overflow:hidden;
   font-family:Outfit,Inter,sans-serif;font-weight:900;font-size:26px}
-.tv-info-logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:6px;background:#14141fee}
+.tv-info-logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:6px;background:radial-gradient(circle at 50% 42%,#45454f,#14141f 74%);filter:brightness(1.18) drop-shadow(0 1px 2px rgba(255,255,255,.45))}
 .tv-info b{font-family:Outfit,Inter,sans-serif;font-size:clamp(21px,3vw,34px);letter-spacing:-.5px}
 .tv-info-num{color:#2dd4bf}
 .tv-info p{margin:2px 0 0;color:#e7e7ee;font-size:15px}
@@ -985,9 +985,18 @@ body{background:#07070f}
   .top-search{flex-basis:210px}
 }
 
+/* Celular no APK: TV abre so com a lista (primeira foto 30/12 20:11),
+   sem preview/controles acima e sem seta na borda da tela inicial.
+   A seta de fechar a lista fica dentro do player nativo. */
+@media(orientation:portrait) and (max-width:900px){
+  .native-app .tv-stage{display:none!important}
+  .native-app .tv-guide-arrow{display:none!important}
+  .native-app .tv-channel-list{max-height:calc(100dvh - 430px);min-height:180px}
+}
+
 /* Logo do canal no meio, brilhando, enquanto carrega (30/12 19:56) */
 .tv-loading{display:grid;justify-items:center;gap:10px}
-.tv-loading-logo{width:150px;height:104px;object-fit:contain;background:#16161f;
+.tv-loading-logo{width:150px;height:104px;object-fit:contain;background:radial-gradient(circle at 50% 42%,#3f3f46,#16161f 74%);
   border:1px solid rgba(229,9,20,.4);border-radius:18px;padding:14px;
   animation:logoGlow .7s ease-in-out infinite alternate}
 .tv-loading-letter{display:grid;place-items:center;font-size:44px;font-weight:800;color:#fff}

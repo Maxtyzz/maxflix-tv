@@ -446,6 +446,31 @@ const CAT_NORMALIZE = { animation:"Animação", animacao:"Animação", kids:"Inf
   documentary:"Documentários", documentarios:"Documentários", music:"Música",
   musica:"Música", entertainment:"Entretenimento", entretenimento:"Entretenimento",
   general:"Entretenimento", geral:"Entretenimento", undefined:"Entretenimento" };
+
+// Imagens/nomes da lista (30/12 20:13): nome de exibicao limpo sem
+// apagar o nome original (busca/qualidade continuam usando ele) e
+// logo sempre HTTPS (http era bloqueado como mixed content e caia
+// na letra). Logo quebrado continua caindo na letra pelo onerror.
+function fixMojibake(text) {
+  const t = String(text || "");
+  if (!/[ÃÂ�]/.test(t)) return t;
+  try { return decodeURIComponent(escape(t)); } catch { return t; }
+}
+function cleanDisplayName(name) {
+  const original = fixMojibake(name).trim();
+  let t = original.replace(/_/g, " ")
+    .replace(/^\s*\[[A-Z]{2,3}\]\s*/i, "")
+    .replace(/^\s*[A-Z]{2}\s*[|:]\s*/i, "")
+    .replace(/[\[(][^\])]*(?:\b(?:hd|fhd|uhd|4k|sd|720p|1080p|2160p|h265|hevc|backup|alternativo|ao vivo)\b)[^\])]*[\])]/gi, " ")
+    .replace(/\b(?:full\s*hd|fhd|uhd|4k|hd|sd|720p|1080p|2160p|h265|hevc|backup|alternativo)\b/gi, " ")
+    .replace(/\s*[|·•-]\s*$/g, "")
+    .replace(/\s{2,}/g, " ").trim();
+  return t || original || "Canal";
+}
+const cleanLogoUrl = (url) => {
+  const u = String(url || "").trim().replace(/^http:\/\//i, "https://");
+  try { return encodeURI(u); } catch { return u; }
+};
 function normalizeCategory(cat, name, group) {
   const raw = String(cat || "").trim();
   const key = raw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -479,7 +504,9 @@ function inferKind(i) {
   return i.kind || "channel";
 }
 function normalizeChannel(i) {
-  return { ...i, category: normalizeCategory(i.category, i.name, i.group_name || ""),
+  return { ...i, display_name: cleanDisplayName(i.name),
+    logo_url: cleanLogoUrl(i.logo_url) || null,
+    category: normalizeCategory(i.category, i.name, i.group_name || ""),
     kind: inferKind(i), availability: i.availability || "unknown",
     access_level: i.access_level || "subscriber",
     demo_enabled: !!i.demo_enabled, demo_seconds: Number(i.demo_seconds) || DEMO_SECONDS,
@@ -1126,6 +1153,13 @@ function nativePlayer() {
   try { return window.MaxFlixNative?.isNative?.() ? window.MaxFlixNative : null; }
   catch { return null; }
 }
+if (nativePlayer()) document.documentElement.classList.add("native-app");
+// Celular no APK (30/12 20:11): a tela de TV abre igual a primeira
+// foto dele -- so a lista de canais, sem o preview/controles acima
+// (segunda foto) e sem a seta na borda. Tocar num canal abre o
+// player nativo deitado; no navegador do celular o preview fica.
+const nativeListOnly = () => !!nativePlayer() &&
+  matchMedia("(orientation: portrait) and (max-width: 900px)").matches;
 // Lista de canais que vai JUNTO pro player nativo (aba esquerda do
 // player aberto, pedido 30/12 19:51): so id/nome/numero/categoria,
 // NENHUMA url -- a fonte do canal escolhido continua sendo entregue
@@ -1159,7 +1193,7 @@ async function buildNativePayload(item, sources, order) {
     { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
   const epgNow = (item?.epg || [])[0], epgNext = (item?.epg || [])[1];
   return {
-    title: item?.name || deliveries.find(Boolean)?.name || "MaxFlix TV",
+    title: item?.display_name || cleanDisplayName(item?.name) || deliveries.find(Boolean)?.name || "MaxFlix TV",
     live: item?.kind === "channel", sources: list,
     current_id: item?.id != null ? String(item.id) : "",
     channels: chans,
@@ -1167,7 +1201,7 @@ async function buildNativePayload(item, sources, order) {
     info: {
       number: cur.number || 0,
       category: item?.category || cur.category || "",
-      logo_url: item?.logo_url || "",
+      logo_url: cleanLogoUrl(item?.logo_url),
       program: epgNow?.title || "",
       program_time: epgNow ? hm(epgNow.starts_at) + "\u2013" + hm(epgNow.ends_at) : "",
       program_next: epgNext?.title || "",
@@ -1319,8 +1353,8 @@ const tvFavorites = () => {
   try { return new Set(JSON.parse(localStorage.getItem("maxflix_tv_favorites") || "[]")); }
   catch { return new Set(); }
 };
-const tvLogoHTML = (e, cls) => `<span class="${cls}"><span>${esc((e.name || "C")[0])}</span>${e.logo_url
-  ? `<img src="${esc(e.logo_url)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`;
+const tvLogoHTML = (e, cls) => `<span class="${cls}"><span>${esc(((e.display_name || e.name) || "C")[0])}</span>${e.logo_url
+  ? `<img src="${esc(cleanLogoUrl(e.logo_url))}" alt="Logo ${esc(e.display_name || e.name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
 function catalogSection(kind) {
   tvGuide = null;
   const isSub = activeSub() || isAdmin();
@@ -1420,7 +1454,7 @@ function mountCatalog(kind) {
     setGuideHidden(!$("#tv-layout")?.classList.contains("guide-hidden"));
   const favorites = tvFavorites();
   const demoEntries = demoChannels.map((d) => ({
-    uid: "demo:" + d.id, demo: true, id: d.id, name: d.name,
+    uid: "demo:" + d.id, demo: true, id: d.id, name: d.name, display_name: d.name,
     category: "Demonstração", group_name: d.cat, logo_url: d.logo || "",
     accessible: true, availability: "online", demo_enabled: true,
     demo_seconds: DEMO_SECONDS, epg: [], stream: d.stream, raw: d }));
@@ -1455,11 +1489,11 @@ function mountCatalog(kind) {
   function rowSub(e) {
     const now = (e.epg || [])[0];
     if (now) return "Agora: " + now.title;
-    if (e.demo) return demoUnlimited() ? "Demonstração · liberado"
-      : demoUsed(e.id) ? "Demonstração já usada"
-      : `Demonstração grátis · ${DEMO_SECONDS}s`;
+    if (e.demo) return demoUnlimited() ? "Demo liberada"
+      : demoUsed(e.id) ? "Demo já usada"
+      : `Demo grátis · ${DEMO_SECONDS}s`;
     if (!e.accessible) return "🔒 Assinante" + (e.demo_enabled ? ` · demo ${e.demo_seconds}s` : "");
-    return e.category + (e.provider ? " · " + e.provider : "") +
+    return e.category +
       ((e.source_count || 1) > 1 ? ` · ${e.source_count} fontes` : "");
   }
   function draw() {
@@ -1467,24 +1501,24 @@ function mountCatalog(kind) {
       // Texto de busca pronto 1x (normalize+regex por canal a cada
       // tecla/clique era o que travava a guia com centenas de canais).
       if (!e._search) e._search = normTv(
-        `${e.name} ${e.category} ${e.group_name || ""} ${e.provider || ""}`); });
+        `${e.display_name || ""} ${e.name} ${e.category} ${e.group_name || ""} ${e.provider || ""}`); });
     filtered = entries.filter((e) =>
       (guide === "Todos" || (guide === "Favoritos" ? isFav(e)
         : guide === "Demonstração" ? e.demo : e.category === guide)) &&
       (!query || e._search.includes(query) || String(e.number) === query));
     $("#tv-count").textContent = filtered.length;
-    $("#tv-total").textContent = entries.length;
+    $("#tv-total").textContent = filtered.length === entries.length ? "" : "/ " + entries.length;
     const shown = filtered.slice(0, shownLimit);
     grid.innerHTML = shown.map((e) => `
       <div class="tv-row ${current?.uid === e.uid ? "on" : ""}" data-tv-row="${esc(e.uid)}">
         <button class="tv-row-main" data-tv-uid="${esc(e.uid)}" role="option"
-          aria-selected="${current?.uid === e.uid}" title="${esc(e.name)}">
+          aria-selected="${current?.uid === e.uid}" title="${esc(e.display_name || e.name)}">
           <span class="tv-num">${e.number}</span>
           ${tvLogoHTML(e, "tv-row-logo")}
-          <span class="tv-row-text"><b>${esc(e.name)}</b><small>${esc(rowSub(e))}</small></span>
+          <span class="tv-row-text"><b>${esc(e.display_name || e.name)}</b><small>${esc(rowSub(e))}</small></span>
         </button>
         <button class="tv-fav ${isFav(e) ? "on" : ""}" data-tv-fav="${esc(e.uid)}"
-          aria-label="${isFav(e) ? "Desfavoritar" : "Favoritar"} ${esc(e.name)}"
+          aria-label="${isFav(e) ? "Desfavoritar" : "Favoritar"} ${esc(e.display_name || e.name)}"
           title="Favoritar (S)">${isFav(e) ? "★" : "☆"}</button>
       </div>`).join("")
       + (filtered.length > shown.length
@@ -1510,7 +1544,7 @@ function mountCatalog(kind) {
     if (!e) return;
     isFav(e) ? favorites.delete(e.uid) : favorites.add(e.uid);
     safeSetLocal("maxflix_tv_favorites", JSON.stringify([...favorites]));
-    toast(isFav(e) ? `★ ${e.name} nos favoritos` : `${e.name} saiu dos favoritos`);
+    toast(isFav(e) ? `★ ${e.display_name || e.name} nos favoritos` : `${e.display_name || e.name} saiu dos favoritos`);
     if (guide === "Favoritos") draw();
     else { const b = grid.querySelector(`[data-tv-fav="${CSS.escape(e.uid)}"]`);
       if (b) { b.textContent = isFav(e) ? "★" : "☆";
@@ -1538,13 +1572,13 @@ function mountCatalog(kind) {
     if (demoBtn) demoBtn.onclick = () => current && openChannelDemo(current.raw);
   }
   function updateInfo(e) {
-    $("#channel-now").textContent = e.name;
+    $("#channel-now").textContent = e.display_name || e.name;
     $("#tv-quality").textContent = e.demo ? "Demonstração"
       : tvQuality(e.name) || e.category || "Ao vivo";
     $("#tv-info").hidden = false;
     $("#tv-info-logo").innerHTML = tvLogoHTML(e, "tv-info-logo");
     $("#tv-info-title").innerHTML =
-      `<span class="tv-info-num">${e.number}</span> ${esc(e.name)}`;
+      `<span class="tv-info-num">${e.number}</span> ${esc(e.display_name || e.name)}`;
     $("#channel-epg").innerHTML = e.demo
       ? esc(e.group_name || "Canal demonstrativo")
       : epgLine(e) || "Sem programação publicada";
@@ -1562,12 +1596,12 @@ function mountCatalog(kind) {
       return `<div>${convertHTML("Sua demonstração deste canal já foi usada.")}</div>`;
     if (!e.demo && !e.accessible)
       return `<div class="tv-locked"><div class="lock-big">🔒</div>
-        <h3>${esc(e.name)}</h3>
+        <h3>${esc(e.display_name || e.name)}</h3>
         <p class="muted">Canal exclusivo para assinantes. Assine e ele libera sozinho, sem mandar nada.</p>
         <p><a class="btn" href="#/planos">🔒 Assinar para assistir</a>
         ${e.demo_enabled
           ? `<button class="outline" data-tv-demo-cat="1">Demo ${e.demo_seconds}s grátis</button>` : ""}</p></div>`;
-    return `<div><h3>${esc(e.name)}</h3>
+    return `<div><h3>${esc(e.display_name || e.name)}</h3>
       <p class="muted">${e.demo
         ? `${esc(e.group_name || "Demonstração")} · demonstração gratuita de ${DEMO_SECONDS} segundos, sem cadastro.`
         : esc(e.category || "Canal ao vivo")}</p>
@@ -1596,26 +1630,62 @@ function mountCatalog(kind) {
   }
   // Logo do canal no meio, brilhando, enquanto carrega (30/12 19:56).
   const loadingHTML = (e, extra = "") => `<div class="tv-loading">
-    ${e.logo_url ? `<img class="tv-loading-logo" src="${esc(e.logo_url)}" alt=""
-        onerror="this.outerHTML='<div class=&quot;tv-loading-logo tv-loading-letter&quot;>${esc((e.name || "C")[0])}</div>'">`
-      : `<div class="tv-loading-logo tv-loading-letter">${esc((e.name || "C")[0])}</div>`}
-    <b>${esc(e.name)}</b><p class="muted">Carregando transmissão…${esc(extra)}</p></div>`;
+    ${e.logo_url ? `<img class="tv-loading-logo" src="${esc(cleanLogoUrl(e.logo_url))}" alt=""
+        onerror="this.outerHTML='<div class=&quot;tv-loading-logo tv-loading-letter&quot;>${esc(((e.display_name || e.name) || "C")[0])}</div>'">`
+      : `<div class="tv-loading-logo tv-loading-letter">${esc(((e.display_name || e.name) || "C")[0])}</div>`}
+    <b>${esc(e.display_name || e.name)}</b><p class="muted">Carregando transmissão…${esc(extra)}</p></div>`;
   async function playEntry(e, { startAfterId = null, wrap = false } = {}) {
     if (!e) return;
     if (current?.uid !== e.uid) { select(e, false); }
     const mySeq = ++seq;
     updateInfo(e);
     if (e.demo && !demoUnlimited() && demoUsed(e.id)) {
-      stopPlayback(); showState(idleState(e)); return;
+      stopPlayback();
+      if (nativeListOnly()) openModal(convertHTML(
+        "Sua demonstração deste canal já foi usada."));
+      else showState(idleState(e));
+      return;
     }
     if (!e.demo && !e.accessible) {
-      stopPlayback(); showState(idleState(e));
+      stopPlayback();
+      if (nativeListOnly()) {
+        // Sem preview acima da lista, a oferta abre em modal.
+        openModal(`<div class="convert"><div class="lock-big">🔒</div>
+          <h2>${esc(e.display_name || e.name)}</h2>
+          <p class="muted">Canal exclusivo para assinantes. Assine e ele
+          libera sozinho, sem mandar nada.</p>
+          <p><a class="btn pulse-btn" href="#/planos">🔒 Assinar para assistir</a>
+          ${e.demo_enabled
+            ? `<button class="outline" data-tv-demo-cat="1">Demo ${e.demo_seconds}s grátis</button>` : ""}</p></div>`);
+        const demoBtn = document.querySelector("[data-tv-demo-cat]");
+        if (demoBtn) demoBtn.onclick = () => {
+          $("#modal").close(); openChannelDemo(e.raw); };
+      } else showState(idleState(e));
       toast("Canal exclusivo para assinantes."); return;
     }
     showState(loadingHTML(e));
     video.muted = $("#tv-vol").value == 0;
     video.volume = $("#tv-vol").value / 100;
     try {
+      if (e.demo && nativePlayer()) {
+        // Demonstracao tambem abre no player nativo (sem preview na
+        // lista do celular); o limite vai no payload (max_seconds).
+        nativePlayer().play(JSON.stringify({
+          title: e.display_name || e.name, live: true, current_id: "",
+          max_seconds: demoUnlimited() ? 0 : DEMO_SECONDS,
+          sources: [{ original_url: e.stream, url: e.stream,
+            proxy_url: "", type: "hls", proxied: false }],
+          channels: [],
+          info: { number: e.number || 0, category: e.category || "",
+            logo_url: e.logo_url || "", program: "", program_time: "",
+            program_next: "", source_count: 1 } }));
+        if (!demoUnlimited()) setTimeout(() => {
+          safeSetLocal("maxflix_demo_" + e.id, "used");
+          sessionStorage.setItem("maxflix_demo_" + e.id, "used");
+          if (grid.isConnected) draw();
+        }, DEMO_SECONDS * 1000);
+        return;
+      }
       if (e.demo) {
         await attachPlayer(video, e.stream, "hls");
       } else {
@@ -1728,7 +1798,7 @@ function mountCatalog(kind) {
       if (idx < 0) return [];
       const start = Math.max(0, Math.min(idx - 200, pool.length - 400));
       return pool.slice(start, start + 400).map((e) => ({
-        id: String(e.id), name: e.name || "Canal",
+        id: String(e.id), name: e.display_name || e.name || "Canal",
         number: e.number || 0, category: e.category || "",
         current: String(e.id) === String(id) }));
     },
@@ -1787,6 +1857,7 @@ function mountCatalog(kind) {
     loaded = true;
     entries = [...demoEntries, ...catalogItems.map((i) => ({
       uid: "cat:" + i.id, demo: false, id: i.id, name: i.name,
+      display_name: i.display_name || cleanDisplayName(i.name),
       category: i.category, group_name: i.group_name, provider: i.provider,
       logo_url: i.logo_url || "", accessible: !!i.accessible,
       availability: i.availability, demo_enabled: !!i.demo_enabled,
