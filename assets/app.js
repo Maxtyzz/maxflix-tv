@@ -18,7 +18,33 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dateBR = (d) => d ? new Date(d).toLocaleDateString("pt-BR") : "—";
+/* localStorage sem estourar: quota cheia nunca derruba importação/checkout.
+   Relatório de importação é salvo enxuto (resumo + itens cortados); o
+   relatório completo fica no banco (import_reports/import_items). */
+function safeSetLocal(key, value) {
+  try { localStorage.setItem(key, value); return true; }
+  catch { return false; }
+}
+try { const oldReport = localStorage.getItem("maxflix_last_import_report");
+  if (oldReport && oldReport.length > 600000)
+    localStorage.removeItem("maxflix_last_import_report"); } catch {}
+function saveImportReport(report) {
+  const slimItem = (i) => ({ name: String(i.name || "").slice(0, 80),
+    category: String(i.category || "").slice(0, 80),
+    logo_url: String(i.logo_url || "").slice(0, 160),
+    status: i.status, availability: i.availability || "",
+    reason: String(i.reason || "").slice(0, 100) });
+  const base = { ...report }; delete base.items;
+  for (const cap of [300, 100, 0]) {
+    const slim = { ...base, items: (report.items || []).slice(0, cap).map(slimItem),
+      items_truncated: (report.items || []).length > cap };
+    if (safeSetLocal("maxflix_last_import_report", JSON.stringify(slim))) return true;
+  }
+  try { localStorage.removeItem("maxflix_last_import_report"); } catch {}
+  return false;
+}
 let user = null, profile = null, subscription = null, catalog = [], hls = null, plans = [];
+let pendingSearch = ""; // busca do topo, aplicada na guia de destino
 
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show");
   setTimeout(() => t.classList.remove("show"), 3800); }
@@ -150,7 +176,7 @@ async function checkout(planId, method = "pix", card = {}) {
   try {
     const r = await fn("criar-checkout",
       { plan_id: planId, method, ...card, ref_code: localStorage.getItem("maxflix_ref") || "" });
-    if (r.order_id) localStorage.setItem("maxflix_pending_order", r.order_id);
+    if (r.order_id) safeSetLocal("maxflix_pending_order", r.order_id);
     if (method === "pix" && r.qr_code) {
       const box = $("#pix-box");
       if (box) { box.hidden = false;
@@ -307,7 +333,7 @@ function openDemo(demo) {
   function frame() {}
   function finish() {
     stopDemo(); playing = false; hideLoading();
-    localStorage.setItem("maxflix_demo_" + demo.id, "used");
+    safeSetLocal("maxflix_demo_" + demo.id, "used");
     sessionStorage.setItem("maxflix_demo_" + demo.id, "used");
     $("#player-wrap")?.classList.add("demo-ended");
     countEl.hidden = warnEl.hidden = true;
@@ -467,6 +493,7 @@ function channelDedupeKey(i) {
 function channelQuality(i) {
   let q = 0;
   if (i.availability === "online") q += 100;
+  if (i.availability === "offline") q -= 100;
   if (i.logo_url) q += 20;
   if (i.tvg_id || i.epg_id) q += 10;
   if (/4k|uhd|2160/i.test(i.name || "")) q += 8;
@@ -486,7 +513,12 @@ function dedupeChannels(list) {
 }
 async function ensureCatalog() {
   if (catalog.length) return catalog;
-  catalog = dedupeChannels(await fetchGrade());
+  // Limpeza da grade (ordem dele 30/12): duplicado/repetido sai ficando só
+  // o de melhor qualidade (online > logo > HD/4K) e canal offline sai da
+  // grade do cliente. Registro continua no banco/painel admin p/ reverificar
+  // e voltar sozinho quando ficar online — nada é apagado.
+  catalog = dedupeChannels(await fetchGrade())
+    .filter(i => i.availability !== "offline");
   return catalog;
 }
 function parseM3U(content) {
@@ -535,7 +567,7 @@ function parseM3UReport(content, rightsConfirmed, existingUrls = new Set()) {
     if (!url) return { ...base, status: "incompatible",
       reason: "Sem URL de transmissão no item da lista." };
     let u; try { u = new URL(url); } catch {
-      return { ...base, status: "incompatible", reason: "URL inválida: " + url.slice(0, 120) }; }
+      return { ...base, status: "incompatible", reason: "URL inválida: " + url.slice(0, 80) }; }
     if (u.username || u.password) return { ...base, status: "incompatible",
       reason: "URL com usuário/senha embutidos não é aceita; peça ao fornecedor uma URL limpa ou token seguro." };
     if (u.protocol === "http:") return { ...base, status: "incompatible",
@@ -689,8 +721,7 @@ function channelCard(i) {
 function catalogSection(kind) {
   const isSub = activeSub() || isAdmin();
   return `<section class="page wrap section">
-    <div class="section-head"><div class="eyebrow">Canais premium</div>
-    <h2>Canais ao vivo</h2>
+    <div class="page-head"><h2>Canais ao vivo</h2>
     <p>${isSub ? "Sua lista autorizada, liberada pela sua assinatura. Escolha um canal e assista aqui mesmo."
       : "Veja a grade completa com logos, categorias e programação. Canais com cadeado são exclusivos para assinantes; a demonstração é grátis."}</p></div>
     <div id="channel-player" hidden>
@@ -734,7 +765,7 @@ async function openChannelDemo(item) {
   // Demo controlada no servidor (uma por aparelho/canal, tempo do canal).
   let fp = localStorage.getItem("maxflix_device_fp");
   if (!fp) { fp = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
-    localStorage.setItem("maxflix_device_fp", fp); }
+    safeSetLocal("maxflix_device_fp", fp); }
   try {
     const r = await fn("demo-material", { material_id: item.id, fingerprint: fp });
     openDemo({ id: "canal-" + item.id, name: r.name || item.name,
@@ -755,7 +786,8 @@ async function mountCatalog(kind) {
   catch { items = []; loadFailed = true; }
   if (!$("#cat-grid")) return; // trocou de guia enquanto carregava
   items = items.filter(i => i.kind === "channel");
-  let filter = "Todos", query = "", avail = "";
+  let filter = "Todos", query = pendingSearch.toLowerCase(), avail = "";
+  if (pendingSearch) { $("#cat-search").value = pendingSearch; pendingSearch = ""; }
   const cats = ["Todos", ...new Set([...CATEGORIES, ...items.map(i => i.category)])]
     .filter((c, idx, a) => a.indexOf(c) === idx);
   $("#cat-chips").innerHTML = cats.map((c, i) =>
@@ -870,10 +902,11 @@ function showcaseCard(item) {
     <span class="show-poster">${item.poster
       ? `<img src="${esc(tmdbPoster(item))}" alt="Capa de ${esc(item.title)}" loading="lazy" onerror="this.parentElement.classList.add('no-img');this.remove()">`
       : ""}<span class="show-fallback">${esc(item.title)}</span>
-      ${item.rating ? `<span class="show-rating">★ ${String(item.rating).replace(".", ",")}</span>` : ""}
-      ${isAdmin() ? '<span class="show-badge ok-badge">Admin · Liberado</span>' : auth ? '<span class="show-badge ok-badge">Na sua lista</span>' : ""}</span>
+      <span class="show-hd">HD</span>
+      <span class="show-type">${item.type === "movie" ? "Filme" : "Série"}</span>
+      ${isAdmin() ? '<span class="show-badge ok-badge">Liberado</span>' : auth ? '<span class="show-badge ok-badge">Na sua lista</span>' : ""}</span>
     <span class="show-meta"><b>${esc(item.title)}</b>
-    <small>${item.year || ""}${item.genres.length ? " · " + esc(item.genres.slice(0, 2).join(", ")) : ""}</small></span></a>`;
+    <small><span>${item.year || ""}</span>${item.rating ? `<span class="show-star">★ ${String(item.rating).replace(".", ",")}</span>` : ""}</small></span></a>`;
 }
 function tmdbAttribution() {
   return `<p class="fine tmdb-credit">Dados e imagens de filmes e séries: <b>TMDB</b> (The Movie Database).
@@ -883,8 +916,7 @@ function tmdbAttribution() {
 function showcaseSection(kind) {
   const type = kind === "Filmes" ? "movie" : "tv";
   return `<section class="page wrap section showcase" data-showcase="${type}">
-    <div class="section-head"><div class="eyebrow">${kind}</div>
-    <h2>${kind} em destaque</h2>
+    <div class="page-head"><h2>${kind}</h2>
     <p>Capas, sinopses, notas e gêneros para você escolher. Assistir é liberado nos títulos da lista autorizada do seu plano.</p></div>
     <div id="show-hero"></div>
     <div class="searchbar"><input id="show-search" type="search" autocomplete="off"
@@ -906,7 +938,8 @@ async function mountShowcase(kind) {
       if (seen.has(k)) return false; seen.add(k); return true; }); }
   if ((activeSub() || isAdmin()) && !catalog.length) {
     try { await ensureCatalog(); } catch { /* vitrine segue informativa */ } }
-  let genre = "Todos", query = "", sort = "pop", searchResults = null, debounce = null;
+  let genre = "Todos", query = pendingSearch, sort = "pop", searchResults = null, debounce = null;
+  if (pendingSearch && $("#show-search")) { $("#show-search").value = pendingSearch; pendingSearch = ""; }
   const body = $("#show-body"), chipsEl = $("#show-chips"), heroEl = $("#show-hero");
   if (!body) return;
   const genres = ["Todos", ...new Set(items.flatMap(i => i.genres))].slice(0, 14);
@@ -1001,7 +1034,7 @@ async function pageShowcaseDetail(type, id) {
             : auth
             ? `<a class="btn" href="#/planos">▶ Assinar para assistir</a>`
             : `<button class="btn" disabled style="opacity:.45;cursor:not-allowed">▶ Assistir</button>`}</p>
-        <div class="eyebrow">${type === "movie" ? "Filme" : "Série"}</div>
+        <div class="eyebrow featured-eyebrow">${type === "movie" ? "Filme em destaque" : "Série em destaque"}</div>
         <h2 class="page-title">${esc(item.title)}</h2>
         ${item.originalTitle && item.originalTitle !== item.title
           ? `<p class="muted">${esc(item.originalTitle)}</p>` : ""}
@@ -1026,6 +1059,7 @@ function mountShowcaseDetail() {
 /* ---------- páginas ---------- */
 function pageInicio() {
   return `<section class="page">
+  <div class="wrap page-head"><h2>Descubra</h2><p>Filmes, séries e canais ao vivo em um só lugar.</p></div>
   <div class="wrap hero"><div class="hero-banner"><div class="hero-img"></div><div class="hero-shade"></div>
     <div class="hero-copy"><div class="eyebrow"><span class="live-dot"></span>ENTRETENIMENTO SEM COMPLICAÇÃO</div>
     <h1>Seu entretenimento começa aqui.</h1>
@@ -1339,7 +1373,7 @@ async function verifyChannels(ids) {
     const r = await fn("verificar-canais", ids?.length ? { ids } : { limit: 100 });
     toast(`Verificação pronta: ${r.online} online, ${r.offline} offline de ${r.checked}.`
       + (r.partial ? ` Restam ${r.remaining} p/ próxima rodada.` : ""));
-    localStorage.setItem("maxflix_channels_checked_at", String(Date.now()));
+    safeSetLocal("maxflix_channels_checked_at", String(Date.now()));
     return r;
   } catch (e) {
     toast("Verificação falhou (" + e.message + "). Tente de novo; se repetir, veja os logs da função verificar-canais no Supabase.");
@@ -1503,7 +1537,7 @@ async function mountAdminChannels() {
     const list = adminChannels.filter(i =>
       (!f || (f === "demo" ? i.demo_enabled : f === "disabled" ? !i.enabled : i.availability === f)) &&
       (i.name + " " + i.category + " " + (i.provider || "")).toLowerCase().includes(q))
-      .slice(0, 300);
+      .slice(0, 160);
     listEl.innerHTML = list.map(i => {
       const plansSel = adminPlansByChannel[i.id] || [];
       const perms = adminPermsByChannel[i.id] || [];
@@ -1666,7 +1700,7 @@ async function loadAddons() {
 }
 async function saveAddons(list) {
   addonsCache = list;
-  localStorage.setItem("maxflix_addons", JSON.stringify(list));
+  safeSetLocal("maxflix_addons", JSON.stringify(list));
   await supa.from("settings").upsert(
     { key: "addons_config", value: JSON.stringify(list) }, { onConflict: "key" });
 }
@@ -2296,7 +2330,7 @@ async function mountCliente() {
       }
       const report = r.found ? r : fallbackReport;
       if (report) {
-        localStorage.setItem("maxflix_last_import_report", JSON.stringify(report));
+        saveImportReport(report); // enxuto e sem throw: quota não derruba a importação
         const slot = $("#import-report-slot");
         if (slot) { slot.innerHTML = importReportHTML(report); mountImportReport(report); }
         toast(`Importação: ${report.added ?? report.imported} adicionados, ${report.updated || 0} atualizados, ${report.ignored ?? report.excluded} ignorados.`);
@@ -2325,7 +2359,7 @@ async function mountCliente() {
       enabled: true, plans: [], blockReason: "", availability: validated ? "online" : "unknown",
       lastCheckedAt: new Date().toISOString(), addedAt: new Date().toISOString() });
     addonsCache = null;
-    localStorage.setItem("maxflix_addons", JSON.stringify(list));
+    safeSetLocal("maxflix_addons", JSON.stringify(list));
     const { error } = await supa.from("settings")
       .upsert({ key: "addons_config", value: JSON.stringify(list) }, { onConflict: "key" });
     toast(validated ? `Addon ${name} ${version ? "v"+version+" " : ""}adicionado.`
@@ -2385,7 +2419,7 @@ async function mountCliente() {
     } catch (err) { if (st) st.textContent = " Falhou: " + err.message; } };
   document.querySelectorAll("[data-addon-remove]").forEach(b => b.onclick = async () => {
     const list = savedAddons(); list.splice(Number(b.dataset.addonRemove), 1);
-    localStorage.setItem("maxflix_addons", JSON.stringify(list));
+    safeSetLocal("maxflix_addons", JSON.stringify(list));
     await supa.from("settings").upsert({ key: "addons_config", value: JSON.stringify(list) }, { onConflict: "key" });
     render(); });
   const tf = $("#tmdb-form");
@@ -2394,8 +2428,8 @@ async function mountCliente() {
     const key = String(f.get("tmdb_key") || "").trim() || tmdbKey();
     const status = $("#tmdb-status");
     if (!key) return toast("Cole sua chave de API TMDB.");
-    localStorage.setItem("maxflix_tmdb_key", key);
-    localStorage.setItem("maxflix_tmdb_license", f.get("tmdb_license") === "on" ? "1" : "0");
+    safeSetLocal("maxflix_tmdb_key", key);
+    safeSetLocal("maxflix_tmdb_license", f.get("tmdb_license") === "on" ? "1" : "0");
     tmdbLive = { movie: null, tv: null };
     if (f.get("tmdb_license") !== "on") {
       if (status) status.textContent = " Chave salva e desligada: confirme a licença para ligar.";
@@ -2427,7 +2461,7 @@ async function mountCliente() {
     const config = { seconds: Math.min(3600, Math.max(10, Number(f.get("seconds"))||60)),
       channels: selected };
     applyDemoConfig(config);
-    localStorage.setItem("maxflix_demo_config", JSON.stringify(config));
+    safeSetLocal("maxflix_demo_config", JSON.stringify(config));
     const { error } = await supa.from("settings")
       .upsert({ key:"demo_config", value:JSON.stringify(config) }, { onConflict:"key" });
     toast(error ? "Salvo neste navegador. Para valer para todos, rode a migração demo no Supabase."
@@ -2442,7 +2476,7 @@ async function mountClienteGrid() {
   catch { grid.textContent = "Lista indisponível para sua assinatura."; return; }
   const draw = (q) => {
     const items = catalog.filter(i =>
-      (i.name + " " + i.group_name).toLowerCase().includes(q)).slice(0, 300);
+      (i.name + " " + i.group_name).toLowerCase().includes(q)).slice(0, 160);
     grid.innerHTML = items.map(i => `<button class="catalog-item" data-id="${esc(i.id)}" data-name="${esc(i.name)}">
       ${i.logo_url ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy">` : ""}
       <span>${esc(i.name)}</span><small>${esc(i.group_name)}</small></button>`).join("")
@@ -2788,7 +2822,7 @@ function openTrialSignup() {
     if (res.error) return toast(res.error.message);
     await loadMe();
     if (!user) return toast("Conta criada. Confirme o e-mail e entre para começar o teste.");
-    localStorage.setItem("maxflix_trial_name", String(f.get("name") || ""));
+    safeSetLocal("maxflix_trial_name", String(f.get("name") || ""));
     $("#modal").close(); location.hash = "#/teste";
   };
 }
@@ -2814,7 +2848,7 @@ async function mountTrial() {
     st = await fn("teste-gratis", { action: "start",
       name: localStorage.getItem("maxflix_trial_name") || profile?.name || "",
       ref_code: localStorage.getItem("maxflix_ref") || "",
-      fingerprint: navigator.userAgent.slice(0, 120) });
+      fingerprint: navigator.userAgent.slice(0, 80) });
   } catch (e) {
     const m = String(e.message || "");
     box.innerHTML = `<div class="panel"><h3>${m.includes("trial_already_used") ? "Teste já utilizado" : "Teste indisponível agora"}</h3>
@@ -3369,7 +3403,7 @@ addEventListener("hashchange", render);
 /* ---------- init ---------- */
 const refParam = new URLSearchParams(location.search).get("ref");
 if (refParam && /^[a-z0-9-]{3,30}$/i.test(refParam))
-  localStorage.setItem("maxflix_ref", refParam.toLowerCase());
+  safeSetLocal("maxflix_ref", refParam.toLowerCase());
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 document.querySelectorAll("[data-open]").forEach(b => b.onclick = async () => {
   await loadMe().catch(() => {});
@@ -3378,6 +3412,11 @@ document.querySelectorAll("[data-open]").forEach(b => b.onclick = async () => {
   else openAccount("login");
 });
 $(".close").onclick = () => $("#modal").close();
+$("#top-search")?.addEventListener("submit", (e) => { e.preventDefault();
+  const q = $("#top-search-input").value.trim(); if (!q) return;
+  pendingSearch = q;
+  const dest = ["canais", "series"].includes(route()) ? route() : "filmes";
+  if (route() === dest) render(); else location.hash = "#/" + dest; });
 $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", "#/inicio");
 render();
