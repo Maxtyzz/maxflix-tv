@@ -39,7 +39,8 @@ Deno.serve(async (req) => {
   if (auth) {
     const supa = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!,
       { global: { headers: { Authorization: auth } } });
-    const { data: { user } } = await supa.auth.getUser();
+    const jwt = auth.replace(/^Bearer\s+/i, "");
+    const { data: { user } } = await supa.auth.getUser(jwt);
     userId = user?.id ?? null;
     if (userId) {
       const { data: profile } = await admin.from("profiles").select("role").eq("id", userId).single();
@@ -70,16 +71,24 @@ Deno.serve(async (req) => {
     if (!epgBy.has(key)) epgBy.set(key, []);
     if ((epgBy.get(key)?.length ?? 0) < 2) epgBy.get(key)?.push(p);
   }
-  const out = [];
-  for (const i of list as Record<string, unknown>[]) {
-    let accessible = false;
-    if (userId) {
-      const { data } = await admin.rpc("can_access_material",
-        { p_material: i.id, p_user: userId });
-      accessible = data === true;
+  // Admin libera tudo sem RPC; assinante em paralelo (antes era 1 RPC
+  // sequencial por canal: 280 canais = grade travada em skeleton).
+  const rows = list as Record<string, unknown>[];
+  const access = new Map<string, boolean>();
+  if (userId && !isAdmin) {
+    for (let k = 0; k < rows.length; k += 50) {
+      await Promise.all(rows.slice(k, k + 50).map(async (i) => {
+        if (i.access_level === "free") { access.set(String(i.id), true); return; }
+        const { data } = await admin.rpc("can_access_material",
+          { p_material: i.id, p_user: userId });
+        access.set(String(i.id), data === true);
+      }));
     }
-    out.push({ ...i, accessible, locked: !accessible,
-      epg: epgBy.get(String(i.id)) ?? epgBy.get(String(i.epg_id ?? "")) ?? [] });
   }
+  const out = rows.map((i) => {
+    const accessible = isAdmin || access.get(String(i.id)) === true;
+    return { ...i, accessible, locked: !accessible,
+      epg: epgBy.get(String(i.id)) ?? epgBy.get(String(i.epg_id ?? "")) ?? [] };
+  });
   return json({ items: out });
 });
