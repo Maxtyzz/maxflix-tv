@@ -22,11 +22,20 @@ test("rotas novas e configuracoes com pagamento",()=>{
  assert.match(app,/Configurações e pagamento/);
 });
 
-test("sem tela inicial: abre direto na TV",()=>{
- assert.doesNotMatch(html,/#\/inicio|data-route="inicio"/);
- assert.doesNotMatch(app,/function pageInicio|mountHome/);
- assert.match(app,/history\.replaceState\(null, "", "#\/tv"\)/);
- assert.match(app,/return ROUTES\.includes\(h\) \? h : "tv"/);
+test("pagina inicial so no site; APK abre direto na TV",()=>{
+ // Site (navegador): home de volta, bonita e visivel, com download
+ // do APK e planos/pagamento em destaque logo abaixo do hero.
+ assert.match(html,/#\/inicio/); assert.match(html,/data-route="inicio"/);
+ assert.match(app,/function pageInicio/); assert.match(app,/function mountHome/);
+ assert.match(app,/home-quick/); assert.match(app,/Baixar o APK v1\.2\.2/);
+ assert.match(app,/Ver planos e pagar/); assert.match(app,/Planos e pagamento/);
+ assert.match(css,/\.home-quick\{display:grid/);
+ // APK (ponte nativa): sem home -- rota inicio cai na TV, menu
+ // Inicio escondido e logo aponta pra TV.
+ assert.match(app,/if \(nativePlayer\(\)\) return \(ROUTES\.includes\(h\) && h !== "inicio"\) \? h : "tv"/);
+ assert.match(app,/nativePlayer\(\) \? "#\/tv" : "#\/inicio"/);
+ assert.match(css,/\.native-app \[data-route="inicio"\]\{display:none!important\}/);
+ assert.match(app,/data-home-link/);
 });
 
 test("APK celular: TV abre so com a lista, sem preview e sem seta",()=>{
