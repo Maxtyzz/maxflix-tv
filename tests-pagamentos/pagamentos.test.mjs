@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PLANS } from "../supabase/functions/_shared/plans.ts";
 import { mapStatus, decideTransition, computeFees, renewalExpiry,
-  paymentsMode, signatureManifest, mpErrorInfo } from "../supabase/functions/_shared/payments.ts";
+  paymentsMode, signatureManifest, mpErrorInfo, cleanMpToken } from "../supabase/functions/_shared/payments.ts";
 
 const order = (state = "pending", extra = {}) => ({
   id: "ord-1", user_id: "u1", plan_id: "mensal", expected_cents: 999,
@@ -80,6 +80,16 @@ test("produção bloqueada sem aprovação; sandbox liberado", () => {
   assert.equal(paymentsMode("APP_USR-abc").allowed, false);
   assert.equal(paymentsMode("APP_USR-abc", "", "true").allowed, true);
   assert.equal(paymentsMode("").reason, "payments_not_configured");
+});
+test("token limpa aspas e espaços do secret colado", () => {
+  assert.equal(cleanMpToken('  "TEST-abc123"  '), "TEST-abc123");
+  assert.equal(cleanMpToken("'TEST-abc123'\n"), "TEST-abc123");
+  assert.equal(cleanMpToken("`TEST-abc123`"), "TEST-abc123");
+  assert.equal(cleanMpToken("“TEST-abc123”"), "TEST-abc123");
+  assert.equal(cleanMpToken(" TEST-abc 123 "), "TEST-abc123");
+  assert.equal(cleanMpToken("TEST-abc123"), "TEST-abc123");
+  assert.equal(cleanMpToken(""), ""); assert.equal(cleanMpToken(null), "");
+  assert.equal(paymentsMode(cleanMpToken('"TEST-abc"')).allowed, true);
 });
 test("manifest de assinatura do webhook", () => {
   assert.equal(signatureManifest("ABC", "req1", "1700000000"),

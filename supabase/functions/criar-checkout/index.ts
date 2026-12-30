@@ -1,6 +1,6 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { PLANS, cors, json } from "../_shared/plans.ts";
-import { paymentsMode, mpErrorInfo } from "../_shared/payments.ts";
+import { paymentsMode, mpErrorInfo, cleanMpToken } from "../_shared/payments.ts";
 
 // Checkout premium: Pix no próprio site (QR + copia e cola) ou cartão via
 // página segura do Mercado Pago. Preço vem do mapa travado, nunca do navegador.
@@ -8,7 +8,7 @@ import { paymentsMode, mpErrorInfo } from "../_shared/payments.ts";
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
-  const token = Deno.env.get("MP_ACCESS_TOKEN") ?? "";
+  const token = cleanMpToken(Deno.env.get("MP_ACCESS_TOKEN"));
   const gate = paymentsMode(token, Deno.env.get("MP_MODE") ?? "",
     Deno.env.get("MP_LIVE_APPROVED") ?? "");
   if (!gate.allowed) return json({ error: gate.reason, mode: gate.mode }, 503);

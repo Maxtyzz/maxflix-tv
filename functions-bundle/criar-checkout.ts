@@ -128,6 +128,12 @@ function decideTransition(order: OrderLike, pay: PayLike,
   return { action: "update", state };
 }
 
+// Secret colado pode vir com aspas/espaços/quebras — token MP não tem nenhum.
+function cleanMpToken(value: unknown): string {
+  return String(value ?? "").replace(/\s+/g, "")
+    .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, "");
+}
+
 // Trava de produção: cobrança real só com MP_LIVE_APPROVED=true após sandbox.
 // Token de teste (TEST-) é sempre sandbox.
 function paymentsMode(token: string, envMode = "", liveApproved = ""):
@@ -170,7 +176,7 @@ function mpErrorInfo(body: any, httpStatus = 0) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
-  const token = Deno.env.get("MP_ACCESS_TOKEN") ?? "";
+  const token = cleanMpToken(Deno.env.get("MP_ACCESS_TOKEN"));
   const gate = paymentsMode(token, Deno.env.get("MP_MODE") ?? "",
     Deno.env.get("MP_LIVE_APPROVED") ?? "");
   if (!gate.allowed) return json({ error: gate.reason, mode: gate.mode }, 503);

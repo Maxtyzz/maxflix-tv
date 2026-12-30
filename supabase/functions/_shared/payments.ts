@@ -100,6 +100,12 @@ export function decideTransition(order: OrderLike, pay: PayLike,
   return { action: "update", state };
 }
 
+// Secret colado pode vir com aspas/espaços/quebras — token MP não tem nenhum.
+export function cleanMpToken(value: unknown): string {
+  return String(value ?? "").replace(/\s+/g, "")
+    .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, "");
+}
+
 // Trava de produção: cobrança real só com MP_LIVE_APPROVED=true após sandbox.
 // Token de teste (TEST-) é sempre sandbox.
 export function paymentsMode(token: string, envMode = "", liveApproved = ""):
