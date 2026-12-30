@@ -2610,8 +2610,11 @@ async function loadAdminChannels() {
   // Tudo em paralelo e só as colunas usadas: antes eram 3 idas
   // sequenciais ao banco (canais -> planos -> permissões, select *).
   const [main, mp, perm] = await Promise.all([
+    // Só canais: arrastar os 17 mil filmes da lista nova dava
+    // "statement timeout" e Canais premium não abria (30/12 17:57).
     fetchAllMaterials(
-      GRADE_COLS + ",license_note,provider,check_error,import_status,block_reason,rights_verified_at"),
+      GRADE_COLS + ",license_note,provider,check_error,import_status,block_reason,rights_verified_at",
+      { kind: "channel" }),
     supa.from("material_plans").select("material_id,plan_id")
       .then(r => r.data || [], () => []),
     supa.from("material_permissions").select("material_id,user_id")
@@ -2816,6 +2819,14 @@ async function mountAdminChannels() {
     .filter(i => i.import_status === "pending_authorization")
     .reduce((m, i) => m.set(i.provider || "", (m.get(i.provider || "") || 0) + 1),
       new Map())].sort((a, b) => b[1] - a[1]);
+  // Adultos da lista importada (30/12: 568 em Adultos/XXX +18/OnlyFans/
+  // Privacy, todos availability=unknown, nenhum marcado inválido).
+  // Limpeza pedida por ele: testar cada um e remover só o que não
+  // funciona — quem responder fica. Grupo/categoria decide, não o nome
+  // sozinho (evita apagar canal comum com nome parecido).
+  const adultChannels = adminChannels.filter(i => i.kind === "channel" &&
+    /(adultos?|xxx|\+18|onlyfans|privacy)/i
+      .test((i.group_name || "") + " " + (i.category || "")));
   box.innerHTML = `
     <div class="dash" style="margin:14px 0">
       <div class="stat"><small>Canais</small><b>${stats.total}</b></div>
@@ -2840,6 +2851,16 @@ async function mountAdminChannels() {
       : `<p class="muted">Nenhum canal invisível agora — todos os cadastrados estão ativos na grade.
         Se importar lista sem confirmar direitos, os pendentes aparecem aqui para ativar.</p>`}
     </div>
+    ${adultChannels.length ? `<div class="panel" style="margin:12px 0" id="adult-cleanup-panel">
+      <h4>🔞 Canais adultos cadastrados: ${adultChannels.length}</h4>
+      <p class="muted">Testa a transmissão de cada canal adulto duas vezes e
+        <b>remove só os inválidos</b> (sem resposta nas duas). Quem funcionar fica.</p>
+      <p class="channel-actions">
+        <button class="outline small danger" id="remove-invalid-adult">
+          🗑 Remover adultos inválidos (${adultChannels.length} p/ testar)</button>
+        <span class="muted" id="adult-cleanup-status"></span>
+      </p>
+    </div>` : ""}
     <form id="channels-config-form" class="inline-form">
       <label>Demo padrão (segundos)<input name="demo_seconds" type="number" min="10" max="3600" value="${DEMO_SECONDS}"></label>
       <button class="outline small">Salvar demo padrão</button></form>
@@ -3016,6 +3037,77 @@ async function mountAdminChannels() {
   if (activateAllBtn) activateAllBtn.onclick = () => activatePending(null, activateAllBtn);
   box.querySelectorAll("[data-activate-provider]").forEach(b =>
     b.onclick = () => activatePending(b.dataset.activateProvider, b));
+  const adultCleanupBtn = $("#remove-invalid-adult");
+  if (adultCleanupBtn) adultCleanupBtn.onclick = async () => {
+    if (!confirm(`Testar os ${adultChannels.length} canais adultos e remover ` +
+      "só os inválidos?\n\nCada um é testado duas vezes; só sai quem não " +
+      "responder nas duas. Quem funcionar fica. A exclusão não tem volta."))
+      return;
+    adultCleanupBtn.disabled = true;
+    const status = $("#adult-cleanup-status");
+    const say = (t) => { if (status) status.textContent = t; };
+    // verificar-canais: admin logado, ids até 500, devolve results
+    // online/offline e pode vir parcial (deadline) — parcial NÃO vira
+    // exclusão: quem não foi testado é tentado de novo e, se ainda
+    // assim não voltar resultado, fica (sem prova = não apaga).
+    const probe = async (ids, label) => {
+      const out = new Map();
+      let queue = [...ids];
+      for (let round = 0; round < 2 && queue.length; round++) {
+        const missing = [];
+        for (let i = 0; i < queue.length; i += 100) {
+          const batch = queue.slice(i, i + 100);
+          say(`${label}: testando ${Math.min(i + 100, queue.length)}/${queue.length}…`);
+          const r = await fn("verificar-canais",
+            { ids: batch, limit: batch.length });
+          const seen = new Set();
+          (r.results || []).forEach(x => { out.set(x.id, x.status); seen.add(x.id); });
+          batch.forEach(id => { if (!seen.has(id)) missing.push(id); });
+        }
+        queue = missing;
+      }
+      return out;
+    };
+    try {
+      const ids = adultChannels.map(i => i.id);
+      const first = await probe(ids, "1ª rodada");
+      const failedOnce = ids.filter(id => first.get(id) === "offline");
+      const second = failedOnce.length
+        ? await probe(failedOnce, "2ª rodada (só os que falharam)")
+        : new Map();
+      const invalid = failedOnce.filter(id => second.get(id) === "offline");
+      const kept = ids.length - invalid.length;
+      if (!invalid.length) {
+        say(`Nenhum inválido confirmado: ${kept} adulto(s) ficaram.`);
+        toast("Nenhum canal adulto inválido confirmado — nada removido.");
+        adultCleanupBtn.disabled = false;
+        return;
+      }
+      say(`Removendo ${invalid.length} inválido(s)…`);
+      let removed = 0;
+      for (let i = 0; i < invalid.length; i += 100) {
+        const batch = invalid.slice(i, i + 100);
+        // import_items primeiro: sem isso o item volta como pendente
+        // numa reimportação/relatório; materials depois (cascade limpa
+        // planos/permissões/health).
+        const { error: e1 } = await supa.from("import_items")
+          .delete().in("material_id", batch);
+        if (e1) throw new Error("import_items: " + e1.message);
+        const { data: gone, error: e2 } = await supa.from("materials")
+          .delete().in("id", batch).select("id");
+        if (e2) throw new Error("materials: " + e2.message);
+        removed += (gone || []).length;
+      }
+      catalog = [];
+      toast(`🗑 ${removed} canal(is) adulto(s) inválido(s) removido(s); ` +
+        `${kept} que funcionam ficaram.`);
+      mountAdminChannels();
+    } catch (e) {
+      say("Falhou: " + e.message + " — nada além do já removido foi apagado.");
+      toast("Falha na limpeza dos adultos: " + e.message);
+      adultCleanupBtn.disabled = false;
+    }
+  };
   $("#channels-config-form").onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target);
     const cfg = { demo_seconds: Math.min(3600, Math.max(10, Number(f.get("demo_seconds")) || 60)) };
