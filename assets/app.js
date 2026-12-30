@@ -412,7 +412,7 @@ function posterCard(title, sub, cat, locked = true, id = "") {
     <span class="poster-meta"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button>`;
 }
 const GRADE_COLS = "id,name,group_name,logo_url,enabled,tvg_id,epg_id,category,kind,provider," +
-  "availability,last_checked_at,demo_enabled,demo_seconds,access_level,sort_order";
+  "availability,last_checked_at,demo_enabled,demo_seconds,access_level,sort_order,import_status,rights_verified_at";
 const CAT_NORMALIZE = { animation:"Animação", animacao:"Animação", kids:"Infantil",
   children:"Infantil", infantil:"Infantil", sports:"Esportes", esporte:"Esportes",
   esportes:"Esportes", news:"Notícias", noticias:"Notícias", movies:"Filmes",
@@ -540,7 +540,8 @@ async function ensureCatalog() {
   // e voltar sozinho quando ficar online — nada é apagado.
   catalog = dedupeChannels(await fetchGrade())
     .filter(i => i.availability !== "offline" &&
-      i.import_status !== "pending_authorization" && i.enabled !== false);
+      !(i.import_status === "pending_authorization" && !i.rights_verified_at) &&
+      i.enabled !== false);
   return catalog;
 }
 function parseM3U(content) {
@@ -2164,7 +2165,9 @@ async function loadAdminChannels() {
   if (error) ({ data, error } = await fetchAllMaterials(
     "id,name,group_name,logo_url,enabled", { legacy: true }));
   if (error) throw error;
-  adminChannels = dedupeChannels((data || []).map(normalizeChannel));
+  // Admin vê TODOS os canais cadastrados, qualquer status (sem dedupe:
+  // reserva/duplicado também aparece p/ gerenciar).
+  adminChannels = (data || []).map(normalizeChannel);
   adminPlansByChannel = {}; adminPermsByChannel = {};
   try {
     const { data: mp } = await supa.from("material_plans").select("*");
@@ -2236,7 +2239,7 @@ async function mountImportAdmin(container) {
       <label>Licença já cadastrada (reutilizar)<select id="imp-license-reuse">
         <option value="">Nova nota de licença…</option></select></label>
       <label>Nota de licença do fornecedor<input id="imp-license-note" maxlength="500"
-        placeholder="Ex.: licença comercial nº ... (obrigatória p/ publicar)"></label>
+        placeholder="Ex.: licença comercial nº ... (opcional — vale p/ todo o fornecedor)"></label>
       <p class="channel-actions"><button class="btn small" id="imp-approve-all">
         Aprovar licença e publicar pendentes do fornecedor</button></p>
     </div>` : ""}
@@ -2283,14 +2286,17 @@ async function mountImportAdmin(container) {
       mountAdminChannels(); });
     listEl.querySelectorAll("[data-imp-approve]").forEach(b => b.onclick = async () => {
       const item = items.find(x => x.id === b.dataset.impApprove); if (!item) return;
-      const note = prompt("Nota de licença do fornecedor (obrigatória; a mesma vale p/ todos os canais dele):", "");
-      if (!note?.trim()) return toast("Sem nota de licença, continua pendente e invisível ao cliente.");
+      const note = prompt("Autorização do fornecedor (nota opcional; a mesma vale p/ todos os canais dele):", "") ?? "";
       // Pendente já está cadastrado em materials: regularizar é UPDATE
       // pelo id (insert novo bateria em materials_url_unique). Insert só
       // p/ item legado, de relatório antigo sem material_id.
       const patch = { enabled: true, access_level: "subscriber",
         import_status: "imported", block_reason: null,
         rights_verified_at: new Date().toISOString(), license_note: note.trim() };
+      // Cadastra a autorização do fornecedor: próximos canais dele
+      // já entram publicados, sem pedir nota de novo.
+      if (report.provider) supa.rpc("admin_set_provider_license",
+        { p_provider: report.provider, p_license_note: note.trim() }).catch(() => {});
       let matId = item.material_id || null, error = null;
       if (matId) ({ error } = await supa.from("materials").update(patch).eq("id", matId));
       else {
@@ -2334,7 +2340,6 @@ async function mountImportAdmin(container) {
     }).catch(() => {});
     container.querySelector("#imp-approve-all").onclick = async (ev) => {
       const note = container.querySelector("#imp-license-note").value.trim();
-      if (!note) return toast("Sem nota de licença, seguem pendentes e invisíveis ao cliente.");
       const opt = reuseSel.selectedOptions[0];
       if (opt?.value && opt.dataset.provider && report.provider &&
           opt.dataset.provider.trim().toLowerCase() !==
@@ -2415,8 +2420,7 @@ async function mountAdminChannels() {
       (!f || (f === "demo" ? i.demo_enabled : f === "disabled" ? !i.enabled
         : f === "pending" ? i.import_status === "pending_authorization"
         : i.availability === f)) &&
-      (i.name + " " + i.category + " " + (i.provider || "")).toLowerCase().includes(q))
-      .slice(0, 160);
+      (i.name + " " + i.category + " " + (i.provider || "")).toLowerCase().includes(q));
     listEl.innerHTML = list.map(i => {
       const plansSel = adminPlansByChannel[i.id] || [];
       const perms = adminPermsByChannel[i.id] || [];
@@ -3105,7 +3109,7 @@ function adminPanelHTML() {
           <p class="muted">Só o administrador vê esta seção. Importação técnica é separada da aprovação de direitos: sem confirmar, os canais são cadastrados pendentes (invisíveis ao cliente) e interface/categorias/EPG/verificação andam. Uma licença por fornecedor, reutilizável, publica todos os canais dele.</p>
           <label>Licença já cadastrada (reutilizar)<select name="license_reuse" id="license-reuse">
             <option value="">Nova nota de licença…</option></select></label>
-          <label>Nota de licença<input name="license_note" maxlength="500" placeholder="Ex.: conteúdo próprio / licença nº ... (obrigatória se confirmar direitos)"></label>
+          <label>Nota de licença<input name="license_note" maxlength="500" placeholder="Ex.: conteúdo próprio / licença nº ... (opcional, uma por fornecedor)"></label>
           <label class="check"><input type="checkbox" name="rights"> Confirmo autorização comercial para distribuir e publicar agora. Sem marcar, entra cadastrado como <b>pendente de autorização</b>, invisível ao cliente até aprovar a licença do fornecedor.</label>
         </details>
       </details>
@@ -3391,11 +3395,6 @@ async function mountCliente() {
         " — importando as demais.");
       const openRights = () => { ["import-advanced", "distribution-rights"]
         .forEach(id => { const d = document.getElementById(id); if (d) d.open = true; }); };
-      if (f.get("rights") === "on" && !String(f.get("license_note") || "").trim()) {
-        openRights();
-        up.querySelector('[name="license_note"]')?.focus();
-        return toast("Com direitos confirmados, preencha a nota de licença.");
-      }
       // Licença reutilizada só vale para o mesmo fornecedor autorizado.
       const reuseOpt = up.querySelector("#license-reuse")?.selectedOptions[0];
       if (reuseOpt?.value && reuseOpt.dataset.provider &&
