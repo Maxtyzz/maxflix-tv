@@ -3981,7 +3981,17 @@ addEventListener("hashchange", render);
 const refParam = new URLSearchParams(location.search).get("ref");
 if (refParam && /^[a-z0-9-]{3,30}$/i.test(refParam))
   safeSetLocal("maxflix_ref", refParam.toLowerCase());
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloadedForUpdate = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController || reloadedForUpdate) return;
+    reloadedForUpdate = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+    .then((reg) => reg.update()).catch(() => {});
+}
 document.querySelectorAll("[data-open]").forEach(b => b.onclick = async () => {
   await loadMe().catch(() => {});
   if (isAdmin()) { location.hash = "#/cliente";
