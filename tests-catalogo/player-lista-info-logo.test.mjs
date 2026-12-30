@@ -67,5 +67,5 @@ test("logo no meio brilhando enquanto carrega (nativo + web)", () => {
 test("versao/cache novos", () => {
   assert.match(manifest, /versionName="1\.2\.3"/);
   assert.match(manifest, /versionCode="8"/);
-  assert.match(sw, /maxflix-v(81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes)|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes/);
+  assert.match(sw, /maxflix-v(81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes)|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos/);
 });

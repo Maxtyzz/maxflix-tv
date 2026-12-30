@@ -37,5 +37,5 @@ test("fechar lista com seta, versao/cache novos", () => {
   assert.match(player, /close\.setText\("\\u2039"\)/);
   assert.match(manifest, /versionName="1\.2\.3"/);
   assert.match(manifest, /versionCode="8"/);
-  assert.match(sw, /maxflix-v84-logo-filme-nomes/);
+  assert.match(sw, /maxflix-v(84-logo-filme-nomes|85-senha-adultos)/);
 });

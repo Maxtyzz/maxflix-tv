@@ -35,7 +35,8 @@ Deno.serve(async (req) => {
     console.error("entregar-material getUser falhou", userError?.code, userError?.message);
     return json({ error: "unauthorized" }, 401);
   }
-  const { material_id } = await req.json().catch(() => ({}));
+  const body = await req.json().catch(() => ({}));
+  const material_id = body.material_id;
   if (!material_id) return json({ error: "invalid_material" }, 400);
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(),
     { auth: { persistSession: false, autoRefreshToken: false } });
@@ -52,9 +53,9 @@ Deno.serve(async (req) => {
     return json({ error: "subscription_required" }, 403);
   }
   const { data: mat, error: matError } = await admin.from("materials")
-    .select("name,url,kind,availability,import_status,rights_verified_at").eq("id", material_id).eq("enabled", true).maybeSingle()
+    .select("name,url,kind,category,group_name,availability,import_status,rights_verified_at").eq("id", material_id).eq("enabled", true).maybeSingle()
     .then((r) => r.error
-      ? admin.from("materials").select("name,url,kind").eq("id", material_id).eq("enabled", true).maybeSingle()
+      ? admin.from("materials").select("name,url,kind,category,group_name").eq("id", material_id).eq("enabled", true).maybeSingle()
       : r);
   if (matError) { // ex.: 42501 sem GRANT p/ service_role — nunca virar 404 silencioso
     console.error("entregar-material materials falhou", matError.code, matError.message);
@@ -65,6 +66,33 @@ Deno.serve(async (req) => {
   if ((mat as Record<string, unknown>).import_status === "pending_authorization" &&
       !(mat as Record<string, unknown>).rights_verified_at)
     return json({ error: "pending_authorization" }, 403);
+  // Canal adulto (Adultos/XXX +18/OnlyFans/Privacy) so sai com a
+  // sessao +18 desbloqueada pelo PIN pessoal (area-adulta). Vale para
+  // assinante E admin: sem senha, URL nenhuma (423 adult_locked).
+  const matRec = mat as Record<string, unknown>;
+  const isAdultChannel = matRec.kind === "channel" &&
+    /(adultos?|xxx|\+18|onlyfans|privacy)/i.test(
+      `${matRec.category ?? ""} ${matRec.group_name ?? ""}`);
+  if (isAdultChannel) {
+    const token = String(body.adult_session_token ?? "");
+    if (!token) return json({ error: "adult_locked" }, 423);
+    const digest = await crypto.subtle.digest("SHA-256",
+      new TextEncoder().encode(token));
+    const tokenHash = [...new Uint8Array(digest)]
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
+    const { data: session } = await admin.from("adult_sessions")
+      .select("id,expires_at").eq("token_hash", tokenHash)
+      .eq("user_id", user.id).maybeSingle();
+    if (!session || new Date(session.expires_at) <= new Date()) {
+      if (session) await admin.from("adult_sessions").delete().eq("id", session.id);
+      return json({ error: "adult_locked" }, 423);
+    }
+    // Uso renova a janela curta de inatividade (5 min), igual area +18.
+    await admin.from("adult_sessions").update({
+      last_seen_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 5 * 60000).toISOString(),
+    }).eq("id", session.id);
+  }
   // HTTP não toca em site HTTPS (mixed content): sai pelo proxy assinado.
   // .ts vira HLS (proxy tenta a variante .m3u8 do fornecedor).
   const viaProxy = /^http:\/\//i.test(mat.url);

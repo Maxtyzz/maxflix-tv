@@ -54,5 +54,5 @@ test("imagens e nomes: logo legivel, nome limpo, subtitulo curto",()=>{
  assert.match(app,/"Demo liberada"/);
  assert.doesNotMatch(app,/e\.category \+ \(e\.provider/);
  assert.match(css,/\.tv-row-logo img\{[^}]*radial-gradient[^}]*drop-shadow/);
- assert.match(app,/filtered\.length === entries\.length \? ""/);
+ assert.match(app,/filtered\.length === base\.length \? ""/);
 });
