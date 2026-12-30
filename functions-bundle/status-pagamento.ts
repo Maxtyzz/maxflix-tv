@@ -1,0 +1,307 @@
+// MAXFLIX TV — Edge Function `status-pagamento` em arquivo único auto-contido.
+// Gerado de supabase/functions/status-pagamento/index.ts + _shared embutido (sem imports relativos).
+// Não editar à mão: regenerar a partir das fontes. Ver README.md (Verify JWT/secrets).
+
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+// ---- embutido: _shared/plans.ts ----
+// Planos travados no servidor. Nunca confiar em preço vindo do navegador.
+const PLANS: Record<string, { name: string; price_cents: number; duration_months: number }> = {
+  mensal: { name: "Mensal", price_cents: 999, duration_months: 1 },
+  trimestral: { name: "Trimestral", price_cents: 2690, duration_months: 3 },
+  semestral: { name: "Semestral", price_cents: 4990, duration_months: 6 },
+  anual: { name: "Anual", price_cents: 8990, duration_months: 12 },
+};
+const cors = {
+  "Access-Control-Allow-Origin": (globalThis as any).Deno?.env.get("PUBLIC_URL") ?? "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+function addMonths(date: Date, months: number): Date {
+  const d = new Date(date); const day = d.getUTCDate();
+  d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + months);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last)); return d;
+}
+
+// ---- embutido: _shared/payments.ts ----
+// Lógica pura de pagamentos Mercado Pago (testável sem rede/banco).
+// Preço sempre do mapa travado; navegador nunca define valor.
+
+type OrderState = "pending" | "processing" | "paid" | "rejected" |
+  "cancelled" | "expired" | "refunded" | "contested";
+
+// Status Mercado Pago -> estado interno do pedido.
+function mapStatus(mpStatus: string, statusDetail = ""): OrderState {
+  switch (String(mpStatus || "").toLowerCase()) {
+    case "approved": return "paid";
+    case "pending": return "pending";
+    case "in_process": case "in_mediation": case "authorized": return "processing";
+    case "rejected": return "rejected";
+    case "cancelled":
+      return /expir/i.test(statusDetail) ? "expired" : "cancelled";
+    case "refunded": return "refunded";
+    case "charged_back": return "contested";
+    default: return "pending";
+  }
+}
+
+interface PayLike {
+  id?: unknown; status?: string; status_detail?: string;
+  transaction_amount?: number; currency_id?: string;
+  external_reference?: string; collector_id?: unknown;
+  payment_method_id?: string; payment_type_id?: string;
+  fee_details?: Array<{ amount?: number }>;
+  transaction_details?: { net_received_amount?: number };
+  date_last_updated?: string;
+}
+interface OrderLike {
+  id: string; user_id: string; plan_id: string;
+  expected_cents: number; currency?: string; state: string;
+  provider_payment_id?: string | null; applied_at?: string | null;
+  reseller_id?: string | null; ref_code?: string | null;
+}
+
+// Valida valor/moeda/plano/referência/conta recebedora. Retorna motivo ou "".
+function validatePayment(pay: PayLike, order: OrderLike, collectorId = ""): string {
+  const plan = PLANS[order.plan_id];
+  if (!plan) return "invalid_plan";
+  if (String(pay.external_reference ?? "") !== order.id) return "reference_mismatch";
+  if (Math.round(Number(pay.transaction_amount) * 100) !== order.expected_cents)
+    return "amount_mismatch";
+  if (order.expected_cents !== plan.price_cents) return "plan_price_mismatch";
+  if (pay.currency_id !== "BRL" || (order.currency && order.currency !== "BRL"))
+    return "currency_mismatch";
+  if (collectorId && String(pay.collector_id ?? "") !== String(collectorId))
+    return "collector_mismatch";
+  return "";
+}
+
+function computeFees(pay: PayLike, amountCents: number) {
+  const fees = (pay.fee_details ?? [])
+    .reduce((s, f) => s + Math.round(Number(f.amount || 0) * 100), 0);
+  const netFromMp = pay.transaction_details?.net_received_amount;
+  const net = netFromMp != null
+    ? Math.round(Number(netFromMp) * 100)
+    : amountCents - fees;
+  return { fee_cents: Math.max(0, fees), net_cents: net };
+}
+
+// Renovação antecipada soma ao vencimento futuro; vencida conta da confirmação.
+function renewalExpiry(currentExpiresAt: string | null | undefined,
+  months: number, now = new Date()): Date {
+  const cur = currentExpiresAt ? new Date(currentExpiresAt) : null;
+  const base = cur && cur > now ? cur : now;
+  return addMonths(base, months);
+}
+
+type Decision =
+  | { action: "activate"; state: "paid" }
+  | { action: "revoke"; state: "refunded" | "contested" }
+  | { action: "update"; state: OrderState }
+  | { action: "ignore"; state: OrderState; reason: string };
+
+// Decide a transição sem tocar no banco. Idempotência: pedido já pago e
+// aplicado nunca ativa de novo (notificação duplicada não prolonga).
+function decideTransition(order: OrderLike, pay: PayLike,
+  collectorId = ""): Decision {
+  const state = mapStatus(pay.status ?? "", pay.status_detail ?? "");
+  const invalid = validatePayment(pay, order, collectorId);
+  if (invalid) return { action: "ignore", state, reason: invalid };
+  if (state === "paid") {
+    if (order.state === "paid" && order.applied_at)
+      return { action: "ignore", state, reason: "duplicate_approved" };
+    if (["refunded", "contested"].includes(order.state))
+      return { action: "ignore", state, reason: "already_refunded" };
+    return { action: "activate", state };
+  }
+  if (state === "refunded" || state === "contested") {
+    if (order.state === state)
+      return { action: "ignore", state, reason: "duplicate_refund" };
+    return { action: "revoke", state };
+  }
+  // Estados finais não voltam para pendente/recusado por notificação atrasada.
+  if (order.state === "paid" && order.applied_at)
+    return { action: "ignore", state, reason: "already_paid" };
+  return { action: "update", state };
+}
+
+// Trava de produção: cobrança real só com MP_LIVE_APPROVED=true após sandbox.
+// Token de teste (TEST-) é sempre sandbox.
+function paymentsMode(token: string, envMode = "", liveApproved = ""):
+  { mode: "sandbox" | "production"; allowed: boolean; reason: string } {
+  if (!token) return { mode: "sandbox", allowed: false, reason: "payments_not_configured" };
+  const sandbox = token.startsWith("TEST-") || envMode === "sandbox";
+  if (sandbox) return { mode: "sandbox", allowed: true, reason: "" };
+  if (liveApproved !== "true")
+    return { mode: "production", allowed: false, reason: "live_not_approved" };
+  return { mode: "production", allowed: true, reason: "" };
+}
+
+// Manifest da assinatura do webhook (documentação Mercado Pago).
+function signatureManifest(dataId: string, requestId: string, ts: string) {
+  let m = `id:${dataId.toLowerCase()};`;
+  if (requestId) m += `request-id:${requestId};`;
+  return m + `ts:${ts};`;
+}
+
+// ---- embutido: _shared/apply-payment.ts ----
+// Aplica um pagamento Mercado Pago já consultado na API ao banco.
+// Usado pelo webhook e pela consulta de status (polling do checkout Pix).
+// Nunca libera por retorno do navegador: só por pagamento validado aqui.
+
+// deno-lint-ignore no-explicit-any
+type Admin = any;
+
+async function applyPayment(admin: Admin, pay: PayLike) {
+  const paymentId = String(pay.id ?? "");
+  const { data: order } = await admin.from("orders").select("*")
+    .eq("id", String(pay.external_reference ?? "")).maybeSingle();
+  if (!order) return { ok: true, ignored: "unknown_order" };
+  const decision = decideTransition(order, pay, Deno.env.get("MP_COLLECTOR_ID") ?? "");
+  const state = mapStatus(pay.status ?? "", pay.status_detail ?? "");
+  const { fee_cents, net_cents } = computeFees(pay, order.expected_cents);
+  const patch = {
+    provider_payment_id: paymentId || order.provider_payment_id,
+    provider_status: pay.status ?? null,
+    status_detail: pay.status_detail ?? null,
+    payment_method: pay.payment_method_id ?? pay.payment_type_id ?? null,
+    fee_cents, net_cents, updated_at: new Date().toISOString(),
+  };
+  if (decision.action === "ignore") {
+    // Registra o status observado sem mexer em acesso já aplicado.
+    await admin.from("orders").update(patch).eq("id", order.id);
+    return { ok: true, ignored: decision.reason, state: order.state, order_id: order.id };
+  }
+  if (decision.action === "update") {
+    await admin.from("orders").update({ ...patch, state: decision.state }).eq("id", order.id);
+    return { ok: true, state: decision.state, order_id: order.id };
+  }
+  if (decision.action === "activate") {
+    const plan = PLANS[order.plan_id];
+    // Trava atômica anti-duplicidade: só quem virar pending->paid ativa.
+    const { data: claimed } = await admin.from("orders")
+      .update({ ...patch, state: "paid", applied_at: new Date().toISOString() })
+      .eq("id", order.id).neq("state", "paid").is("applied_at", null)
+      .select("id").maybeSingle();
+    if (!claimed) return { ok: true, ignored: "duplicate_approved", state: "paid", order_id: order.id };
+    const { data: sub } = await admin.from("subscriptions").select("*")
+      .eq("user_id", order.user_id).maybeSingle();
+    // Conta admin vitalícia é independente: pagamento não encurta nem apaga.
+    const { data: prof } = await admin.from("profiles").select("name,role")
+      .eq("id", order.user_id).maybeSingle();
+    const isAdmin = prof?.role === "admin";
+    const expires = renewalExpiry(sub?.expires_at, plan.duration_months);
+    if (!isAdmin) {
+      await admin.from("subscriptions").upsert({
+        user_id: order.user_id, plan_id: order.plan_id, status: "active",
+        starts_at: sub?.starts_at ?? new Date().toISOString(),
+        expires_at: expires.toISOString(), canceled_at: null,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "user_id" });
+    }
+    let percent = 0;
+    if (order.reseller_id) {
+      const { data: r } = await admin.from("resellers").select("percent_override,status")
+        .eq("id", order.reseller_id).maybeSingle();
+      const { data: cfg } = await admin.from("settings").select("value")
+        .eq("key", "reseller_percent").maybeSingle();
+      if (r?.status === "approved")
+        percent = Math.min(90, Math.max(0, r.percent_override ?? Number(cfg?.value ?? 30)));
+    }
+    const commission = Math.round(order.expected_cents * percent / 100);
+    const { data: authUser } = await admin.auth.admin.getUserById(order.user_id);
+    await admin.from("purchases").upsert({
+      order_id: order.id, user_id: order.user_id,
+      customer_name: prof?.name ?? "", customer_email: authUser?.user?.email ?? "",
+      plan_id: order.plan_id, amount_cents: order.expected_cents,
+      fee_cents, net_cents, payment_method: patch.payment_method,
+      provider_status: pay.status ?? "approved",
+      reseller_id: percent ? order.reseller_id : null, ref_code: order.ref_code,
+      reseller_percent: percent, commission_cents: commission,
+      owner_cents: order.expected_cents - commission, status: "paid",
+      commission_status: commission ? "pending" : "none",
+      paid_at: new Date().toISOString(),
+    }, { onConflict: "order_id" });
+    // Conversão do teste grátis (atribuição revendedor já veio no ref do pedido)
+    await admin.from("free_trials").update({
+      status: "converted", converted_order_id: order.id,
+      converted_at: new Date().toISOString(),
+    }).eq("user_id", order.user_id).neq("status", "converted")
+      .then(() => {}, () => {});
+    await admin.from("audit_log").insert({
+      actor_id: null, target_user_id: order.user_id, action: "payment_approved",
+      detail: { order_id: order.id, plan_id: order.plan_id, amount_cents: order.expected_cents,
+        fee_cents, net_cents, expires_at: isAdmin ? null : expires.toISOString() },
+    }).then(() => {}, () => {});
+    return { ok: true, state: "paid", order_id: order.id,
+      expires_at: isAdmin ? sub?.expires_at ?? null : expires.toISOString() };
+  }
+  // revoke: estorno/contestação
+  await admin.from("orders").update({ ...patch, state: decision.state }).eq("id", order.id);
+  await admin.from("purchases").update({
+    status: "refunded", provider_status: pay.status ?? decision.state,
+    refunded_at: new Date().toISOString(), commission_status: "void",
+  }).eq("order_id", order.id).neq("commission_status", "paid");
+  const { data: prof } = await admin.from("profiles").select("role")
+    .eq("id", order.user_id).maybeSingle();
+  if (prof?.role !== "admin") {
+    const { data: later } = await admin.from("orders").select("id")
+      .eq("user_id", order.user_id).eq("state", "paid").neq("id", order.id).limit(1);
+    if (!later?.length) await admin.from("subscriptions")
+      .update({ status: "inactive", updated_at: new Date().toISOString() })
+      .eq("user_id", order.user_id);
+  }
+  await admin.from("audit_log").insert({
+    actor_id: null, target_user_id: order.user_id,
+    action: decision.state === "contested" ? "payment_contested" : "payment_refunded",
+    detail: { order_id: order.id },
+  }).then(() => {}, () => {});
+  return { ok: true, state: decision.state, order_id: order.id };
+}
+
+async function fetchMpPayment(paymentId: string) {
+  const r = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
+    { headers: { Authorization: `Bearer ${Deno.env.get("MP_ACCESS_TOKEN")}` } });
+  if (!r.ok) return null;
+  return await r.json();
+}
+
+// ---- status-pagamento/index.ts ----
+// Status do pedido para o checkout (polling Pix) e retorno do cartão.
+// Se ainda pendente, reconsulta o Mercado Pago e aplica a transição validada.
+// Liberar acesso só acontece em applyPayment, nunca pelo retorno do navegador.
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "method" }, 405);
+  const auth = req.headers.get("Authorization") ?? "";
+  const supa = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!,
+    { global: { headers: { Authorization: auth } } });
+  const { data: { user } } = await supa.auth.getUser();
+  if (!user) return json({ error: "unauthorized" }, 401);
+  const { order_id } = await req.json().catch(() => ({}));
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { data: order } = await admin.from("orders").select("*")
+    .eq("id", String(order_id ?? "")).maybeSingle();
+  if (!order) return json({ error: "not_found" }, 404);
+  const { data: prof } = await admin.from("profiles").select("role")
+    .eq("id", user.id).maybeSingle();
+  if (order.user_id !== user.id && prof?.role !== "admin")
+    return json({ error: "forbidden" }, 403);
+  let state = order.state;
+  if (["pending", "processing"].includes(state) && order.provider_payment_id
+      && Deno.env.get("MP_ACCESS_TOKEN")) {
+    const pay = await fetchMpPayment(order.provider_payment_id);
+    if (pay) state = (await applyPayment(admin, pay)).state ?? state;
+  } else if (["pending", "processing"].includes(state)
+      && order.expires_at && new Date(order.expires_at) < new Date()) {
+    state = "expired";
+    await admin.from("orders").update({ state }).eq("id", order.id);
+  }
+  const { data: sub } = await admin.from("subscriptions")
+    .select("plan_id,status,starts_at,expires_at").eq("user_id", order.user_id).maybeSingle();
+  return json({ order_id: order.id, state, plan_id: order.plan_id,
+    amount_cents: order.expected_cents, subscription: sub });
+});

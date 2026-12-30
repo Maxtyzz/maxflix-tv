@@ -1,0 +1,244 @@
+// MAXFLIX TV — Edge Function `criar-checkout` em arquivo único auto-contido.
+// Gerado de supabase/functions/criar-checkout/index.ts + _shared embutido (sem imports relativos).
+// Não editar à mão: regenerar a partir das fontes. Ver README.md (Verify JWT/secrets).
+
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+// ---- embutido: _shared/plans.ts ----
+// Planos travados no servidor. Nunca confiar em preço vindo do navegador.
+const PLANS: Record<string, { name: string; price_cents: number; duration_months: number }> = {
+  mensal: { name: "Mensal", price_cents: 999, duration_months: 1 },
+  trimestral: { name: "Trimestral", price_cents: 2690, duration_months: 3 },
+  semestral: { name: "Semestral", price_cents: 4990, duration_months: 6 },
+  anual: { name: "Anual", price_cents: 8990, duration_months: 12 },
+};
+const cors = {
+  "Access-Control-Allow-Origin": (globalThis as any).Deno?.env.get("PUBLIC_URL") ?? "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+function addMonths(date: Date, months: number): Date {
+  const d = new Date(date); const day = d.getUTCDate();
+  d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + months);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last)); return d;
+}
+
+// ---- embutido: _shared/payments.ts ----
+// Lógica pura de pagamentos Mercado Pago (testável sem rede/banco).
+// Preço sempre do mapa travado; navegador nunca define valor.
+
+type OrderState = "pending" | "processing" | "paid" | "rejected" |
+  "cancelled" | "expired" | "refunded" | "contested";
+
+// Status Mercado Pago -> estado interno do pedido.
+function mapStatus(mpStatus: string, statusDetail = ""): OrderState {
+  switch (String(mpStatus || "").toLowerCase()) {
+    case "approved": return "paid";
+    case "pending": return "pending";
+    case "in_process": case "in_mediation": case "authorized": return "processing";
+    case "rejected": return "rejected";
+    case "cancelled":
+      return /expir/i.test(statusDetail) ? "expired" : "cancelled";
+    case "refunded": return "refunded";
+    case "charged_back": return "contested";
+    default: return "pending";
+  }
+}
+
+interface PayLike {
+  id?: unknown; status?: string; status_detail?: string;
+  transaction_amount?: number; currency_id?: string;
+  external_reference?: string; collector_id?: unknown;
+  payment_method_id?: string; payment_type_id?: string;
+  fee_details?: Array<{ amount?: number }>;
+  transaction_details?: { net_received_amount?: number };
+  date_last_updated?: string;
+}
+interface OrderLike {
+  id: string; user_id: string; plan_id: string;
+  expected_cents: number; currency?: string; state: string;
+  provider_payment_id?: string | null; applied_at?: string | null;
+  reseller_id?: string | null; ref_code?: string | null;
+}
+
+// Valida valor/moeda/plano/referência/conta recebedora. Retorna motivo ou "".
+function validatePayment(pay: PayLike, order: OrderLike, collectorId = ""): string {
+  const plan = PLANS[order.plan_id];
+  if (!plan) return "invalid_plan";
+  if (String(pay.external_reference ?? "") !== order.id) return "reference_mismatch";
+  if (Math.round(Number(pay.transaction_amount) * 100) !== order.expected_cents)
+    return "amount_mismatch";
+  if (order.expected_cents !== plan.price_cents) return "plan_price_mismatch";
+  if (pay.currency_id !== "BRL" || (order.currency && order.currency !== "BRL"))
+    return "currency_mismatch";
+  if (collectorId && String(pay.collector_id ?? "") !== String(collectorId))
+    return "collector_mismatch";
+  return "";
+}
+
+function computeFees(pay: PayLike, amountCents: number) {
+  const fees = (pay.fee_details ?? [])
+    .reduce((s, f) => s + Math.round(Number(f.amount || 0) * 100), 0);
+  const netFromMp = pay.transaction_details?.net_received_amount;
+  const net = netFromMp != null
+    ? Math.round(Number(netFromMp) * 100)
+    : amountCents - fees;
+  return { fee_cents: Math.max(0, fees), net_cents: net };
+}
+
+// Renovação antecipada soma ao vencimento futuro; vencida conta da confirmação.
+function renewalExpiry(currentExpiresAt: string | null | undefined,
+  months: number, now = new Date()): Date {
+  const cur = currentExpiresAt ? new Date(currentExpiresAt) : null;
+  const base = cur && cur > now ? cur : now;
+  return addMonths(base, months);
+}
+
+type Decision =
+  | { action: "activate"; state: "paid" }
+  | { action: "revoke"; state: "refunded" | "contested" }
+  | { action: "update"; state: OrderState }
+  | { action: "ignore"; state: OrderState; reason: string };
+
+// Decide a transição sem tocar no banco. Idempotência: pedido já pago e
+// aplicado nunca ativa de novo (notificação duplicada não prolonga).
+function decideTransition(order: OrderLike, pay: PayLike,
+  collectorId = ""): Decision {
+  const state = mapStatus(pay.status ?? "", pay.status_detail ?? "");
+  const invalid = validatePayment(pay, order, collectorId);
+  if (invalid) return { action: "ignore", state, reason: invalid };
+  if (state === "paid") {
+    if (order.state === "paid" && order.applied_at)
+      return { action: "ignore", state, reason: "duplicate_approved" };
+    if (["refunded", "contested"].includes(order.state))
+      return { action: "ignore", state, reason: "already_refunded" };
+    return { action: "activate", state };
+  }
+  if (state === "refunded" || state === "contested") {
+    if (order.state === state)
+      return { action: "ignore", state, reason: "duplicate_refund" };
+    return { action: "revoke", state };
+  }
+  // Estados finais não voltam para pendente/recusado por notificação atrasada.
+  if (order.state === "paid" && order.applied_at)
+    return { action: "ignore", state, reason: "already_paid" };
+  return { action: "update", state };
+}
+
+// Trava de produção: cobrança real só com MP_LIVE_APPROVED=true após sandbox.
+// Token de teste (TEST-) é sempre sandbox.
+function paymentsMode(token: string, envMode = "", liveApproved = ""):
+  { mode: "sandbox" | "production"; allowed: boolean; reason: string } {
+  if (!token) return { mode: "sandbox", allowed: false, reason: "payments_not_configured" };
+  const sandbox = token.startsWith("TEST-") || envMode === "sandbox";
+  if (sandbox) return { mode: "sandbox", allowed: true, reason: "" };
+  if (liveApproved !== "true")
+    return { mode: "production", allowed: false, reason: "live_not_approved" };
+  return { mode: "production", allowed: true, reason: "" };
+}
+
+// Manifest da assinatura do webhook (documentação Mercado Pago).
+function signatureManifest(dataId: string, requestId: string, ts: string) {
+  let m = `id:${dataId.toLowerCase()};`;
+  if (requestId) m += `request-id:${requestId};`;
+  return m + `ts:${ts};`;
+}
+
+// ---- criar-checkout/index.ts ----
+// Checkout premium: Pix no próprio site (QR + copia e cola) ou cartão via
+// página segura do Mercado Pago. Preço vem do mapa travado, nunca do navegador.
+// Cobrança real bloqueada até sandbox validado + MP_LIVE_APPROVED=true.
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "method" }, 405);
+  const token = Deno.env.get("MP_ACCESS_TOKEN") ?? "";
+  const gate = paymentsMode(token, Deno.env.get("MP_MODE") ?? "",
+    Deno.env.get("MP_LIVE_APPROVED") ?? "");
+  if (!gate.allowed) return json({ error: gate.reason, mode: gate.mode }, 503);
+  const auth = req.headers.get("Authorization") ?? "";
+  const supa = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!,
+    { global: { headers: { Authorization: auth } } });
+  const { data: { user } } = await supa.auth.getUser();
+  if (!user) return json({ error: "unauthorized" }, 401);
+  const { plan_id, ref_code, method } = await req.json().catch(() => ({}));
+  const plan = PLANS[String(plan_id)];
+  if (!plan) return json({ error: "invalid_plan" }, 400);
+  const payMethod = method === "pix" ? "pix" : "card";
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  let resellerId = null, ref = null;
+  const code = String(ref_code ?? "").toLowerCase().trim();
+  if (/^[a-z0-9-]{3,30}$/.test(code)) {
+    const { data: r } = await admin.from("resellers").select("id,user_id")
+      .eq("code", code).eq("status", "approved").maybeSingle();
+    if (r && r.user_id !== user.id) { resellerId = r.id; ref = code; }
+  }
+  const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+  const { data: order, error } = await admin.from("orders").insert({
+    user_id: user.id, plan_id, expected_cents: plan.price_cents, currency: "BRL",
+    reseller_id: resellerId, ref_code: ref, payment_method: payMethod,
+    payer_email: user.email ?? null, expires_at: expiresAt.toISOString(),
+  }).select().single();
+  if (error) return json({ error: "order_failed" }, 500);
+  const notificationUrl = `${Deno.env.get("SUPABASE_URL")}/functions/v1/mp-webhook`;
+  const headers = { Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json", "X-Idempotency-Key": order.id };
+
+  if (payMethod === "pix") {
+    const r = await fetch("https://api.mercadopago.com/v1/payments", {
+      method: "POST", headers,
+      body: JSON.stringify({
+        transaction_amount: plan.price_cents / 100,
+        description: `MaxFlix TV ${plan.name}`,
+        payment_method_id: "pix",
+        payer: { email: user.email },
+        external_reference: order.id,
+        notification_url: notificationUrl,
+        date_of_expiration: expiresAt.toISOString(),
+      }),
+    });
+    const pay = await r.json().catch(() => ({}));
+    const tx = pay?.point_of_interaction?.transaction_data ?? {};
+    if (!r.ok || !tx.qr_code) {
+      await admin.from("orders").update({ state: "rejected",
+        provider_status: pay?.status ?? "error",
+        status_detail: pay?.status_detail ?? "pix_create_failed" }).eq("id", order.id);
+      return json({ error: "mercado_pago_error" }, 502);
+    }
+    await admin.from("orders").update({
+      provider_payment_id: String(pay.id), provider_status: pay.status ?? "pending",
+    }).eq("id", order.id);
+    return json({ method: "pix", order_id: order.id, status: pay.status ?? "pending",
+      qr_code: tx.qr_code, qr_code_base64: tx.qr_code_base64 ?? null,
+      ticket_url: tx.ticket_url ?? null, expires_at: expiresAt.toISOString(),
+      amount_cents: plan.price_cents, mode: gate.mode });
+  }
+
+  const publicUrl = Deno.env.get("PUBLIC_URL")!;
+  const r = await fetch("https://api.mercadopago.com/checkout/preferences", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      items: [{ title: `MaxFlix TV ${plan.name}`, quantity: 1,
+        unit_price: plan.price_cents / 100, currency_id: "BRL" }],
+      payer: { email: user.email },
+      external_reference: order.id,
+      notification_url: notificationUrl,
+      back_urls: { success: `${publicUrl}#/cliente?pagamento=retorno`,
+        pending: `${publicUrl}#/cliente?pagamento=pendente`,
+        failure: `${publicUrl}#/checkout?plano=${plan_id}&pagamento=falhou` },
+      auto_return: "approved",
+      expires: true, expiration_date_to: expiresAt.toISOString(),
+      payment_methods: { excluded_payment_types: [{ id: "ticket" }, { id: "atm" }] },
+    }),
+  });
+  const pref = await r.json().catch(() => ({}));
+  const init = gate.mode === "sandbox" && pref.sandbox_init_point
+    ? String(pref.sandbox_init_point) : String(pref.init_point ?? "");
+  let ok = false; try { const u = new URL(init);
+    ok = u.protocol === "https:" && /(^|\.)mercadopago\.com(\.br)?$/i.test(u.hostname); } catch { /* */ }
+  if (!r.ok || !ok) return json({ error: "mercado_pago_error" }, 502);
+  await admin.from("orders").update({ provider_preference_id: pref.id }).eq("id", order.id);
+  return json({ method: "card", checkout_url: init, order_id: order.id, mode: gate.mode });
+});
