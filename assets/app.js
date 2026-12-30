@@ -1124,6 +1124,28 @@ async function routeOrder(d, srcId) {
   if (d.type === "file") return [d.url, d.proxy_url];
   return raceRoute(d);
 }
+
+// Player nativo do APK (ExoPlayer): dentro do app, quem toca e a tela
+// nativa, direto do aparelho (sem CORS/mixed content/proxy no meio).
+// No navegador comum a ponte nao existe e tudo segue no player web (v69).
+function nativePlayer() {
+  try { return window.MaxFlixNative?.isNative?.() ? window.MaxFlixNative : null; }
+  catch { return null; }
+}
+async function playNativeSources(item, sources, order) {
+  const deliveries = await Promise.all(order.map(async (idx) => {
+    try { return await deliverMaterial(sources[idx].id); } catch { return null; }
+  }));
+  const list = deliveries.filter(Boolean).map((d) => ({
+    original_url: d.original_url || "", url: d.url || "",
+    proxy_url: d.proxy_url || "", type: d.type || "", proxied: !!d.proxied }));
+  if (!list.length) throw new Error("sem_fonte");
+  nativePlayer().play(JSON.stringify({
+    title: item?.name || deliveries.find(Boolean)?.name || "MaxFlix TV",
+    live: item?.kind === "channel", sources: list }));
+  return { index: order[0], total: sources.length,
+    source: sources[order[0]], name: item?.name };
+}
 // Troca automática de fonte: tenta cada fonte vinculada ao canal
 // (direto -> proxy -> próxima fonte) até uma tocar, sem o usuário
 // fazer nada. startAfterId = continuar depois da fonte que caiu;
@@ -1142,6 +1164,8 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
     if (idx < sources.length) order.push(idx);
     else if (wrap) order.push(idx - sources.length);
   }
+  if (nativePlayer() && order.length)
+    return playNativeSources(item, sources, order);
   let lastErr = null;
   for (const idx of order) {
     const src = sources[idx];
@@ -3306,6 +3330,19 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
   const candidates = streamCandidates(streams);
   if (!candidates.length) {
     box.innerHTML = "<p class='muted'>Nenhuma transmissão HTTPS direta autorizada para este título.</p>";
+    return;
+  }
+  const native = nativePlayer();
+  if (native) {
+    native.play(JSON.stringify({
+      title: candidates[0]?.title || candidates[0]?.name || "MaxFlix TV",
+      live: false,
+      sources: candidates.map((c) => ({ url: c.url,
+        type: isHlsUrl(c.url) ? "hls" : "file",
+        referer: c.behaviorHints?.proxyHeaders?.request?.Referer || "",
+        user_agent: c.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "" })) }));
+    box.innerHTML = "<p class='muted'>Tocando no player do app… volte para escolher outro título.</p>";
+    onPlaying?.();
     return;
   }
   let idx = 0, hlsInst = null, timer = null, settled = false, fsTried = false;
