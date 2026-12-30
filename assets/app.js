@@ -878,7 +878,9 @@ async function tmdbFetch(path, params = {}) {
   else qs.set("api_key", key);
   const r = await fetch("https://api.themoviedb.org/3" + path + "?" + qs, { headers });
   if (!r.ok) throw new Error("TMDB respondeu " + r.status);
-  return r.json();
+  const text = await r.text();
+  try { return JSON.parse(text); }
+  catch { throw new Error("TMDB respondeu sem dados"); }
 }
 async function tmdbItems(type) {
   const cached = tmdbCacheItems(type);
@@ -1296,16 +1298,17 @@ async function platformTitles(platform) {
 const LANG_LABELS = { pt: "Português", en: "Inglês", ja: "Japonês", es: "Espanhol",
   ko: "Coreano", fr: "Francês", de: "Alemão", it: "Italiano", hi: "Hindi" };
 function platformCard(i) {
+  /* Mesmo card moderno de Filmes/Séries: capa limpa 2/3, título em até
+     2 linhas e ano · tipo · nota embaixo. Sem sinopse no card (ela mora
+     no detalhe) e um selo só na capa, sem colidir com outro. */
   const badge = i.authorized
-    ? '<span class="show-badge ok-badge">▶ Na sua lista</span>'
-    : '<span class="show-badge discovery-badge">Descoberta</span>';
+    ? '<span class="show-badge plat-badge ok-badge">▶ Na sua lista</span>'
+    : '<span class="show-badge plat-badge discovery-badge">Descoberta</span>';
   const inner = `<span class="show-poster">${i.posterUrl
       ? `<img src="${esc(i.posterUrl)}" alt="Capa de ${esc(i.title)}" loading="lazy" onerror="this.parentElement.classList.add('no-img');this.remove()">` : ""}
-    <span class="show-fallback">${esc(i.title)}</span>
-    <span class="show-type">${i.type === "movie" ? "Filme" : "Série"}</span>${badge}</span>
+    <span class="show-fallback">${esc(i.title)}</span>${badge}</span>
     <span class="show-meta"><b>${esc(i.title)}</b>
-    <small><span>${i.year || ""}</span>${i.rating ? `<span class="show-star">★ ${String(i.rating).replace(".", ",")}</span>` : ""}</small>
-    ${i.overview ? `<small class="plat-overview">${esc(i.overview)}</small>` : ""}</span>`;
+    <small><span>${[i.year, i.type === "movie" ? "Filme" : "Série"].filter(Boolean).join(" · ")}</span>${i.rating ? `<span class="show-star">★ ${String(i.rating).replace(".", ",")}</span>` : ""}</small></span>`;
   if (i.addonRef) return `<button class="show-card plat-card" title="${esc(i.title)}"
     data-addon-meta="${esc(i.addonRef)}">${inner}</button>`;
   if (i.tmdbId) return `<a class="show-card plat-card" title="${esc(i.title)}"
@@ -2068,8 +2071,18 @@ async function addonFetch(a, path) {
   const timer = setTimeout(() => ctl.abort(), 8000);
   try {
     const r = await fetch(addonBase(a) + path, { signal: ctl.signal });
+    // Addon de catálogo nem sempre serve o recurso pedido (ex.: /meta):
+    // devolve a página HTML dele com status 200 e o r.json() quebrava com
+    // "Unexpected token '<', "<!DOCTYPE "..." na cara do usuário. Lê como
+    // texto e só aceita JSON de verdade; o resto vira erro tratável p/
+    // quem chama tentar outra fonte.
+    const text = await r.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
     if (!r.ok) throw new Error("addon respondeu " + r.status);
-    return await r.json();
+    if (!data || typeof data !== "object")
+      throw new Error("o addon respondeu uma página em vez de dados");
+    return data;
   } finally { clearTimeout(timer); }
 }
 /* Player de transmissão de addon autorizado. O addon costuma devolver VÁRIAS
@@ -2322,8 +2335,30 @@ function bindAddonMetaButtons(rails, addons) {
     const a = addons.find(x => x.manifestUrl === manifestUrl); if (!a) return;
     openModal(`<div class="panel"><h3>Carregando detalhes…</h3></div>`);
     try {
-      const data = await addonFetch(a, `/meta/${mtype}/${encodeURIComponent(id)}.json`);
+      const metaPath = `/meta/${mtype}/${encodeURIComponent(id)}.json`;
+      let data = null;
+      try {
+        data = await addonFetch(a, metaPath);
+        if (!data.meta) throw new Error("sem detalhes neste addon");
+      } catch (e1) {
+        // O addon do card pode ser só de catálogo e não servir /meta
+        // (responde HTML). Detalhes então vêm de outra fonte pelo mesmo
+        // id — Cinemeta p/ id IMDb (tt…) e os demais addons ativados,
+        // em paralelo, primeiro que responder com meta ganha. A
+        // transmissão continua no addon original/autorizado, como antes.
+        const fontes = [];
+        if (/^tt\d+/.test(id) && a.manifestUrl !== CINEMETA_SEARCH.manifestUrl)
+          fontes.push(CINEMETA_SEARCH);
+        (addons || []).filter(x => x.manifestUrl !== a.manifestUrl)
+          .forEach(x => fontes.push(x));
+        if (!fontes.length) throw e1;
+        try {
+          data = await Promise.any(fontes.map(x => addonFetch(x, metaPath)
+            .then(d => { if (!d.meta) throw new Error("sem meta"); return d; })));
+        } catch { throw e1; }
+      }
       const m = data.meta || {};
+      if (!m.name && !m.id) throw new Error("sem detalhes deste título");
       const videos = m.videos || [];
       const seasons = [...new Set(videos.map(v => v.season).filter(Boolean))].sort((x, y) => x - y);
       const reason = a.searchOnly ? "" : addonBlockReason(a);
@@ -2432,7 +2467,9 @@ function bindAddonMetaButtons(rails, addons) {
           }
         } catch (e) { box.innerHTML = `<p class="muted">Falha: ${esc(e.message)}</p>`; }
       });
-    } catch (e) { openModal(`<div class="panel"><h3>Detalhes indisponíveis</h3><p class="muted">${esc(e.message)}</p></div>`); }
+    } catch (e) { openModal(`<div class="panel"><h3>Detalhes indisponíveis</h3>
+      <p class="muted">Não consegui carregar os detalhes de “${esc(b.title || "este título")}”
+      agora — o addon respondeu sem os dados deste título. Tente outro título ou volte daqui a pouco.</p></div>`); }
   });
 }
 async function mountAddonAdmin() {

@@ -630,3 +630,27 @@ body{background:#07070f}
 }
 @media(max-width:480px){.platform-grid{grid-template-columns:1fr}}
 @media(hover:none){.platform-card:hover{transform:none}}
+
+/* ===== Plataformas no layout moderno v44 (igual Filmes/Séries) =====
+   Capa limpa sem sinopse vazando, trilhas sem bolinha/scrollbar e
+   selo único de vidro na capa. */
+.platform-page .rail-title{font-size:20px;font-weight:800;letter-spacing:-.3px;margin:34px 0 14px}
+.platform-page .rail-title:before{display:none}
+.platform-page .rail{gap:18px;padding:4px 2px 20px;scrollbar-width:none}
+.platform-page .rail::-webkit-scrollbar{display:none}
+.platform-page .show-poster{aspect-ratio:2/3}
+.platform-page .show-card{flex:0 0 188px;width:188px}
+.platform-page .show-grid .show-card{width:auto}
+.platform-page .show-grid{gap:20px 18px}
+.plat-badge{left:10px;right:auto;bottom:10px;backdrop-filter:blur(10px);
+  box-shadow:0 8px 22px #000a;white-space:nowrap}
+.platform-page .ok-badge{background:#052e16e6;color:#4ade80;border:1px solid #4ade8055}
+.platform-hero{position:relative;overflow:hidden}
+.platform-hero:after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(circle at 85% 0%,#ffffff1f,transparent 55%),
+  linear-gradient(0deg,#07070f 0%,transparent 55%)}
+.platform-hero>*{position:relative;z-index:1}
+.platform-filters{margin-bottom:16px}
+.platform-filters input{flex:1;min-width:220px}
+@media(max-width:900px){.platform-page .show-card{flex-basis:142px;width:142px}
+  .platform-page .show-grid .show-card{width:auto}}
