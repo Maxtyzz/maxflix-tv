@@ -301,7 +301,7 @@ function openDemo(demo) {
   $("#app").innerHTML = `<section class="page wrap section">
     <p><a href="#/canais" class="muted">← Voltar aos canais</a></p>
     <div class="player-wrap${used ? " demo-ended" : ""}" id="player-wrap">
-      <video id="demo-video" playsinline muted></video>
+      <video controlsList="nodownload" oncontextmenu="return false" id="demo-video" playsinline muted></video>
       <div class="player-top"><span class="live-tag">AO VIVO</span><span>${esc(demo.name)}</span>
         <span class="quality">HD · Demonstração</span></div>
       <div class="demo-count" id="demo-count" hidden>${demoSeconds}s restantes</div>
@@ -1065,7 +1065,7 @@ function catalogSection(kind) {
           aria-label="Abrir guia de canais" aria-controls="tv-guide" aria-expanded="false"
           title="Abrir guia" hidden>›</button>
         <div class="player-wrap tv-player-wrap" id="tv-player-wrap">
-          <video id="channel-video" playsinline preload="metadata"></video>
+          <video controlsList="nodownload" oncontextmenu="return false" id="channel-video" playsinline preload="metadata"></video>
           <div class="player-top"><span class="live-tag">AO VIVO</span>
             <span id="channel-now">Escolha um canal</span>
             <span class="quality" id="tv-quality">${isSub ? "Sua lista" : "Demonstração"}</span></div>
@@ -3050,7 +3050,7 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
     if (idx >= candidates.length) return failAll();
     const stream = candidates[idx];
     settled = false;
-    box.innerHTML = `<div class="player-wrap"><video controls playsinline preload="auto"></video></div>
+    box.innerHTML = `<div class="player-wrap"><video controlsList="nodownload" oncontextmenu="return false" controls playsinline preload="auto"></video></div>
       <p class="fine">${esc(stream.title || stream.name || "Transmissão do addon autorizado")}
       ${candidates.length > 1 ? `· fonte ${idx + 1} de ${candidates.length}` : ""}</p>
       <p class="muted" data-stream-status>Carregando transmissão…</p>
@@ -3647,7 +3647,7 @@ async function pageCliente() {
     ${isAdmin() ? adminPanelHTML() : ""}
     ${activeSub() || isAdmin() ? `
       <h3 style="margin-top:34px">Assistir agora</h3>
-      <div class="player-wrap"><video id="player" controls playsinline></video>
+      <div class="player-wrap"><video controlsList="nodownload" oncontextmenu="return false" id="player" controls playsinline></video>
       <div class="player-top"><span class="live-tag">MAXFLIX</span><span id="now-playing">Escolha um item da lista</span>
       <span class="quality">HD</span></div></div>
       <div class="searchbar" style="margin-top:18px"><input id="catalog-search" placeholder="Buscar filme, canal, grupo..."></div>
@@ -4326,7 +4326,7 @@ async function mountTrial() {
   trialWarned = {};
   box.innerHTML = `
     <div class="player-wrap" id="trial-wrap">
-      <video id="trial-video" playsinline></video>
+      <video controlsList="nodownload" oncontextmenu="return false" id="trial-video" playsinline></video>
       <div class="player-top"><span class="live-tag">TESTE GRÁTIS</span><span id="trial-now">${esc(current.name)}</span>
         <span class="quality" id="trial-count">${fmtCountdown(remaining)}</span></div>
       <div class="demo-warn" id="trial-warn" hidden></div>
