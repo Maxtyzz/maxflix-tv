@@ -1506,7 +1506,21 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
     box.innerHTML = "<p class='muted'>Nenhuma transmissão HTTPS direta autorizada para este título.</p>";
     return;
   }
-  let idx = 0, hlsInst = null, timer = null, settled = false;
+  let idx = 0, hlsInst = null, timer = null, settled = false, fsTried = false;
+  box.classList.add("stream-player-box");
+  // Tela cheia automática ao dar play: pede no contêiner (sobrevive à troca
+  // de fonte). Se o navegador bloquear (sem gesto válido), fica o botão.
+  const tryFullscreen = (v) => {
+    if (fsTried || document.fullscreenElement) return;
+    fsTried = true;
+    const req = box.requestFullscreen?.bind(box)
+      || box.webkitRequestFullscreen?.bind(box);
+    const showBtn = () => box.querySelector("[data-stream-fs]")
+      ?.classList.add("fs-fallback");
+    if (req) { const r = req(); if (r?.catch) r.catch(showBtn); }
+    else if (v?.webkitEnterFullscreen) { try { v.webkitEnterFullscreen(); } catch { showBtn(); } }
+    else showBtn();
+  };
   const cleanup = () => { clearTimeout(timer);
     if (hlsInst) { hlsInst.destroy(); hlsInst = null; } };
   const failAll = () => {
@@ -1526,9 +1540,12 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
     box.innerHTML = `<div class="player-wrap"><video controls playsinline preload="auto"></video></div>
       <p class="fine">${esc(stream.title || stream.name || "Transmissão do addon autorizado")}
       ${candidates.length > 1 ? `· fonte ${idx + 1} de ${candidates.length}` : ""}</p>
-      <p class="muted" data-stream-status>Carregando transmissão…</p>`;
+      <p class="muted" data-stream-status>Carregando transmissão…</p>
+      <button class="outline small" data-stream-fs>⛶ Tela cheia</button>`;
     const v = box.querySelector("video");
     const status = box.querySelector("[data-stream-status]");
+    box.querySelector("[data-stream-fs]").onclick = () => {
+      fsTried = false; tryFullscreen(v); };
     const next = (why) => {
       if (settled) return; settled = true; cleanup();
       console.warn("MAXFLIX fonte falhou", idx + 1, why);
@@ -1536,7 +1553,7 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
     };
     const ok = () => {
       if (settled) return; settled = true; clearTimeout(timer);
-      status.remove(); onPlaying?.();
+      status.remove(); tryFullscreen(v); onPlaying?.();
     };
     timer = setTimeout(() => { if (v.readyState < 2) next("timeout"); }, 15000);
     v.addEventListener("canplay", ok, { once: true });
@@ -1553,6 +1570,7 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
     });
   };
   attempt();
+  tryFullscreen(box.querySelector("video"));
 }
 async function mountAddonCatalog(type) {
   const slot = $("#addon-catalog"); if (!slot) return;

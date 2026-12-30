@@ -309,3 +309,9 @@ dialog::backdrop{background:#000c;backdrop-filter:blur(4px)}
 .embed-rail{flex-wrap:wrap}
 #embed-json-form textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
 @media(max-width:640px){.embed-wrap{border-radius:12px}}
+
+.stream-player-box:fullscreen{background:#000;display:flex;flex-direction:column;justify-content:center}
+.stream-player-box:fullscreen .player-wrap{border:0;border-radius:0;box-shadow:none}
+.stream-player-box:fullscreen video{width:100%;height:100vh;aspect-ratio:auto}
+.stream-player-box:fullscreen .fine,.stream-player-box:fullscreen [data-stream-fs]{display:none}
+[data-stream-fs].fs-fallback{background:var(--red,#ef233c);color:#fff;border-color:transparent;font-weight:700}
