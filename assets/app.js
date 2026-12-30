@@ -354,6 +354,9 @@ function openDemo(demo) {
     e.target.textContent = v.value > 0 ? "🔊" : "🔇"; };
   $("#p-full").onclick = () => { const w = $("#player-wrap");
     document.fullscreenElement ? document.exitFullscreen() : w.requestFullscreen?.(); };
+  document.addEventListener("fullscreenchange", () => { const b = $("#p-full");
+    if (b) { b.textContent = document.fullscreenElement ? "⤢" : "⛶";
+      b.title = document.fullscreenElement ? "Diminuir tela" : "Tela cheia"; } });
 }
 function convertHTML(note) {
   return `<div class="convert"><div class="lock-big">🔒</div>
@@ -991,7 +994,14 @@ async function pageShowcaseDetail(type, id) {
         <span class="show-hero-shade"></span></div>
       <div class="show-detail-main">
         <img class="show-detail-poster" src="${esc(tmdbPoster(item, "w500"))}" alt="Capa de ${esc(item.title)}" onerror="this.remove()">
-        <div><div class="eyebrow">${type === "movie" ? "Filme" : "Série"}</div>
+        <div><p class="show-actions show-watch-top">${canWatch
+          ? `<button class="btn" id="show-watch" data-cat-id="${esc(auth.id)}">▶ Assistir agora</button>`
+          : isAdmin()
+            ? `<a class="btn" href="#/${type === "movie" ? "filmes" : "series"}">▶ Assistir nos catálogos liberados</a>`
+            : auth
+            ? `<a class="btn" href="#/planos">▶ Assinar para assistir</a>`
+            : `<button class="btn" disabled style="opacity:.45;cursor:not-allowed">▶ Assistir</button>`}</p>
+        <div class="eyebrow">${type === "movie" ? "Filme" : "Série"}</div>
         <h2 class="page-title">${esc(item.title)}</h2>
         ${item.originalTitle && item.originalTitle !== item.title
           ? `<p class="muted">${esc(item.originalTitle)}</p>` : ""}
@@ -999,16 +1009,8 @@ async function pageShowcaseDetail(type, id) {
           ${item.rating ? `<span class="show-rating-inline">★ ${String(item.rating).replace(".", ",")} / 10</span>` : ""}
           ${item.genres.map(g => `<span class="genre-tag">${esc(g)}</span>`).join("")}</p>
         <p class="show-overview">${esc(item.overview || "Sinopse ainda não disponível em português.")}</p>
-        <p class="show-actions">${canWatch
-          ? `<button class="btn" id="show-watch" data-cat-id="${esc(auth.id)}">▶ Assistir agora</button>`
-          : isAdmin()
-            ? `<a class="btn" href="#/${type === "movie" ? "filmes" : "series"}">▶ Assistir nos catálogos liberados</a>
-               <span class="muted">Admin vitalício: acesso liberado, sem pagamento. Escolha o título com capa nos catálogos da guia.</span>`
-            : auth
-            ? `<a class="btn" href="#/planos">Assinar para assistir</a>`
-            : `<button class="btn" disabled style="opacity:.45;cursor:not-allowed">▶ Assistir</button>
-               <span class="muted">Este título ainda não está na lista autorizada da MAXFLIX TV.</span>
-               <a class="outline" href="#/planos">Ver planos</a>`}</p>
+        ${isAdmin() && !canWatch ? `<p class="muted">Admin vitalício: acesso liberado, sem pagamento. Escolha o título com capa nos catálogos da guia.</p>`
+          : !auth ? `<p class="muted">Este título ainda não está na lista autorizada da MAXFLIX TV. <a class="outline" href="#/planos">Ver planos</a></p>` : ""}
         <p class="fine">Ficha informativa TMDB nº ${esc(item.id)} · reprodução somente de conteúdo com distribuição autorizada.</p>
         </div></div></div>
     ${similar.length ? `<h3 class="rail-title">Você também pode gostar</h3>
@@ -1749,11 +1751,17 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
       <p class="fine">${esc(stream.title || stream.name || "Transmissão do addon autorizado")}
       ${candidates.length > 1 ? `· fonte ${idx + 1} de ${candidates.length}` : ""}</p>
       <p class="muted" data-stream-status>Carregando transmissão…</p>
-      <button class="outline small" data-stream-fs>⛶ Tela cheia</button>`;
+      <button class="outline small fs-toggle" data-stream-fs aria-label="Tela cheia / diminuir tela">⛶ Tela cheia</button>`;
     const v = box.querySelector("video");
     const status = box.querySelector("[data-stream-status]");
-    box.querySelector("[data-stream-fs]").onclick = () => {
-      fsTried = false; tryFullscreen(v); };
+    const fsBtn = box.querySelector("[data-stream-fs]");
+    const syncFsBtn = () => { if (!fsBtn.isConnected) return; const on = document.fullscreenElement === box;
+      fsBtn.textContent = on ? "⤢ Diminuir tela" : "⛶ Tela cheia";
+      fsBtn.classList.toggle("fs-exit", on); };
+    document.addEventListener("fullscreenchange", syncFsBtn);
+    fsBtn.onclick = () => {
+      if (document.fullscreenElement) document.exitFullscreen?.();
+      else { fsTried = false; tryFullscreen(v); } };
     const next = (why) => {
       if (settled) return; settled = true; cleanup();
       console.warn("MAXFLIX fonte falhou", idx + 1, why);
@@ -1821,9 +1829,11 @@ async function mountAddonCatalog(type) {
       const videos = m.videos || [];
       const seasons = [...new Set(videos.map(v => v.season).filter(Boolean))].sort((x, y) => x - y);
       const reason = addonBlockReason(a);
-      openModal(`<div class="show-detail">
+      openModal(`<div class="show-detail show-detail-modal">
         ${m.poster ? `<img class="show-detail-poster" src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}">` : ""}
-        <div><div class="eyebrow">${esc(a.name)}</div><h2>${esc(m.name || "Sem título")}</h2>
+        <div class="show-detail-body">${!reason && !videos.length
+          ? `<p class="show-watch-top"><button class="btn" data-addon-stream="${esc(m.id || id)}">▶ Assistir</button></p>` : ""}
+        <div class="eyebrow">${esc(a.name)}</div><h2>${esc(m.name || "Sem título")}</h2>
         <p class="muted">${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}${(m.genres || []).length ? " · " + esc(m.genres.join(", ")) : ""}</p>
         <p>${esc(m.description || "Sinopse não informada pelo addon.")}</p>
         ${seasons.length ? `<p><b>Temporadas:</b> ${seasons.map(s =>
@@ -1832,8 +1842,7 @@ async function mountAddonCatalog(type) {
           `<button class="outline small" data-addon-stream="${esc(v.id)}" ${reason ? "disabled" : ""}>
             ${v.season ? `T${v.season}E${v.episode || ""} · ` : ""}${esc(v.title || v.name || "Episódio")}</button>`).join("")}</div>` : ""}
         ${reason ? `<p class="muted">🔒 ${esc(reason)}</p>
-          ${!activeSub() && !isAdmin() ? '<a class="btn" href="#/planos">Ver planos</a>' : ""}`
-        : videos.length ? "" : `<button class="btn" data-addon-stream="${esc(m.id || id)}">▶ Assistir</button>`}
+          ${!activeSub() && !isAdmin() ? '<a class="btn" href="#/planos">Ver planos</a>' : ""}` : ""}
         <div id="addon-player" style="margin-top:16px"></div>
         </div></div>`);
       document.querySelectorAll("[data-addon-stream]").forEach(btn => btn.onclick = async () => {
@@ -3062,12 +3071,12 @@ async function mountAdultCatalog(box) {
     document.querySelectorAll("[data-adult-meta]").forEach(b => b.onclick = async () => {
       const [addonId, type, id] = b.dataset.adultMeta.split("|");
       const meta = adultRails.flatMap(x => x.metas).find(m => String(m.id) === id) || {};
-      openModal(`<div class="show-detail">
+      openModal(`<div class="show-detail show-detail-modal">
         ${meta.poster ? `<img class="show-detail-poster" src="${esc(meta.poster)}" alt="">` : ""}
-        <div><div class="eyebrow">+18 · autorizado</div><h2>${esc(meta.name || "Sem título")}</h2>
+        <div class="show-detail-body"><p class="show-watch-top"><button class="btn" id="adult-play">▶ Assistir</button></p>
+        <div class="eyebrow">+18 · autorizado</div><h2>${esc(meta.name || "Sem título")}</h2>
         <p class="muted">${esc(meta.year || "")}${meta.rating ? " · ★ " + esc(meta.rating) : ""}${(meta.genres || []).length ? " · " + esc(meta.genres.join(", ")) : ""}</p>
         <p>${esc(meta.description || "")}</p>
-        <button class="btn" id="adult-play">▶ Assistir</button>
         <div id="adult-player" style="margin-top:16px"></div></div></div>`);
       $("#adult-play").onclick = async () => {
         const slot = $("#adult-player");
@@ -3240,15 +3249,18 @@ async function mountAssistir() {
         loading="lazy" referrerpolicy="strict-origin-when-cross-origin"
         sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-popups"
         allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-        allowfullscreen></iframe></div>
+        allowfullscreen></iframe>
+      <button class="fs-toggle fs-exit-overlay" id="embed-exit-fullscreen" aria-label="Diminuir tela">⤢ Diminuir tela</button></div>
     <p style="margin-top:14px"><button class="btn" id="embed-fullscreen">⛶ Tela cheia</button>
     <span class="muted">Player oficial do fornecedor incorporado; se ele bloquear a incorporação, o vídeo não carrega aqui.</span></p>`;
   $("#embed-fullscreen").onclick = () => {
     const w = $("#embed-wrap");
+    if (document.fullscreenElement) { document.exitFullscreen?.(); return; }
     if (w?.requestFullscreen) w.requestFullscreen().catch(() =>
       toast("Tela cheia não suportada neste aparelho/fornecedor."));
     else toast("Tela cheia não suportada neste aparelho/fornecedor.");
   };
+  $("#embed-exit-fullscreen").onclick = () => document.exitFullscreen?.();
   if (adult) armAdultIdle();
 }
 async function mountEmbedAdmin() {
