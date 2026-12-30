@@ -1047,6 +1047,11 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
       if (wantHls && window.Hls?.isSupported()) {
         if (hls) hls.destroy();
         hls = new window.Hls({ capLevelToPlayerSize: true,
+          // Com a extensao, a primeira rota busca direto do PC (igual
+          // ao APK); se ela falhar, a reserva volta ao caminho comum.
+          ...(opts.useExtension && extensionPlayer() &&
+              src === opts.extensionUrl && !usedFallback
+            ? { loader: ExtensionLoader } : {}),
           capLevelOnFPSDrop: true, enableWorker: true,
           lowLatencyMode: false, startFragPrefetch: true,
           // Começa perto do ao vivo e com buffer enxuto: primeira imagem
@@ -1144,6 +1149,99 @@ function routeOrder(d, srcId) {
   if (pref === "proxy") return [d.proxy_url, d.url];
   if (d.type === "file") return [d.url, d.proxy_url];
   return [d.proxy_url, d.url];
+}
+
+// Extensao do Chrome (Player do PC, 30/12 20:24): no PC o navegador
+// barra canal HTTPS sem CORS e canal HTTP (mixed content) e a fonte
+// viva caia em "Transmissao indisponivel" (Fish TV, 12 fontes), mas
+// no APK tocava liso porque o player nativo busca direto do aparelho.
+// Com a extensao instalada, o site pede playlist/fragmentos por ela:
+// ela busca DIRETO do computador do cliente (mesmo IP, uma conexao
+// so, igual ao APK) e devolve os bytes pro Hls.js. A fonte continua
+// entregue pelo servidor so p/ assinante; sem extensao, nada muda.
+const extensionPlayer = () => (typeof document !== "undefined"
+  ? document.documentElement.dataset.maxflixExtension || "" : "");
+const extPending = new Map();
+let extSeq = 0;
+if (typeof window !== "undefined") window.addEventListener("message", (e) => {
+  if (e.source !== window || e.origin !== location.origin) return;
+  const msg = e.data;
+  if (!msg || msg.__maxflixExt !== 1 || msg.id == null) return;
+  const p = extPending.get(msg.id);
+  if (!p) return;
+  if (msg.kind === "head") { p.status = msg.status; p.finalUrl = msg.finalUrl; }
+  else if (msg.kind === "chunk") {
+    const bin = atob(msg.data), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    p.chunks.push(bytes); p.loaded += bytes.length;
+  } else if (msg.kind === "done") {
+    extPending.delete(msg.id);
+    const all = new Uint8Array(p.loaded);
+    let off = 0;
+    for (const c of p.chunks) { all.set(c, off); off += c.length; }
+    p.resolve({ status: p.status || 200, finalUrl: p.finalUrl,
+      data: all.buffer, loaded: p.loaded });
+  } else if (msg.kind === "error") {
+    extPending.delete(msg.id);
+    p.reject(Object.assign(new Error(msg.message || "extensao"),
+      { code: msg.code || 0 }));
+  }
+});
+function extFetch(url, { headers = {}, range = null, timeoutMs = 20000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++extSeq;
+    const timer = setTimeout(() => {
+      if (!extPending.delete(id)) return;
+      window.postMessage({ __maxflixExt: 1, kind: "abort", id }, location.origin);
+      reject(Object.assign(new Error("timeout"), { code: 0, timeout: true }));
+    }, timeoutMs + 5000);
+    extPending.set(id, { chunks: [], loaded: 0, status: 0, finalUrl: url,
+      resolve: (r) => { clearTimeout(timer); resolve(r); },
+      reject: (err) => { clearTimeout(timer); reject(err); } });
+    window.postMessage({ __maxflixExt: 1, kind: "fetch", id, url,
+      headers, range, timeoutMs }, location.origin);
+  });
+}
+// Loader do Hls.js via extensao: mesma interface do loader padrao,
+// mas quem busca e a extensao (direto do PC, sem CORS/mixed content).
+class ExtensionLoader {
+  constructor(config) { this.config = config || {}; this.aborted = false; }
+  load(context, config, callbacks) {
+    const start = performance.now();
+    const stats = { aborted: false, loaded: 0, total: 0, retry: 0,
+      chunkCount: 0, bwEstimate: 0,
+      loading: { start, first: 0, end: 0 },
+      parsing: { start: 0, end: 0 }, buffering: { start: 0, first: 0, end: 0 },
+      trequest: start, tfirst: 0, tload: 0 };
+    this.stats = stats;
+    const range = context.rangeEnd > 0
+      ? [context.rangeStart || 0, context.rangeEnd - 1] : null;
+    extFetch(context.url, {
+      headers: { ...(this.config.maxflixHeaders || {}),
+        ...(context.headers || {}) },
+      range, timeoutMs: config?.timeout || 20000,
+    }).then((r) => {
+      if (this.aborted) return;
+      const now = performance.now();
+      stats.loading.first = stats.tfirst = start;
+      stats.loading.end = stats.tload = now;
+      stats.loaded = stats.total = r.loaded;
+      stats.bwEstimate = r.loaded > 0
+        ? (r.loaded * 8000) / Math.max(now - start, 1) : 0;
+      const data = context.responseType === "text"
+        ? new TextDecoder().decode(r.data) : r.data;
+      callbacks.onSuccess({ url: r.finalUrl || context.url, data },
+        stats, context);
+    }).catch((err) => {
+      if (this.aborted) return;
+      stats.loading.end = stats.tload = performance.now();
+      if (err?.timeout) callbacks.onTimeout(stats, context);
+      else callbacks.onError({ code: err?.code || 0,
+        text: String(err?.message || err) }, context);
+    });
+  }
+  abort() { this.aborted = true; if (this.stats) this.stats.aborted = true; }
+  destroy() { this.abort(); }
 }
 
 // Player nativo do APK (ExoPlayer): dentro do app, quem toca e a tela
@@ -1270,9 +1368,23 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
     try {
       const d = await deliverMaterial(src.id);
       if (!isCurrent()) return null;
-      const [firstUrl, fallbackUrl] = await routeOrder(d, src.id);
+      let [firstUrl, fallbackUrl] = await routeOrder(d, src.id);
+      // Extensao do Chrome instalada: busca a fonte ORIGINAL direto
+      // do PC primeiro (HTTP e HTTPS sem CORS, igual ao APK); o
+      // proxy continua de reserva se a extensao nao conseguir.
+      // .ts puro vira a variante .m3u8 (o Chrome nao toca .ts solto).
+      const extOriginal = extensionPlayer() && d.type !== "file"
+        ? (d.original_url || d.url || "") : "";
+      const extensionUrl = extOriginal
+        ? extOriginal.replace(/\.ts($|\?)/i, ".m3u8$1") : "";
+      if (extensionUrl) {
+        fallbackUrl = d.proxy_url && d.proxy_url !== extensionUrl
+          ? d.proxy_url : fallbackUrl;
+        firstUrl = extensionUrl;
+      }
       if (!isCurrent()) return null;
       await attachPlayer(video, firstUrl, d.type, fallbackUrl, {
+        useExtension: !!extensionUrl, extensionUrl,
         // Com reserva esperando, não fica preso numa fonte morta, mas o
         // prazo tem que caber a entrega do proxy (playlist até 12s no
         // servidor + primeiro fragmento): teto curto = fonte viva
@@ -2669,6 +2781,28 @@ async function downloadApk(btn) {
     if (btn) setTimeout(() => { btn.disabled = false; if (btn.textContent.startsWith("Baixando")) btn.textContent = label; }, 4000);
   }
 }
+const EXT_FILE = "MaxFlix-Extensao-Chrome-1.0.0.zip";
+const EXT_SHA256 = "6f9564e165bae83b42e41a7936ed33e04f6e1754dae9d3ec4fd21190d6a01919";
+async function downloadExtension(btn) {
+  const label = btn ? btn.textContent : "";
+  try {
+    if (btn) { btn.disabled = true; btn.textContent = "Baixando a extensão…"; }
+    const r = await fetch("downloads/" + EXT_FILE + ".b64", { cache: "no-cache" });
+    if (!r.ok) throw new Error("download indisponível (" + r.status + ")");
+    const bin = atob((await r.text()).replace(/\s+/g, ""));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = EXT_FILE; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    if (btn) btn.textContent = "Extensão baixada — siga os passos abaixo";
+  } catch (e) {
+    if (btn) btn.textContent = "Não baixou. Toque para tentar de novo";
+  } finally {
+    if (btn) setTimeout(() => { btn.disabled = false; if (btn.textContent.startsWith("Baixando")) btn.textContent = label; }, 4000);
+  }
+}
 function pageApps() {
   return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Aplicativos</div><h2>Baixe o APK ou instale no celular</h2>
@@ -2681,7 +2815,14 @@ function pageApps() {
     <button class="btn" id="install-btn" hidden>Instalar o app</button></article>
     <article><h3>iPhone (Safari)</h3><p>Toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p></article>
     <article><h3>Computador e TV</h3><p>Acesse pelo navegador em dispositivos compatíveis, entrando com sua conta de assinante.</p>
-    <a class="outline" href="#/cliente">Entrar na minha conta</a></article></div>
+    <a class="outline" href="#/cliente">Entrar na minha conta</a></article>
+    <article><h3>Extensão do Chrome — PC igual ao APK (v1.0.0)</h3>
+    ${extensionPlayer()
+      ? `<p><b>✅ Extensão ativa neste navegador.</b> Os canais já buscam direto do seu computador, igual ao APK.</p>`
+      : `<p>No PC o navegador bloqueia muitos canais e aparece “Transmissão indisponível” mesmo com o canal no ar. Com a extensão, o site busca o canal direto do seu computador, igual ao APK.</p>
+    <p><b>Instalar (1 minuto):</b> 1) baixe e extraia o ZIP numa pasta fixa; 2) no Chrome abra <b>chrome://extensions</b>; 3) ligue o <b>Modo do desenvolvedor</b>; 4) clique em <b>Carregar sem compactação</b> e escolha a pasta extraída; 5) volte aqui e assista.</p>`}
+    <button class="btn" id="ext-btn">Baixar a extensão · 13 KB</button>
+    <p class="fine">SHA-256: ${EXT_SHA256}</p></article></div>
   </section>`;
 }
 function pageDuvidas() {
@@ -2706,7 +2847,7 @@ const SUPPORT_LOCAL = [
   [["paguei","nao liberou","nao ativou"], "A liberação é automática após a confirmação do Mercado Pago (segundos no Pix). Atualize a Área do cliente. Passou de 10 minutos? Me diga e-mail da conta e horário do pagamento que registro para conferência. Não pague de novo."],
   [["teste","gratis","demonstracao","demo"], "Tem demonstração grátis nos canais demonstrativos, sem cadastro, e teste de 1 hora com cadastro (1 por conta)."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
-  [["nao toca","travando","tela preta","sem som"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona), reabra o app e troque de rede. Persistindo, me diga canal e aparelho."],
+  [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador, instale a extensão do Chrome na aba Download: ela faz o PC tocar igual ao APK, sem o bloqueio do navegador. Persistindo, me diga canal e aparelho."],
   [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.2.2) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço acima da base (mensal acima de R$ 9,99) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
@@ -3549,7 +3690,11 @@ function streamCandidates(streams) {
   };
   const seen = new Set();
   return (streams || [])
-    .filter(st => /^https:\/\//.test(st.url || "") && !st.drm && !st.infoHash)
+    // Com a extensao do Chrome, fonte HTTP tambem toca (ela busca
+    // direto do PC); sem ela, HTTP em site HTTPS e mixed content.
+    .filter(st => (extensionPlayer()
+        ? /^https?:\/\//.test(st.url || "")
+        : /^https:\/\//.test(st.url || "")) && !st.drm && !st.infoHash)
     .filter(st => !seen.has(st.url) && seen.add(st.url))
     .sort((a, b) => score(b) - score(a));
 }
@@ -3635,7 +3780,15 @@ function playStreamCandidates(box, streams, { onPlaying } = {}) {
     v.addEventListener("error", () => next("video-error-" + (v.error?.code || "?")), { once: true });
     const startStream = () => {
       if (isHlsUrl(stream.url) && window.Hls?.isSupported()) {
-        hlsInst = new window.Hls();
+        // Extensao instalada: busca direto do PC, com o Referer/
+        // User-Agent que a fonte pede (behaviorHints) — igual ao APK.
+        hlsInst = new window.Hls(extensionPlayer() ? {
+          loader: ExtensionLoader,
+          maxflixHeaders: {
+            referer: stream.behaviorHints?.proxyHeaders?.request?.Referer || "",
+            userAgent: stream.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "",
+          },
+        } : {});
         hlsInst.on(window.Hls.Events.ERROR, (e, d) => { if (d.fatal) next("hls-" + d.type); });
         hlsInst.loadSource(stream.url); hlsInst.attachMedia(v);
       } else v.src = stream.url;
@@ -5418,6 +5571,7 @@ async function render() {
   else if (r === "como-funciona") app.innerHTML = pageComo();
   else if (r === "aplicativos" || r === "download") { app.innerHTML = pageApps();
     const apk = $("#apk-btn"); if (apk) apk.onclick = () => downloadApk(apk);
+    const ext = $("#ext-btn"); if (ext) ext.onclick = () => downloadExtension(ext);
     const b = $("#install-btn");
     if (b && deferredInstall) { b.hidden = false;
       b.onclick = async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; }; } }

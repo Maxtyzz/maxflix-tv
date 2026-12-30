@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#101014"><title>Baixar o app MaxFlix TV</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="assets/icon-192.png">
-<link rel="stylesheet" href="assets/style.css?v=20261230inicio-site1"><link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=tv1"></head>
+<link rel="stylesheet" href="assets/style.css?v=20261230extensao1"><link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=tv1"></head>
 <body><main class="wrap section">
 <div class="section-head"><div class="eyebrow">App MaxFlix TV</div>
 <h2>Baixe o APK ou instale no celular.</h2>
@@ -12,6 +12,7 @@ O site dentro do APK atualiza sozinho — planos, pagamento Pix/cartão e catál
 os mesmos daqui, sem baixar de novo. Sua conta e assinatura são as mesmas do site.</p></div>
 <p class="center"><button class="btn" id="apk">Baixar o APK v1.2.2 · 3,7 MB</button>
 <button class="btn" id="install" hidden>Instalar o app</button>
+<button class="btn" id="ext">Baixar a extensão do Chrome (PC) · 13 KB</button>
 <a class="outline" href="index.html">Abrir o site</a></p>
 <div class="faq">
 <details open><summary>Android (Chrome)</summary><p>Toque em <b>Instalar o app</b> acima. Se o botão não aparecer,
@@ -23,6 +24,11 @@ para instalar. APK fora da Play Store pede permissão de “instalar apps descon
 e o Android mostra aviso — isso é normal. Assinado com a chave própria da MaxFlix.
 SHA-256 do arquivo v1.2.2:
 20260f7e76029890926e6f855cb9141aa787e2b5a72489dce39625d99418c073</p></details>
+<details open><summary>Computador (Chrome) — extensão igual ao APK</summary><p>No PC o navegador bloqueia muitos canais
+("Transmissão indisponível" com o canal no ar). Baixe a extensão acima, extraia o ZIP numa pasta fixa, abra
+<b>chrome://extensions</b>, ligue o <b>Modo do desenvolvedor</b>, clique em <b>Carregar sem compactação</b> e escolha a pasta
+extraída. Depois é só assistir no site: o canal busca direto do seu computador, igual ao APK.
+SHA-256: 6f9564e165bae83b42e41a7936ed33e04f6e1754dae9d3ec4fd21190d6a01919</p></details>
 </div></main>
 <script>
 let deferred = null;
@@ -48,6 +54,24 @@ document.querySelector("#apk").onclick = async (ev) => {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     btn.textContent = "APK baixado — toque no arquivo para instalar";
+  } catch (e) { btn.textContent = "Não baixou. Toque para tentar de novo"; }
+  setTimeout(() => { btn.disabled = false; }, 4000);
+};
+document.querySelector("#ext").onclick = async (ev) => {
+  const btn = ev.currentTarget;
+  try {
+    btn.disabled = true; btn.textContent = "Baixando a extensão…";
+    const r = await fetch("downloads/MaxFlix-Extensao-Chrome-1.0.0.zip.b64", { cache: "no-cache" });
+    if (!r.ok) throw new Error(r.status);
+    const bin = atob((await r.text()).replace(/\s+/g, ""));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = "MaxFlix-Extensao-Chrome-1.0.0.zip";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    btn.textContent = "Extensão baixada — siga os passos abaixo";
   } catch (e) { btn.textContent = "Não baixou. Toque para tentar de novo"; }
   setTimeout(() => { btn.disabled = false; }, 4000);
 };
