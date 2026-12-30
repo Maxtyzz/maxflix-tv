@@ -863,7 +863,8 @@ function tmdbNormalize(x, type) {
     genres: Array.isArray(x.genres) && x.genres.length && typeof x.genres[0] === "string" ? x.genres
       : (x.genre_ids || []).map(g => TMDB_GENRES[g]).filter(Boolean),
     poster: x.poster_path || x.poster || "", backdrop: x.backdrop_path || x.backdrop || "",
-    overview: x.overview || "", popularity: x.popularity || 0 };
+    overview: x.overview || "", popularity: x.popularity || 0,
+    language: x.original_language || x.language || "" };
 }
 function tmdbCacheItems(type) {
   const c = window.MAXFLIX_TMDB_CACHE || {};
@@ -1123,6 +1124,278 @@ function mountShowcaseDetail() {
   if (b) b.onclick = () => playItem(b.dataset.catId);
 }
 
+/* ---------- Plataformas de streaming ----------
+   Seção visual de descoberta por plataforma (pedido dele 30/12, layout
+   moderno igual referência). A associação título↔plataforma vem SÓ de
+   metadado real: watch providers do TMDB (chave licenciada do admin,
+   região BR), catálogos dos addons ativados cujo nome/id é a plataforma
+   (ex.: addon de catálogos de streaming) e itens da lista autorizada
+   cujo fornecedor/grupo é a plataforma. Nada de título inventado nem
+   página sugerindo parceria oficial: é organização do catálogo, com
+   selo separando reprodução autorizada ("Na sua lista") de descoberta.
+   Título em várias fontes aparece uma vez só (dedupe por título+ano). */
+const PLATFORMS = [
+  { id: "netflix", name: "Netflix", aliases: ["netflix"],
+    bg: "linear-gradient(135deg,#1a0505,#0d0d0f 60%)", fg: "#e50914" },
+  { id: "hbo-max", name: "HBO Max", aliases: ["hbo max", "hbomax", "hbo"],
+    bg: "linear-gradient(135deg,#1b1035,#0d0a1f 60%)", fg: "#a78bfa" },
+  { id: "disney-plus", name: "Disney+", aliases: ["disney plus", "disney+"],
+    bg: "linear-gradient(135deg,#0a1e4a,#061233 60%)", fg: "#7dd3fc" },
+  { id: "prime-video", name: "Prime Video", aliases: ["prime video", "amazon prime"],
+    bg: "linear-gradient(135deg,#0b2a3d,#071a26 60%)", fg: "#38bdf8" },
+  { id: "apple-tv-plus", name: "Apple TV+", aliases: ["apple tv plus", "apple tv+"],
+    bg: "linear-gradient(135deg,#1c1c1e,#0a0a0c 60%)", fg: "#f5f5f7" },
+  { id: "paramount-plus", name: "Paramount+", aliases: ["paramount plus", "paramount+"],
+    bg: "linear-gradient(135deg,#0057d9,#003a8c 60%)", fg: "#ffffff" },
+  { id: "globoplay", name: "Globoplay", aliases: ["globoplay"],
+    bg: "linear-gradient(135deg,#3d0a14,#1c050a 60%)", fg: "#fb7185" },
+  { id: "crunchyroll", name: "Crunchyroll", aliases: ["crunchyroll"],
+    bg: "linear-gradient(135deg,#3d1e05,#1f0f02 60%)", fg: "#f47521" },
+];
+const platformById = (id) => PLATFORMS.find(p => p.id === id) || null;
+function platformMatches(platform, text) {
+  const t = " " + normTitle(text) + " ";
+  return platform.aliases.some(a => t.includes(" " + normTitle(a) + " ")
+    || t.includes(" " + normTitle(a).replace(/ plus$/, "") + " plus "));
+}
+function platformsSection() {
+  return `<div class="wrap section platforms-section">
+    <div class="section-head"><div class="eyebrow">Descubra por plataforma</div>
+    <h2>Plataformas de streaming</h2>
+    <p>Explore filmes, séries e animes organizados pela plataforma de origem, conforme os metadados do catálogo.</p></div>
+    <div class="platform-grid">${PLATFORMS.map(p => `
+      <a class="platform-card" href="#/plataforma?id=${p.id}"
+        style="background:${p.bg}" aria-label="Ver títulos de ${esc(p.name)}">
+        <span class="platform-name" style="color:${p.fg}">${esc(p.name)}</span>
+        <span class="platform-go">Explorar →</span></a>`).join("")}
+    </div>
+    <p class="fine">Organização informativa do catálogo MaxFlix TV, sem parceria oficial com as plataformas citadas.
+    Assistir só nos títulos da lista autorizada da sua assinatura.</p>
+  </div>`;
+}
+function pagePlataformas() {
+  return `<section class="page">${platformsSection()}</section>`;
+}
+function pagePlataforma(id) {
+  const p = platformById(id);
+  if (!p) return `<section class="page wrap section"><div class="panel">
+    <h3>Plataforma não encontrada</h3><a class="btn" href="#/plataformas">Ver plataformas</a></div></section>`;
+  return `<section class="page platform-page">
+    <div class="platform-hero" style="background:${p.bg}">
+      <p><a href="#/plataformas" class="muted">← Plataformas de streaming</a></p>
+      <h2 style="color:${p.fg}">${esc(p.name)}</h2>
+      <p>Filmes, séries, animes, lançamentos e populares associados a ${esc(p.name)} nos metadados do catálogo.</p>
+      <p class="fine">Página de descoberta da MaxFlix TV, sem parceria oficial com ${esc(p.name)}.
+      <b>▶ Na sua lista</b> = reprodução autorizada na sua assinatura · <b>Descoberta</b> = só ficha informativa.</p>
+    </div>
+    <div class="wrap">
+      <div class="searchbar platform-filters">
+        <input id="plat-search" type="search" autocomplete="off"
+          placeholder="Pesquisar em ${esc(p.name)}..." aria-label="Pesquisar títulos">
+        <select id="plat-genre" aria-label="Gênero"><option value="">Todos os gêneros</option></select>
+        <select id="plat-year" aria-label="Ano"><option value="">Todos os anos</option></select>
+        <select id="plat-lang" aria-label="Idioma"><option value="">Todos os idiomas</option></select>
+        <select id="plat-sort" aria-label="Ordenar">
+          <option value="pop">Mais populares</option><option value="year">Lançamentos</option>
+          <option value="rating">Melhor nota</option><option value="title">Título A–Z</option></select>
+      </div>
+      <div class="chips" id="plat-chips"></div>
+      <div id="plat-body"><div class="rail">${'<div class="skeleton show-skel"></div>'.repeat(6)}</div>
+      <p class="muted">Carregando títulos de ${esc(p.name)}…</p></div>
+      ${tmdbAttribution()}
+    </div></section>`;
+}
+/* Junta as fontes sem duplicar: mesmo título+ano+tipo entra uma vez,
+   somando os selos (autorizado ganha de descoberta). */
+function mergePlatformItems(list) {
+  const byKey = new Map();
+  for (const i of list) {
+    const k = i.type + "|" + normTitle(i.title) + "|" + (i.year || "");
+    const old = byKey.get(k);
+    if (!old) { byKey.set(k, i); continue; }
+    byKey.set(k, { ...old, ...Object.fromEntries(
+        Object.entries(i).filter(([, v]) => v !== "" && v != null && v !== 0)),
+      authorized: old.authorized || i.authorized,
+      tmdbId: old.tmdbId || i.tmdbId, catId: old.catId || i.catId,
+      addonRef: old.addonRef || i.addonRef,
+      popularity: Math.max(old.popularity || 0, i.popularity || 0),
+      genres: [...new Set([...(old.genres || []), ...(i.genres || [])])] });
+  }
+  return [...byKey.values()];
+}
+async function platformTitles(platform) {
+  const items = []; const usedAddons = [];
+  // 1) TMDB watch providers (BR), só com chave licenciada do admin.
+  if (tmdbKey() && tmdbLicensed()) {
+    for (const type of ["movie", "tv"]) {
+      try {
+        const prov = await tmdbFetch(`/watch/providers/${type}`, { watch_region: "BR" });
+        const found = (prov.results || []).find(r =>
+          platformMatches(platform, r.provider_name));
+        if (!found) continue;
+        for (const page of [1, 2]) {
+          const data = await tmdbFetch(`/discover/${type}`, {
+            watch_region: "BR", with_watch_providers: found.provider_id,
+            with_watch_monetization_types: "flatrate", sort_by: "popularity.desc",
+            include_adult: "false", page });
+          (data.results || []).forEach(x => {
+            const n = tmdbNormalize(x, type);
+            if (n.poster) items.push({ ...n, tmdbId: n.id, authorized: false,
+              posterUrl: tmdbPoster(n) }); });
+        }
+      } catch { /* segue nas outras fontes */ }
+    }
+  }
+  // 2) Catálogos dos addons ativados identificados como a plataforma.
+  try {
+    const addons = (await loadAddons()).filter(a => a.enabled && !a.searchOnly);
+    await Promise.all(addons.map(async (a) => {
+      try {
+        const manifest = await addonManifest(a);
+        const addonIsPlatform = platformMatches(platform, a.name);
+        const cats = (manifest.catalogs || []).filter(c =>
+          (c.type === "movie" || c.type === "series") &&
+          (addonIsPlatform || platformMatches(platform, (c.id || "") + " " + (c.name || ""))))
+          .slice(0, 4);
+        if (!cats.length) return;
+        usedAddons.push(a);
+        const playable = !addonBlockReason(a);
+        for (const c of cats) {
+          let metas = [];
+          try { metas = await addonMetas(a, c, ""); } catch { continue; }
+          metas.filter(m => m.name).slice(0, 60).forEach(m => items.push({
+            title: m.name, type: c.type === "movie" ? "movie" : "tv",
+            year: metaYear(m), rating: metaRating(m),
+            genres: m.genres || [], overview: m.description || "",
+            posterUrl: m.poster || "", popularity: 0,
+            language: m.language || m.originalLanguage || "",
+            releaseDate: m.released || "", authorized: playable,
+            addonRef: a.manifestUrl + "|" + c.type + "|" + m.id }));
+        }
+      } catch { /* addon fora do ar não trava a página */ }
+    }));
+  } catch { /* sem addons, segue */ }
+  // 3) Lista autorizada do assinante: fornecedor/grupo = plataforma.
+  if (activeSub() || isAdmin()) {
+    try {
+      await ensureCatalog();
+      catalog.filter(i => (i.kind === "movie" || i.kind === "series") &&
+          platformMatches(platform, (i.provider || "") + " " + (i.group_name || "")))
+        .forEach(i => items.push({ title: i.name,
+          type: i.kind === "movie" ? "movie" : "tv", year: null, rating: null,
+          genres: i.category ? [i.category] : [], overview: "",
+          posterUrl: i.logo_url || "", popularity: 0, language: "",
+          releaseDate: "", authorized: true, catId: i.id }));
+    } catch { /* grade indisponível */ }
+  }
+  // Título TMDB que também está na lista autorizada ganha o selo.
+  const merged = mergePlatformItems(items);
+  merged.forEach(i => { if (!i.authorized && authorizedItem(i)) i.authorized = true; });
+  return { items: merged, usedAddons };
+}
+const LANG_LABELS = { pt: "Português", en: "Inglês", ja: "Japonês", es: "Espanhol",
+  ko: "Coreano", fr: "Francês", de: "Alemão", it: "Italiano", hi: "Hindi" };
+function platformCard(i) {
+  const badge = i.authorized
+    ? '<span class="show-badge ok-badge">▶ Na sua lista</span>'
+    : '<span class="show-badge discovery-badge">Descoberta</span>';
+  const inner = `<span class="show-poster">${i.posterUrl
+      ? `<img src="${esc(i.posterUrl)}" alt="Capa de ${esc(i.title)}" loading="lazy" onerror="this.parentElement.classList.add('no-img');this.remove()">` : ""}
+    <span class="show-fallback">${esc(i.title)}</span>
+    <span class="show-type">${i.type === "movie" ? "Filme" : "Série"}</span>${badge}</span>
+    <span class="show-meta"><b>${esc(i.title)}</b>
+    <small><span>${i.year || ""}</span>${i.rating ? `<span class="show-star">★ ${String(i.rating).replace(".", ",")}</span>` : ""}</small>
+    ${i.overview ? `<small class="plat-overview">${esc(i.overview)}</small>` : ""}</span>`;
+  if (i.addonRef) return `<button class="show-card plat-card" title="${esc(i.title)}"
+    data-addon-meta="${esc(i.addonRef)}">${inner}</button>`;
+  if (i.tmdbId) return `<a class="show-card plat-card" title="${esc(i.title)}"
+    href="#/${i.type === "movie" ? "filme" : "serie"}?id=${i.tmdbId}">${inner}</a>`;
+  if (i.catId) return `<button class="show-card plat-card" title="${esc(i.title)}"
+    data-cat-id="${esc(i.catId)}">${inner}</button>`;
+  return `<span class="show-card plat-card" title="${esc(i.title)}">${inner}</span>`;
+}
+async function mountPlataforma(id) {
+  const platform = platformById(id); const body = $("#plat-body");
+  if (!platform || !body) return;
+  const { items, usedAddons } = await platformTitles(platform);
+  if (!body.isConnected) return;
+  if (!items.length) {
+    body.innerHTML = `<div class="panel"><h3>Nenhum título de ${esc(platform.name)} identificado ainda</h3>
+      <p class="muted">Os metadados atuais (TMDB, catálogos dos addons ativados e lista autorizada)
+      ainda não associam títulos a ${esc(platform.name)}. Nada é exibido sem essa identificação —
+      explore enquanto isso as guias de filmes e séries.</p>
+      <p><a class="btn" href="#/filmes">Ver filmes</a> <a class="outline" href="#/series">Ver séries</a></p></div>`;
+    return;
+  }
+  let tab = "Todos", query = "", genre = "", year = "", lang = "", sort = "pop";
+  const fill = (sel, values, label) => { const el = $(sel); if (!el) return;
+    el.innerHTML = `<option value="">${label}</option>` +
+      values.map(v => `<option value="${esc(v.value)}">${esc(v.label)}</option>`).join(""); };
+  fill("#plat-genre", [...new Set(items.flatMap(i => i.genres))].sort()
+    .map(g => ({ value: g, label: g })), "Todos os gêneros");
+  fill("#plat-year", [...new Set(items.map(i => i.year).filter(Boolean))]
+    .sort((a, b) => b - a).map(y => ({ value: y, label: y })), "Todos os anos");
+  fill("#plat-lang", [...new Set(items.map(i => i.language).filter(Boolean))].sort()
+    .map(l => ({ value: l, label: LANG_LABELS[l] || l.toUpperCase() })), "Todos os idiomas");
+  const isAnime = (i) => i.genres.includes("Animação") || i.genres.includes("Animation")
+    || (platform.id === "crunchyroll" && i.type === "tv");
+  const tabs = ["Todos", "Filmes", "Séries", "Animes", "Lançamentos", "Populares"];
+  $("#plat-chips").innerHTML = tabs.map((t, ix) =>
+    `<button class="chip ${ix === 0 ? "on" : ""}" data-plat-tab="${t}">${t}</button>`).join("");
+  const sortItems = (list) => [...list].sort((a, b) =>
+    sort === "rating" ? ((b.rating ?? -1) - (a.rating ?? -1))
+    : sort === "year" ? ((b.year ?? -1) - (a.year ?? -1)) || ((b.rating ?? -1) - (a.rating ?? -1))
+    : sort === "title" ? a.title.localeCompare(b.title, "pt-BR")
+    : ((b.popularity || 0) - (a.popularity || 0)) || ((b.rating ?? -1) - (a.rating ?? -1)));
+  const rail = (title, list) => list.length
+    ? `<h3 class="rail-title">${esc(title)}</h3><div class="rail show-rail">${list.map(platformCard).join("")}</div>` : "";
+  function draw() {
+    const filtered = sortItems(items.filter(i =>
+      (!query || normTitle(i.title).includes(normTitle(query))) &&
+      (!genre || i.genres.includes(genre)) &&
+      (!year || String(i.year) === year) &&
+      (!lang || i.language === lang) &&
+      (tab === "Todos" || tab === "Populares" || tab === "Lançamentos" ||
+        (tab === "Filmes" && i.type === "movie") ||
+        (tab === "Séries" && i.type === "tv") ||
+        (tab === "Animes" && isAnime(i)))));
+    if (!filtered.length) {
+      body.innerHTML = `<div class="panel"><h3>Nada encontrado</h3>
+        <p class="muted">Tente limpar a pesquisa ou os filtros.</p></div>`; return; }
+    const filtering = query || genre || year || lang || sort !== "pop";
+    if (tab !== "Todos" || filtering) {
+      const list = tab === "Lançamentos"
+        ? [...filtered].sort((a, b) => ((b.year ?? -1) - (a.year ?? -1))) : filtered;
+      body.innerHTML = `<h3 class="rail-title">${esc(platform.name)} · ${esc(tab)} (${list.length})</h3>
+        <div class="show-grid">${list.map(platformCard).join("")}</div>`;
+    } else {
+      const thisYear = new Date().getFullYear();
+      body.innerHTML =
+        rail("Populares", sortItems(filtered).slice(0, 14)) +
+        rail("Lançamentos", filtered.filter(i => i.year >= thisYear - 1)
+          .sort((a, b) => b.year - a.year).slice(0, 14)) +
+        rail("Filmes", filtered.filter(i => i.type === "movie").slice(0, 14)) +
+        rail("Séries", filtered.filter(i => i.type === "tv").slice(0, 14)) +
+        rail("Animes", filtered.filter(isAnime).slice(0, 14)) +
+        `<h3 class="rail-title">Todos os títulos (${filtered.length})</h3>
+         <div class="show-grid">${filtered.map(platformCard).join("")}</div>`;
+    }
+    bindAddonMetaButtons(body, usedAddons);
+    body.querySelectorAll("[data-cat-id]").forEach(b =>
+      b.onclick = () => playItem(b.dataset.catId));
+  }
+  $("#plat-chips").querySelectorAll("[data-plat-tab]").forEach(ch => ch.onclick = () => {
+    $("#plat-chips").querySelectorAll("[data-plat-tab]")
+      .forEach(x => x.classList.remove("on"));
+    ch.classList.add("on"); tab = ch.dataset.platTab; draw(); });
+  $("#plat-search").oninput = (e) => { query = e.target.value.trim(); draw(); };
+  $("#plat-genre").onchange = (e) => { genre = e.target.value; draw(); };
+  $("#plat-year").onchange = (e) => { year = e.target.value; draw(); };
+  $("#plat-lang").onchange = (e) => { lang = e.target.value; draw(); };
+  $("#plat-sort").onchange = (e) => { sort = e.target.value; draw(); };
+  draw();
+}
+
 /* ---------- páginas ---------- */
 function pageInicio() {
   return `<section class="page">
@@ -1136,6 +1409,7 @@ function pageInicio() {
     <a class="outline" href="#/planos">CONHECER OS PLANOS</a></div>
     <div class="hero-price">A partir de <strong>R$ 9,99</strong>/mês · Pix e cartão · Multidispositivos</div>
     </div></div></div>
+  ${platformsSection()}
   <div class="wrap section" style="padding-top:26px">
     <div class="section-head"><div class="eyebrow">Experimente antes de assinar</div>
     <h2>Demonstração gratuita de ${DEMO_SECONDS} segundos</h2>
@@ -3614,7 +3888,7 @@ async function mountEmbedAdmin() {
 }
 
 /* ---------- roteador SPA ---------- */
-const ROUTES = ["inicio","canais","filmes","series","filme","serie","videos","assistir","planos","como-funciona",
+const ROUTES = ["inicio","canais","filmes","series","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
   "aplicativos","duvidas","suporte","revendedores","revendedor","cliente","checkout","teste","adulto"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
@@ -3642,6 +3916,8 @@ async function render() {
   } else if (r === "canais") { app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
   else if (r === "filmes") { app.innerHTML = showcaseSection("Filmes"); mountShowcase("Filmes"); }
   else if (r === "series") { app.innerHTML = showcaseSection("Séries"); mountShowcase("Séries"); }
+  else if (r === "plataformas") app.innerHTML = pagePlataformas();
+  else if (r === "plataforma") { app.innerHTML = pagePlataforma(routeParams().get("id")); mountPlataforma(routeParams().get("id")); }
   else if (r === "filme") { app.innerHTML = await pageShowcaseDetail("movie", routeParams().get("id")); mountShowcaseDetail(); }
   else if (r === "serie") { app.innerHTML = await pageShowcaseDetail("tv", routeParams().get("id")); mountShowcaseDetail(); }
   else if (r === "planos") { app.innerHTML = pagePlanos(); bindPlans(); }
@@ -3685,6 +3961,6 @@ $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", "#/inicio");
 render();
 loadRefPrices();
-loadMe().then(() => { if (["cliente","revendedor","checkout","canais","filmes","series","filme","serie","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
+loadMe().then(() => { if (["cliente","revendedor","checkout","canais","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
 loadPlans();
 loadDemoConfig();
