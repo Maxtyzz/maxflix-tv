@@ -3366,7 +3366,7 @@ function pageInicio() {
         <span class="home-quick-ico" aria-hidden="true">↓</span>
         <div><div class="eyebrow">Aplicativo</div><h2>Baixe o APK da MaxFlix</h2>
         <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p></div>
-        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.2.4</button>
+        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.2.5</button>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
       <article class="home-quick-card home-quick-pay">
@@ -3507,8 +3507,8 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.2.4.apk";
-const APK_SHA256 = "67b86e16969858a5bcd7613eb5493713fc1784347cff81cfba2ffba9e90501a5";
+const APK_FILE = "MaxFlix-TV-1.2.5.apk";
+const APK_SHA256 = "9b68c6aa5496ed9dec9c605a5ce6738c1a49addc493ac2b8274c33334dc8ed86";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -3562,7 +3562,7 @@ function pageApps() {
     <div class="eyebrow">Aplicativos</div><h2>Baixe o APK ou instale no celular</h2>
     <p>Um APK só para celular e Smart TV Android: no celular navega em pé (9:16) e o vídeo abre deitado; na Smart TV fica deitado (16:9), com player nativo e a mesma conta e assinatura do site. O site dentro do APK atualiza sozinho — planos, pagamento Pix/cartão e catálogo são os mesmos daqui, sem baixar de novo.</p></div>
     <div class="steps">
-    <article><h3>APK Android + TV (v1.2.4)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
+    <article><h3>APK Android + TV (v1.2.5)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
     <button class="btn" id="apk-btn">Baixar o APK · 3,8 MB</button>
     <p class="fine">SHA-256: ${APK_SHA256}</p></article>
     <article><h3>Android sem APK (Chrome)</h3><p>Toque em instalar abaixo. Se o botão não aparecer, abra o menu ⋮ e toque em <b>Instalar aplicativo</b>.</p>
@@ -3602,7 +3602,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem demonstração grátis nos canais demonstrativos, sem cadastro, e teste de 1 hora com cadastro (1 por conta)."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador, instale a extensão do Chrome na aba Download: ela faz o PC tocar igual ao APK, sem o bloqueio do navegador. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.2.4) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.2.5) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço acima da base (mensal acima de R$ 9,99) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -4426,12 +4426,12 @@ function addonBlockReason(a) {
     return "Seu plano não inclui este addon.";
   return "";
 }
-async function addonFetch(a, path, signal) {
+async function addonFetch(a, path, signal, timeoutMs = 8000) {
   const ctl = new AbortController();
   const onAbort = () => ctl.abort();
   if (signal) { if (signal.aborted) ctl.abort();
     else signal.addEventListener("abort", onAbort, { once: true }); }
-  const timer = setTimeout(() => ctl.abort(), 8000);
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const r = await fetch(addonBase(a) + path, { signal: ctl.signal });
     // Addon de catálogo nem sempre serve o recurso pedido (ex.: /meta):
@@ -4496,6 +4496,33 @@ function streamCandidates(streams) {
     .filter(st => !seen.has(st.url) && seen.add(st.url))
     .sort((a, b) => score(b) - score(a));
 }
+/* Leitura rapida das fontes (pedido dele 30/12 22:42: "ler + rapido"):
+   antes o play esperava TODOS os addons responderem (Promise.all, ate
+   8s do mais lento) mesmo com fonte boa ja na mao. Agora o primeiro
+   addon que devolve fonte TOCAVEL libera o play apos uma carencia
+   curta (junta quem responde quase junto); os lentos continuam atras
+   e entram como reserva no player (moreStreams), sem segurar a tela.
+   Sem fonte tocavel de ninguem, espera todos e devolve o que houver. */
+function firstUsableStreams(jobs, graceMs = 600) {
+  return new Promise((resolve) => {
+    const arrived = new Array(jobs.length).fill(null);
+    let settled = 0, graceTimer = null, done = false;
+    const finish = () => { if (done) return; done = true;
+      clearTimeout(graceTimer);
+      resolve(arrived.filter(Boolean).flat()); };
+    if (!jobs.length) return finish();
+    jobs.forEach((job, i) => Promise.resolve(job)
+      .then((streams) => { arrived[i] = streams || []; })
+      .catch(() => { arrived[i] = []; })
+      .then(() => {
+        settled++;
+        if (settled >= jobs.length) return finish();
+        if (!graceTimer && arrived.some((s) => s && s.length
+            && streamCandidates(s).length))
+          graceTimer = setTimeout(finish, graceMs);
+      }));
+  });
+}
 const isHlsUrl = (url) => /\.m3u8($|\?)/i.test(url) || /[?&](format|type)=m3u8/i.test(url);
 // Logo do titulo no meio do player web enquanto carrega (pedido dele
 // 30/12 22:22: "no pc tambem quero a logo do que vai passar"), igual ao
@@ -4550,8 +4577,17 @@ function addonProxyUrl(stream) {
   }
   return addonProxyCache.get(key);
 }
-function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
+function playStreamCandidates(box, streams,
+    { onPlaying, meta = null, moreStreams = null } = {}) {
   const candidates = streamCandidates(streams);
+  // Addon lento que responde depois do play ja ter comecado: fonte dele
+  // entra no fim da fila de reserva, sem reiniciar o que esta tocando.
+  let morePending = !!moreStreams;
+  if (moreStreams) Promise.resolve(moreStreams).then((extra) => {
+    const seen = new Set(candidates.map((c) => c.url));
+    for (const c of streamCandidates(extra || []))
+      if (!seen.has(c.url)) { candidates.push(c); seen.add(c.url); }
+  }).catch(() => {}).then(() => { morePending = false; });
   if (!candidates.length) {
     box.innerHTML = "<p class='muted'>Nenhuma transmissão HTTPS direta autorizada para este título.</p>";
     return;
@@ -4604,11 +4640,30 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
       servidor, e nenhuma tocou neste navegador. Pode ser fonte fora do ar, bloqueio do servidor da fonte
       ou formato incompatível. Tente de novo em alguns minutos ou escolha outro título.</p>
       <button class="btn" data-retry-stream>Tentar de novo</button></div>`;
-    box.querySelector("[data-retry-stream]").onclick = () =>
-      playStreamCandidates(box, streams, { onPlaying, meta });
+    box.querySelector("[data-retry-stream]").onclick = async () => {
+      // Tentar de novo ja com TODAS as fontes (inclusive addon lento
+      // que chegou depois), nao so as que liberaram o play rapido.
+      const todas = moreStreams
+        ? await Promise.resolve(moreStreams).catch(() => streams)
+        : streams;
+      playStreamCandidates(box, todas.length ? todas : streams,
+        { onPlaying, meta });
+    };
   };
   const attempt = () => {
-    if (idx >= candidates.length) return failAll();
+    if (idx >= candidates.length) {
+      // Fontes rapidas falharam mas addon lento ainda pode trazer
+      // reserva: espera ele (prazo dele e 5s) antes do "Nao deu play".
+      if (morePending) {
+        box.innerHTML = streamLoadingHTML(meta, meta?.name,
+          "Buscando mais fontes autorizadas…");
+        bindStreamLoadingLogo(box, meta);
+        Promise.resolve(moreStreams).catch(() => [])
+          .then(() => setTimeout(attempt, 0));
+        return;
+      }
+      return failAll();
+    }
     const stream = candidates[idx];
     let done = false;
     box.innerHTML = `<div class="player-wrap"><video controlsList="nodownload" oncontextmenu="return false" controls playsinline preload="auto"></video></div>
@@ -4855,10 +4910,15 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
           .slice(0, searching ? 8 : 3);
       }
       const seenMeta = new Set();
-      for (const c of cats) {
+      // Catalogos do mesmo addon em PARALELO (antes um atras do outro:
+      // na busca, ate 8 catalogos x espera de cada um). Ordem na tela
+      // continua a dos catalogos (sub[ci]), resultado entra conforme
+      // chega, sem o lento segurar os rapidos.
+      const sub = new Array(cats.length).fill("");
+      await Promise.all(cats.map(async (c, ci) => {
         let metas = [];
         const genreExtra = genreMode && !(anime && isAnimeCat(c)) ? genreOption(c) : "";
-        try { metas = await addonMetas(a, c, q, genreExtra, signal); } catch { continue; }
+        try { metas = await addonMetas(a, c, q, genreExtra, signal); } catch { return; }
         metas = metas.filter(m => m.name && String(m.name).trim()).filter(m => {
           const k = String(m.id || m.name || "").toLowerCase();
           if (!k || seenMeta.has(k)) return false; seenMeta.add(k); return true;
@@ -4870,15 +4930,16 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
           metas = metas.filter(m => metaHasGenre(m, wanted));
         // Ordena ANTES de cortar: melhor nota/recente de verdade na frente.
         metas = sortMetas(metas, sort).slice(0, searching || genreMode ? 60 : 30);
-        if (!metas.length) continue;
-        parts[ai] += `<h4>${esc(a.name)}${searching ? "" : genreMode ? " · " + esc(genreLabel) : " · " + esc(c.name || c.id)}</h4><div class="${searching || genreMode ? "show-grid" : "rail"}">` +
+        if (!metas.length) return;
+        sub[ci] = `<h4>${esc(a.name)}${searching ? "" : genreMode ? " · " + esc(genreLabel) : " · " + esc(c.name || c.id)}</h4><div class="${searching || genreMode ? "show-grid" : "rail"}">` +
           metas.map(m => `<button class="poster" title="${esc(m.name || "")}" data-addon-meta="${esc(a.manifestUrl)}|${esc(c.type)}|${esc(m.id)}">
             <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
             <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
             <small>${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}</small></div>
             ${!a.searchOnly && addonBlockReason(a) ? '<span class="lock">🔒</span>' : ""}</button>`).join("") + "</div>";
+        parts[ai] = sub.join("");
         render();
-      }
+      }));
     } catch { if (!searching) parts[ai] += `<p class="muted">${esc(a.name)}: catálogo indisponível agora.</p>`; }
     done++; render();
   }));
@@ -4893,8 +4954,16 @@ function bindAddonMetaButtons(rails, addons) {
       const metaPath = `/meta/${mtype}/${encodeURIComponent(id)}.json`;
       let data = null;
       try {
-        data = await addonFetch(a, metaPath);
-        if (!data.meta) throw new Error("sem detalhes neste addon");
+        // Ficha abre pelo mais rapido: addon do card e Cinemeta (id
+        // IMDb) em paralelo, primeiro com meta ganha — antes esperava
+        // o addon do card ate 8s p/ so entao tentar outra fonte. A
+        // transmissao continua no addon autorizado, como antes.
+        const metaFontes = [a];
+        if (/^tt\d+/.test(id) && a.manifestUrl !== CINEMETA_SEARCH.manifestUrl)
+          metaFontes.push(CINEMETA_SEARCH);
+        data = await Promise.any(metaFontes.map(x =>
+          addonFetch(x, metaPath, null, 5000)
+            .then(d => { if (!d.meta) throw new Error("sem meta"); return d; })));
       } catch (e1) {
         // O addon do card pode ser só de catálogo e não servir /meta
         // (responde HTML). Detalhes então vêm de outra fonte pelo mesmo
@@ -5022,18 +5091,37 @@ function bindAddonMetaButtons(rails, addons) {
       const fetchStreams = (streamId) => {
         const key = String(streamId);
         if (!streamCache.has(key)) {
-          const promise = (async () => {
-            if (a.searchOnly) {
-              const liberados = addons.filter(x => !x.searchOnly && !addonBlockReason(x));
-              const achadas = await Promise.all(liberados.map(x =>
-                addonFetch(x, `/stream/${mtype}/${encodeURIComponent(streamId)}.json`)
-                  .then(sd => sd.streams || []).catch(() => [])));
-              return achadas.flat();
-            }
-            const sd = await addonFetch(a, `/stream/${mtype}/${encodeURIComponent(streamId)}.json`);
-            return sd.streams || [];
-          })();
+          // Todos os addons liberados ao mesmo tempo, prazo de 5s cada
+          // (era 8s) e play liberado pelo primeiro com fonte tocavel
+          // (firstUsableStreams): addon lento nao segura mais a tela,
+          // a fonte dele entra depois como reserva (streams.more).
+          const donos = a.searchOnly
+            ? addons.filter(x => !x.searchOnly && !addonBlockReason(x))
+            : [a];
+          const jobs = donos.map(x =>
+            addonFetch(x, `/stream/${mtype}/${encodeURIComponent(streamId)}.json`,
+              null, 5000)
+              .then(sd => sd.streams || []).catch(() => []));
+          const todas = Promise.all(jobs).then(listas => listas.flat());
+          const promise = firstUsableStreams(jobs).then((streams) => {
+            streams.more = todas;
+            // Fonte que so toca pelo servidor (HTTP/Referer): proxy ja
+            // aquecido na pre-busca, clique nao espera a assinatura.
+            streamCandidates(streams)
+              .filter(s => detectStreamFormat(s.url, s.type) !== "embed"
+                && (/^http:\/\//i.test(s.url)
+                  || s.behaviorHints?.proxyHeaders?.request))
+              .slice(0, 2).forEach(s => addonProxyUrl(s));
+            return streams;
+          });
           streamCache.set(key, promise);
+          // Quando o addon lento responde, cache passa a ter todas as
+          // fontes p/ proximo clique/tentar de novo.
+          todas.then((full) => {
+            if (streamCache.get(key) === promise && full.length)
+              streamCache.set(key, Promise.resolve(
+                Object.assign(full, { more: todas })));
+          }).catch(() => {});
           promise.catch(() => streamCache.delete(key));
           setTimeout(() => streamCache.delete(key), 5 * 60 * 1000);
         }
@@ -5042,6 +5130,11 @@ function bindAddonMetaButtons(rails, addons) {
       if (!reason) {
         const mainBtn = document.querySelector("[data-addon-stream]");
         if (mainBtn && !videos.length) fetchStreams(mainBtn.dataset.addonStream).catch(() => {});
+        // Serie: primeiro episodio disponivel pre-buscado ao abrir a
+        // ficha (antes so no hover; no celular/TV nao tem hover).
+        const firstEp = [...document.querySelectorAll("[data-addon-stream]:not([disabled])")][0];
+        if (videos.length && firstEp)
+          fetchStreams(firstEp.dataset.addonStream).catch(() => {});
         document.querySelectorAll("[data-addon-stream]").forEach(btn => {
           const warm = () => fetchStreams(btn.dataset.addonStream).catch(() => {});
           btn.addEventListener("pointerover", warm, { passive: true });
@@ -5058,7 +5151,8 @@ function bindAddonMetaButtons(rails, addons) {
           // Fontes pre-buscadas ao abrir a ficha (fetchStreams): o
           // clique vai direto pro player, sem esperar o addon.
           const streams = await fetchStreams(btn.dataset.addonStream);
-          if (streams.length) playStreamCandidates(box, streams, { meta: { ...m, type: mtype } });
+          if (streams.length) playStreamCandidates(box, streams,
+            { meta: { ...m, type: mtype }, moreStreams: streams.more || null });
           else box.innerHTML = `<p class="muted cine-player-msg">Este título ainda não está nos addons autorizados da MAXFLIX TV.</p>`;
         } catch (e) { box.innerHTML = `<p class="muted cine-player-msg">Falha: ${esc(e.message)}</p>`; }
       });
