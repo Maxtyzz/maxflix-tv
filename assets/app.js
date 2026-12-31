@@ -626,6 +626,7 @@ async function loadMe() {
   if (before !== after && (catalog.length || channelCatalog?.length)) {
     catalog = []; channelCatalog = null;
   }
+  syncTrialButtons();
 }
 // Primeira carga do perfil compartilhada: grade espera saber quem e
 // antes de normalizar accessible (render inicial roda antes).
@@ -636,6 +637,15 @@ const isAdmin = () => profile?.role === "admin";
 // Trava conferida na hora, nao so no accessible gravado na grade:
 // admin/assinante ativo nunca ve "Assinar para assistir".
 const channelLocked = (i) => !i.accessible && !isAdmin() && !activeSub();
+// Assinatura ativa (paga vigente ou Admin/Vitalicia): some todo convite de
+// teste gratis (topo/home), no APK, desktop e site. Visitante/sem plano ve.
+const memberActive = () => activeSub() || isAdmin();
+function syncTrialButtons() {
+  document.body.classList.toggle("member-active", memberActive());
+  document.querySelectorAll("[data-trial-top]").forEach((b) => {
+    b.hidden = memberActive();
+  });
+}
 
 /* ---------- demo própria (conteúdo gerado, sem canal de terceiros) ---------- */
 const DEMOS = [
@@ -3062,7 +3072,9 @@ function mountCatalog(kind) {
         ? `Nenhum canal publicado na grade agora. Se a lista acabou de
            importar, aguarde e tente de novo; pendentes ficam em
            <a href="#/cliente"><b>Painel administrativo → Canais premium</b></a>.`
-        : `A grade completa aparece aqui assim que o fornecedor autorizado for publicado.
+        : activeSub()
+          ? `A grade completa aparece aqui assim que o fornecedor autorizado for publicado.`
+          : `A grade completa aparece aqui assim que o fornecedor autorizado for publicado.
            Enquanto isso, experimente 1 hora grátis.`)
         + ` <button class="text-btn" id="tv-retry">Tentar de novo</button>`;
       $("#tv-retry").onclick = () => { catalog = []; channelCatalog = null; render(); };
@@ -3725,8 +3737,9 @@ function pageInicio() {
       <div class="eyebrow"><span class="live-dot"></span>MAXFLIX TV · FILMES, SÉRIES E CANAIS AO VIVO</div>
       <h1 id="home-hero-title">Seu entretenimento começa aqui.</h1>
       <p class="home-hero-meta" id="home-hero-meta" hidden></p>
-      <p class="home-hero-overview" id="home-hero-overview">Explore o catálogo, experimente grátis e assista aos seus
-      conteúdos favoritos no celular, no computador e na TV — tudo em um só lugar.</p>
+      <p class="home-hero-overview" id="home-hero-overview">${member
+        ? "Sua assinatura está ativa. Assista aos seus conteúdos favoritos no celular, no computador e na TV — tudo em um só lugar."
+        : "Explore o catálogo, experimente grátis e assista aos seus conteúdos favoritos no celular, no computador e na TV — tudo em um só lugar."}</p>
       <div class="hero-actions">
         ${member
           ? `<a class="btn pulse-btn" href="#/canais">▶ Continuar assistindo</a>
@@ -3769,8 +3782,8 @@ function pageInicio() {
     <div id="home-rails"></div>
     ${platformsSection()}
     <div class="wrap home-benefits">
-      <article><span class="benefit-ico">▶</span><b>1 hora grátis</b>
-        <p>Teste a MaxFlix TV antes de pagar qualquer plano.</p></article>
+      ${member ? "" : `<article><span class="benefit-ico">▶</span><b>1 hora grátis</b>
+        <p>Teste a MaxFlix TV antes de pagar qualquer plano.</p></article>`}
       <article><span class="benefit-ico">⚡</span><b>Liberação automática</b>
         <p>Pagou no Pix ou cartão, o acesso libera sozinho após a confirmação.</p></article>
       <article><span class="benefit-ico">▣</span><b>Multidispositivos</b>
@@ -5890,37 +5903,36 @@ function adminPanelHTML() {
 
 async function pageCliente() {
   const settings = route() === "configuracoes";
-  if (!user) return `<section class="page wrap section"><div class="section-head">
-    <div class="eyebrow">${settings ? "Configurações" : "Área do cliente"}</div><h2>${settings ? "Configurações e pagamento" : "Minha conta"}</h2>
-    <p>Entre ou crie sua conta para gerenciar sua assinatura, pagamento e assistir.</p></div>
+  if (!user) return `<section class="page wrap section settings-page"><div class="section-head settings-head">
+    <div class="eyebrow">${settings ? "Configurações" : "Área do cliente"}</div><h2>${settings ? "Configurações" : "Minha conta"}</h2>
+    <p>Entre ou crie sua conta para gerenciar sua assinatura e assistir.</p></div>
     <p><button class="btn" id="cli-login">Entrar</button>
     <button class="outline" id="cli-signup">Criar conta</button></p></section>`;
   const exp = subscription?.expires_at ? new Date(subscription.expires_at) : null;
   const days = exp ? Math.max(0, Math.ceil((exp - Date.now()) / 864e5)) : 0;
   const plan = planById(subscription?.plan_id);
-  return `<section class="page wrap section">
-    <div class="section-head"><div class="eyebrow">${settings ? "Configurações · Conta e pagamento" : "Área do cliente"}</div>
+  return `<section class="page wrap section settings-page">
+    <div class="section-head settings-head"><div class="eyebrow">${settings ? "Configurações · Conta e pagamento" : "Área do cliente"}</div>
     <h2>${settings ? "Configurações" : "Olá, " + esc(profile?.name || user.email)}</h2>
-    ${settings ? `<p>Olá, ${esc(profile?.name || user.email)}. Aqui ficam sua assinatura, renovação/pagamento, histórico, aplicativos e saída da conta.</p>` : ""}</div>
-    <div class="dash">
+    ${settings ? `<p>Olá, ${esc(profile?.name || user.email)} · assinatura, pagamento e histórico.</p>` : ""}</div>
+    <div class="dash dash-compact">
       <div class="stat"><small>Plano</small><b>${esc(plan?.name || "—")}</b></div>
       <div class="stat"><small>Status</small><b class="${activeSub()||isAdmin() ? "ok" : "bad"}">${isAdmin() ? "Admin · Vitalícia" : activeSub() ? "Ativa" : "Inativa/vencida"}</b></div>
       <div class="stat"><small>Dias restantes</small><b>${isAdmin() ? "∞" : activeSub() ? days : 0}</b></div>
       <div class="stat"><small>Ativação</small><b>${isAdmin() ? "Vitalícia" : dateBR(subscription?.starts_at)}</b></div>
       <div class="stat"><small>Vencimento</small><b>${isAdmin() ? "Nunca" : dateBR(subscription?.expires_at)}</b></div>
     </div>
-    <p><a class="btn" href="#/planos">${activeSub() ? "Renovar assinatura" : "Assinar agora"}</a>
+    <p class="settings-actions"><a class="btn" href="#/planos">${activeSub() ? "Renovar assinatura" : "Assinar agora"}</a>
     <a class="outline" href="#/download" data-app-download>Download</a>
     <a class="outline" href="#/favoritos">★ Favoritos</a>
     <button class="outline" id="btn-reseller">Revendedor</button>
     <a class="outline" href="#/adulto">Área +18</a>
     ${isAdmin() ? '<button class="outline" id="btn-clients">Clientes e revendedores</button>' : ""}
     <button class="outline" id="logout">Sair</button></p>
-    ${nativePlayer() ? `<div class="panel" style="margin-top:18px">
+    ${nativePlayer() ? `<div class="panel settings-panel" style="margin-top:12px">
       <h3 style="margin-top:0">Atualização do aplicativo</h3>
       <p class="muted">Versão instalada: <b>${esc(nativePlayer().version?.() || "?")}</b>.
-      Quando sair versão nova, o próprio aplicativo avisa e atualiza por aqui,
-      sem precisar ir ao site baixar. Seu login continua o mesmo.</p>
+      Versão nova o aplicativo avisa e atualiza por aqui, mantendo seu login.</p>
       <button class="btn" id="btn-check-update">Verificar atualização</button>
     </div>` : ""}
     ${!isAdmin() && activeSub() && days <= 7 ? `<div class="pay-status wait"><b>Sua assinatura vence em ${days} ${days === 1 ? "dia" : "dias"}.</b> Renove quando quiser; o novo período soma ao que ainda resta.</div>` : ""}
@@ -5928,23 +5940,23 @@ async function pageCliente() {
     <div id="pay-history"></div>
     ${isAdmin() ? adminPanelHTML() : ""}
     ${activeSub() || isAdmin() ? `
-      <h3 style="margin-top:34px">Assistir agora</h3>
+      <h3 style="margin-top:18px">Assistir agora</h3>
       <div class="player-wrap"><video controlsList="nodownload" oncontextmenu="return false" id="player" controls playsinline></video>
       <div class="player-top"><span class="live-tag">MAXFLIX</span><span id="now-playing">Escolha um item da lista</span>
       <span class="quality">HD</span></div></div>
       <div class="searchbar" style="margin-top:18px"><input id="catalog-search" placeholder="Buscar filme, canal, grupo..."></div>
       <div id="catalog-grid" class="catalog-grid"><div class="skeleton"></div><div class="skeleton"></div></div>`
-    : `<div class="panel" style="margin-top:26px"><h3>Assine para liberar o catálogo</h3>
+    : `<div class="panel settings-panel" style="margin-top:14px"><h3>Assine para liberar o catálogo</h3>
        <p class="muted">Planos a partir de R$ 9,99/mês. Enquanto isso, experimente 1 hora grátis.</p>
        <a class="btn" href="#/planos">Ver planos</a> <a class="outline" href="#/canais">Teste grátis</a></div>`}
-    <p class="fine" style="margin-top:22px">Suporte: <a href="#/suporte">fale com o Muse na aba Suporte</a> — responde na hora.</p>
+    <p class="fine" style="margin-top:14px">Suporte: <a href="#/suporte">fale com o Muse na aba Suporte</a> — responde na hora.</p>
   </section>`;
 }
 async function mountCliente() {
   const li = $("#cli-login"); if (li) li.onclick = () => openAccount("login");
   const su = $("#cli-signup"); if (su) su.onclick = () => openAccount("signup");
   const lo = $("#logout"); if (lo) lo.onclick = async () => {
-    await supa.auth.signOut(); user = profile = subscription = null; catalog = []; channelCatalog = null; render(); };
+    await supa.auth.signOut(); user = profile = subscription = null; catalog = []; channelCatalog = null; syncTrialButtons(); render(); };
   mountPayHistory();
   const br = $("#btn-reseller"); if (br) br.onclick = openReseller;
   const bu = $("#btn-check-update");
