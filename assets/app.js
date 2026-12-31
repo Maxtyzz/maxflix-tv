@@ -915,7 +915,6 @@ function settingsMenuHTML() {
     ${item("listas","☰","Listas e conteúdo","Favoritos, canais e o que você assiste", `
       <p class="settings-actions"><a class="outline" href="#/favoritos">★ Favoritos</a>
       <a class="outline" href="#/tv">TV ao vivo</a>
-      <a class="outline" href="#/area-cliente">Área do Cliente</a>
       <a class="outline" href="#/jogos">⚽ Jogos</a></p>
       ${isAdmin() ? '<p class="muted">Listas, addons e canais você gerencia no painel administrativo abaixo.</p>' : ""}`)}
     ${item("reproducao","▶","Reprodução","Continuar de onde parou e próximo episódio", `
@@ -9127,8 +9126,9 @@ async function render() {
     if (homeApk) homeApk.onclick = () => downloadApk(homeApk);
     bindPlans(); bindCatalog(); mountTitleSearch(); mountHome();
   } else if (r === "area-cliente") {
-    app.innerHTML = catalogSection("Área do Cliente");
-    mountCatalog("Área do Cliente");
+    // Aba removida a pedido do dono (31/12 15:22, "tá atrapalhando"):
+    // link antigo cai na TV; canais seguem no banco, fora da grade.
+    location.hash = "#/tv"; return;
   } else if (r === "tv" || r === "canais" || r === "favoritos") {
     if (r === "favoritos") pendingTvGuide = "Favoritos";
     app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
