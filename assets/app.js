@@ -1532,10 +1532,45 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
       try { opts.onAttempt?.(entry); } catch {}
       return entry;
     };
-    const ok = () => { if (!settled) { settled = true;
-      opts.onRoute?.(currentRoute()); resolve(); } };
+    // Tela preta no desktop (30/12 23:47): canplay/play() resolvido
+    // NAO e sucesso se o video continua pausado (autoplay barrado) ou
+    // sem imagem (videoWidth 0 = codec que o navegador nao decoda,
+    // ex. HEVC no Chrome sem extensao). Antes isso resolvia como
+    // "tocando", o carregando sumia e ficava o preto pausado com o
+    // botao de play -- sem erro e sem trocar de fonte. Agora so
+    // resolve com imagem andando; preto/pausado com dados tenta play
+    // mutado uma vez e, persistindo, cai p/ proximo motor/rota/fonte.
+    let blackTimer = null, blackSince = 0, blackMutedTried = false;
+    let currentNextEngine = null;
+    const ok = () => {
+      if (settled) return;
+      if (!video.paused && video.videoWidth > 0) {
+        settled = true; clearTimeout(blackTimer);
+        opts.onRoute?.(currentRoute()); resolve(); return;
+      }
+      if (!blackSince) blackSince = Date.now();
+      clearTimeout(blackTimer);
+      blackTimer = setTimeout(() => {
+        if (settled) return;
+        if (!video.paused && video.videoWidth > 0) return ok();
+        if (video.paused && video.readyState >= 2 && !blackMutedTried) {
+          blackMutedTried = true;
+          if (!video.muted) video.muted = true;
+          tryPlay(); return ok();
+        }
+        if (Date.now() - blackSince > 4000) {
+          const err = Object.assign(new Error("tela-preta"),
+            { details: video.paused ? "autoplay pausado sem imagem"
+              : "codec decode sem imagem (videoWidth 0)" });
+          if (currentNextEngine) currentNextEngine(err);
+          else fail(err);
+          return;
+        }
+        ok();
+      }, 400);
+    };
     const fail = (err) => {
-      clearTimeout(stallTimer);
+      clearTimeout(stallTimer); clearTimeout(blackTimer);
       if (settled) { // já tocava e caiu de vez: troca de fonte sozinho
         if (opts.onFatal && !fatalNotified) { fatalNotified = true; opts.onFatal(); }
         else if (!opts.onFatal)
@@ -1550,7 +1585,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
         { diagnosis: diag, attempts, caps }));
     };
     video.onplaying = ok;
-    video.oncanplay = ok; // primeira imagem legível já tira o "Carregando…"
+    video.oncanplay = ok; // ok() so resolve com imagem andando (anti tela preta)
     // Autoplay: no desktop o play() depois da busca assincrona perde o
     // gesto e o Chrome/Edge/Firefox barram com som (NotAllowedError).
     // Antes isso era dado como sucesso e ficava tela preta pausada.
@@ -1923,6 +1958,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
           });
         } else fail(err);
       };
+      currentNextEngine = nextEngine;
       armDeadline(budget, () => nextEngine(new Error("timeout")));
       if (viaExtension && format !== "hls")
         extArm(src, opts.headers || {}).then(() => {
@@ -3860,9 +3896,9 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.0";
+const WIN_VERSION = "1.0.1";
 const WIN_SIZE = "80,9 MB";
-const WIN_SHA256 = "d38f5531fcdb2796df18ffa9460436da139a23dfed7472461e23aca8120a4468";
+const WIN_SHA256 = "7ce20f658cb3667672cd0d5a0227ddb85b72d45928a2aac34cab5a29e6b22cf7";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
