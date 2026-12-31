@@ -4115,7 +4115,13 @@ function tmdbAttribution() {
 }
 function showcaseSection(kind) {
   const type = kind === "Filmes" ? "movie" : "tv";
+  // Entrada da area +18 no cantinho de Filmes/Series (dono 31/12
+  // 15:50): so assinante logado ve, nunca no perfil infantil nem
+  // visitante; dentro continua exigindo o PIN.
+  const adultCorner = user && (activeSub() || isAdmin()) && !kidsActive()
+    ? '<a class="adult-corner" href="#/adulto" title="Área +18 (com PIN)">🔞 +18</a>' : "";
   return `<section class="page wrap section showcase" data-showcase="${type}">
+    ${adultCorner}
     <div class="page-head"><h2>${kind}</h2>
     <p>Capas, sinopses, notas e gêneros para você escolher. Assistir é liberado nos títulos da lista autorizada do seu plano.</p></div>
     <div id="show-hero"></div>
