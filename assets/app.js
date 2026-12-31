@@ -476,20 +476,26 @@ function mountUniversalControls(video, api) {
   if (bar.children.length > 1) wrap.appendChild(bar);
 }
 const FALLBACK_PLANS = [
-  { id: "mensal", name: "Mensal", price_cents: 999, reseller_price_cents: 1899, duration_months: 1 },
-  { id: "trimestral", name: "Trimestral", price_cents: 2690, reseller_price_cents: 4999, duration_months: 3 },
-  { id: "semestral", name: "Semestral", price_cents: 4990, reseller_price_cents: 8999, duration_months: 6 },
-  { id: "anual", name: "Anual", price_cents: 8990, reseller_price_cents: 15999, duration_months: 12 },
+  { id: "mensal", name: "Mensal", price_cents: 999, reseller_price_cents: 1899, min_reseller_price_cents: 1665, duration_months: 1 },
+  { id: "trimestral", name: "Trimestral", price_cents: 2690, reseller_price_cents: 4999, min_reseller_price_cents: 4484, duration_months: 3 },
+  { id: "semestral", name: "Semestral", price_cents: 4990, reseller_price_cents: 8999, min_reseller_price_cents: 8317, duration_months: 6 },
+  { id: "anual", name: "Anual", price_cents: 8990, reseller_price_cents: 15999, min_reseller_price_cents: 14984, duration_months: 12 },
 ];
 // Guia do vendedor: revendedor aprovado define o próprio preço por plano
-// no painel dele, sempre acima da base (mensal acima de R$ 9,99). Cada
+// no painel dele, nunca abaixo do piso (mensal a partir de R$ 16,65), pra
+// parte da MaxFlix (60%) nunca ficar abaixo da base. Cada
 // venda pelo link dele divide 40% revendedor / 60% dono; os 40% nascem
 // pendentes e são repassados no Pix todo último dia do mês. Sem preço
 // próprio salvo, vale o sugerido (reseller_price_cents). Cliente que
 // compra pelo link vira cliente MaxFlix, no nome dele.
 let refPrices = {}; // preços públicos do revendedor do ?ref= (view mínima)
+// Piso do revendedor: menor preço em que os 60% da MaxFlix ainda são a
+// base (mensal R$ 16,65). Abaixo disso não vale, nem vindo do banco.
+const resellerFloor = (p) => p.min_reseller_price_cents ||
+  FALLBACK_PLANS.find(x => x.id === p.id)?.min_reseller_price_cents ||
+  Math.ceil(p.price_cents * 100 / 60);
 const validRefPrice = (p, c) => Number.isInteger(Number(c)) &&
-  Number(c) > p.price_cents && Number(c) <= 99900;
+  Number(c) >= resellerFloor(p) && Number(c) <= 99900;
 const resellerPrice = (p) => validRefPrice(p, refPrices[p.id])
   ? Number(refPrices[p.id])
   : (p.reseller_price_cents
@@ -512,13 +518,14 @@ async function loadRefPrices() {
 const nextPayoutDate = (now = new Date()) =>
   new Date(now.getFullYear(), now.getMonth() + 1, 0);
 function resellerGuideTable() {
-  return `<div class="compare"><table><tr><th>Plano</th><th>Preço mínimo (base)</th>
-    <th>Preço sugerido de venda</th><th>Seu lucro (40%)</th><th>MaxFlix (60%)</th></tr>
-    ${FALLBACK_PLANS.map(p => `<tr><td>${esc(p.name)}</td><td>acima de ${money(p.price_cents)}</td>
+  return `<div class="compare"><table><tr><th>Plano</th><th>Preço mínimo de venda</th>
+    <th>Preço sugerido de venda</th><th>Sua parte (40%)</th><th>MaxFlix (60%)</th></tr>
+    ${FALLBACK_PLANS.map(p => `<tr><td>${esc(p.name)}</td><td><b>${money(resellerFloor(p))}</b></td>
       <td><b>${money(p.reseller_price_cents)}</b></td><td class="ok"><b>${money(Math.round(p.reseller_price_cents * 40 / 100))}</b></td><td>${money(p.reseller_price_cents - Math.round(p.reseller_price_cents * 40 / 100))}</td></tr>`).join("")}
     </table></div>
-    <p class="fine"><b>Você coloca o preço que quiser</b> no seu painel, sempre acima da base de cada plano
-    (mensal acima de ${money(999)}). De cada venda pelo seu link, <b>40% é seu</b> e <b>60% é da MaxFlix</b>.
+    <p class="fine"><b>Você coloca o preço que quiser</b> no seu painel, a partir do preço mínimo de cada plano
+    (mensal a partir de ${money(1665)} — sua parte é 40%). De cada venda pelo seu link, <b>40% é seu</b> e <b>60% é da MaxFlix</b>.
+    Sem promessa de ganho: você ganha quando vende pelo seu link.
     Exemplo: mensal a ${money(1899)} — você recebe ${money(760)} e a MaxFlix ${money(1139)}, seu saldo é repassado
     no Pix cadastrado todo <b>último dia do mês</b>. Quem compra vira <b>cliente MaxFlix</b>, no nome dele.</p>`;
 }
@@ -4427,7 +4434,7 @@ function pageDuvidas() {
     ["Existe desconto nos planos maiores?", "Sim. Trimestral R$ 26,90, semestral R$ 49,90 e anual R$ 89,90 custam menos que meses separados."],
     ["Como pago?", "Pelo Mercado Pago, Pix ou cartão, após cadastro. Pagou no Pix, libera sozinho em instantes, sem mandar comprovante."],
     ["O que acontece quando o acesso vence?", "Novas liberações são bloqueadas e links expiram. Você renova quando quiser, sem cobrança automática escondida."],
-    ["Posso revender?", "Sim. No painel do revendedor você define seu preço de venda acima da base (mensal acima de R$ 9,99) e fica com 40% de cada venda pelo seu link; 60% é da MaxFlix. Seu saldo é repassado no Pix todo último dia do mês. Quem compra vira cliente MaxFlix."],
+    ["Posso revender?", "Sim. No painel do revendedor você define seu preço de venda a partir do preço mínimo de cada plano (mensal a partir de R$ 16,65) e fica com 40% de cada venda pelo seu link; 60% é da MaxFlix. Seu saldo é repassado no Pix todo último dia do mês. Quem compra vira cliente MaxFlix."],
   ];
   return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Perguntas frequentes</div><h2>Ficou com alguma dúvida?</h2></div>
@@ -4445,7 +4452,7 @@ const SUPPORT_LOCAL = [
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador pelo navegador, a guia Download do site tem os aplicativos; dentro do app desktop/APK não precisa baixar nada. Persistindo, me diga canal e aparelho."],
   [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.0) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
-  [["revend","comissao"], "Na aba Revendedores: você define seu preço acima da base (mensal acima de R$ 9,99) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
+  [["revend","comissao"], "Na aba Revendedores: você define seu preço a partir do preço mínimo de cada plano (mensal a partir de R$ 16,65) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
   [["ola","oi","bom dia","boa tarde","boa noite"], "Olá! Sou o Muse, do suporte da MAXFLIX TV. Ajudo com planos, Pix, cartão, teste grátis, login e canal que não toca. Qual a dúvida?"],
   [["obrigado","obrigada","valeu"], "Por nada! Travou em algo, volta aqui. Bom filme!"],
@@ -4538,13 +4545,13 @@ async function mountSupportAdmin() {
 function pageRevendedores() {
   return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Revendedores</div><h2>Guia do vendedor: venda e tire seu lucro</h2>
-    <p>Você recebe um link próprio com preço de revenda. A MaxFlix fica com o preço base,
-    a diferença é seu lucro e o repasse vai para o Pix cadastrado todo último dia do mês. Quem compra pelo seu link
+    <p>Você recebe um link próprio e define seu preço de venda a partir do preço mínimo de cada plano.
+    De cada venda, 40% é seu e 60% é da MaxFlix, com repasse para o Pix cadastrado todo último dia do mês. Quem compra pelo seu link
     vira <b>cliente MaxFlix</b> — conta e assinatura no nome dele, sem você precisar guardar senha de ninguém.</p></div>
     ${resellerGuideTable()}
     <div class="steps" style="margin-top:26px">
     <article><span class="step-icon">01</span><h3>Cadastre-se</h3><p>Escolha seu código e sua chave Pix. O admin aprova seu cadastro.</p></article>
-    <article><span class="step-icon">02</span><h3>Defina seu preço e divulgue</h3><p>No seu painel você coloca o preço que quiser acima da base. Seu link fica assim: site/?ref=seucodigo e o cliente paga o seu preço.</p></article>
+    <article><span class="step-icon">02</span><h3>Defina seu preço e divulgue</h3><p>No seu painel você coloca o preço que quiser a partir do preço mínimo de cada plano. Seu link fica assim: site/?ref=seucodigo e o cliente paga o seu preço.</p></article>
     <article><span class="step-icon">03</span><h3>Receba seus 40%</h3><p>Cada venda aprovada pelo seu link registra 40% do valor como seu saldo a receber (60% é da MaxFlix); repasse no Pix todo último dia do mês.</p></article></div>
     <p class="center" style="margin-top:30px"><button class="btn" id="btn-reseller-page">Quero ser revendedor</button>
     <a class="outline" href="#/revendedor">Abrir painel do revendedor</a></p></section>`;
@@ -6763,7 +6770,7 @@ async function mountRevendedor() {
   if (!r) {
     box.innerHTML = `<h3>Ser revendedor</h3>
       <p>Escolha seu código. Seu link fica assim: <b>site/?ref=seucodigo</b>.
-      Você define seu preço acima da base no painel e fica com 40% de cada venda pelo seu link (60% MaxFlix).</p>
+      Você define seu preço a partir do preço mínimo de cada plano (mensal R$ 16,65) e fica com 40% de cada venda pelo seu link (60% MaxFlix).</p>
       <form id="reseller-form"><label>Seu código<input name="code" required pattern="[a-z0-9-]{3,30}" placeholder="ex.: joao-vendas"></label>
       <label>Chave Pix para repasse do lucro<input name="pix_key" required maxlength="120"></label>
       <button class="btn auth-submit">Pedir cadastro</button></form>`;
@@ -6791,11 +6798,11 @@ async function mountRevendedor() {
     <div class="summary-row"><span>Vendas pelo seu link</span><b>${list.length}</b></div>
     <p class="fine">Repasse todo último dia do mês: o dono paga seu saldo no Pix cadastrado (<b>${esc(r.pix_key)}</b>) e marca cada venda como repasse pago aqui.</p>
     <h4>Seus preços de venda</h4>
-    <p class="fine">Coloque o preço que quiser, sempre acima da base de cada plano. De cada venda: <b>40% seu, 60% MaxFlix</b>.</p>
+    <p class="fine">Coloque o preço que quiser, a partir do preço mínimo de cada plano. De cada venda: <b>40% seu, 60% MaxFlix</b>.</p>
     <form id="reseller-prices-form">
     ${FALLBACK_PLANS.map(pl => { const cur = validRefPrice(pl, r.prices?.[pl.id]) ? Number(r.prices[pl.id]) : pl.reseller_price_cents;
-      return `<label>${esc(pl.name)} — seu preço (mínimo acima de ${money(pl.price_cents)})
-      <input name="price_${pl.id}" type="number" step="0.01" min="${((pl.price_cents + 1) / 100).toFixed(2)}" max="999" required
+      return `<label>${esc(pl.name)} — seu preço (preço mínimo ${money(resellerFloor(pl))} — sua parte 40%)
+      <input name="price_${pl.id}" type="number" step="0.01" min="${(resellerFloor(pl) / 100).toFixed(2)}" max="999" required
         value="${(cur / 100).toFixed(2)}" data-plan="${pl.id}">
       <span class="fine" id="split_${pl.id}">Você ${money(Math.round(cur * 40 / 100))} · MaxFlix ${money(cur - Math.round(cur * 40 / 100))}</span></label>`; }).join("")}
     <button class="btn auth-submit">Salvar meus preços</button></form>
@@ -6814,11 +6821,11 @@ async function mountRevendedor() {
     for (const pl of FALLBACK_PLANS) {
       const cents = Math.round(Number(f.get("price_" + pl.id)) * 100);
       if (!validRefPrice(pl, cents)) {
-        toast(`Preço do ${pl.name} precisa ser acima de ${money(pl.price_cents)}.`); return; }
+        toast(`Preço do ${pl.name} precisa ser no mínimo ${money(resellerFloor(pl))}.`); return; }
       prices[pl.id] = cents;
     }
     const { error } = await supa.from("resellers").update({ prices }).eq("id", r.id);
-    toast(error ? "Não salvou: confira os preços (acima da base)." : "Preços salvos. Seu link já cobra o seu preço.");
+    toast(error ? "Não salvou: confira os preços (no mínimo o preço mínimo de cada plano)." : "Preços salvos. Seu link já cobra o seu preço.");
     if (!error) mountRevendedor(); };
 }
 // Agenda de pagamentos dos funcionários/revendedores (só admin): quanto
