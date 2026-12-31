@@ -2889,8 +2889,6 @@ const PLATFORMS = [
     bg: "linear-gradient(135deg,#1c1c1e,#0a0a0c 60%)", fg: "#f5f5f7" },
   { id: "paramount-plus", name: "Paramount+", aliases: ["paramount plus", "paramount+"],
     bg: "linear-gradient(135deg,#0057d9,#003a8c 60%)", fg: "#ffffff" },
-  { id: "globoplay", name: "Globoplay", aliases: ["globoplay"],
-    bg: "linear-gradient(135deg,#3d0a14,#1c050a 60%)", fg: "#fb7185" },
   { id: "crunchyroll", name: "Crunchyroll", aliases: ["crunchyroll"],
     bg: "linear-gradient(135deg,#3d1e05,#1f0f02 60%)", fg: "#f47521" },
 ];
