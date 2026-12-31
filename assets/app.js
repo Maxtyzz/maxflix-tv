@@ -1851,11 +1851,13 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
       currentSrc = src; deadlineAt = 0; // rota reserva: prazo novo
       const format = detectStreamFormat(src, type);
       let chain = engineChain(format, video, caps);
-      // Rota da extensao: so o Hls.js busca por ela; os outros
-      // motores entrariam direto e cairiam em CORS/mixed content.
-      if (opts.useExtension && extensionPlayer() &&
-          src === opts.extensionUrl && !usedFallback)
-        chain = ["hls"];
+      // Rota da extensao: HLS busca pelo loader da extensao; DASH/
+      // MPEG-TS/MP4 HTTPS vao direto do PC depois do extArm (CORS+
+      // Referer/UA liberados pela extensao). HTTP continua so HLS
+      // pelo loader (mixed content) ou proxy de reserva.
+      const viaExtension = opts.useExtension && extensionPlayer() &&
+        src === opts.extensionUrl && !usedFallback;
+      if (viaExtension && !/^https:/i.test(src)) chain = ["hls"];
       let idx = 0;
       const budget = fallbackUrl && !usedFallback && src !== fallbackUrl
         ? Math.min(opts.firstTimeoutMs || opts.timeoutMs || 30000,
@@ -1888,7 +1890,10 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
         } else fail(err);
       };
       armDeadline(budget, () => nextEngine(new Error("timeout")));
-      starters[chain[0]](src, nextEngine);
+      if (viaExtension && format !== "hls")
+        extArm(src, opts.headers || {}).then(() => {
+          if (!settled) starters[chain[0]](src, nextEngine); });
+      else starters[chain[0]](src, nextEngine);
     };
     loadRoute(url);
   });
@@ -1934,14 +1939,34 @@ function routeOrder(d, srcId) {
 // ela busca DIRETO do computador do cliente (mesmo IP, uma conexao
 // so, igual ao APK) e devolve os bytes pro Hls.js. A fonte continua
 // entregue pelo servidor so p/ assinante; sem extensao, nada muda.
-const extensionPlayer = () => (typeof document !== "undefined"
+// Deteccao AO VIVO (30/12 22:59, "auto extensao dentro do site"):
+// o site percebe a extensao sozinho (atributo + pong), usa sem o
+// cliente apertar nada e, sem ela, segue automatico pelo servidor.
+// O Chrome nao deixa site instalar extensao sozinho -- isso so na
+// Chrome Web Store; aqui a ponte e automatica depois de instalada.
+let extVersion = (typeof document !== "undefined"
   ? document.documentElement.dataset.maxflixExtension || "" : "");
+const extensionPlayer = () => extVersion;
+function pingExtension() {
+  try { window.postMessage({ __maxflixExt: 1, kind: "ping" },
+    location.origin); } catch {}
+}
 const extPending = new Map();
 let extSeq = 0;
-if (typeof window !== "undefined") window.addEventListener("message", (e) => {
+if (typeof window !== "undefined") {
+  window.addEventListener("message", (e) => {
   if (e.source !== window || e.origin !== location.origin) return;
   const msg = e.data;
-  if (!msg || msg.__maxflixExt !== 1 || msg.id == null) return;
+  if (!msg || msg.__maxflixExt !== 1) return;
+  if (msg.kind === "pong" && msg.version) {
+    const changed = extVersion !== msg.version;
+    extVersion = msg.version;
+    document.documentElement.dataset.maxflixExtension = extVersion;
+    if (changed) document.dispatchEvent(
+      new CustomEvent("maxflix-extension", { detail: extVersion }));
+    if (msg.id == null) return;
+  }
+  if (msg.id == null) return;
   const p = extPending.get(msg.id);
   if (!p) return;
   if (msg.kind === "head") { p.status = msg.status; p.finalUrl = msg.finalUrl; }
@@ -1960,11 +1985,36 @@ if (typeof window !== "undefined") window.addEventListener("message", (e) => {
     extPending.delete(msg.id);
     p.reject(Object.assign(new Error(msg.message || "extensao"),
       { code: msg.code || 0 }));
+  } else if (msg.kind === "arm-ok" || msg.kind === "arm-error") {
+    extPending.delete(msg.id);
+    p.resolve(msg.kind === "arm-ok");
   }
-});
-function extFetch(url, { headers = {}, range = null, timeoutMs = 20000 } = {}) {
-  return new Promise((resolve, reject) => {
+  });
+  pingExtension();
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) pingExtension(); });
+  window.addEventListener("focus", pingExtension);
+}
+// Prepara o host na extensao (CORS + Referer/UA) antes do play:
+// DASH/MPEG-TS/MP4 HTTPS tocam direto do PC, nao so HLS.
+function extArm(url, headers = {}) {
+  if (!extensionPlayer() || !/^https:/i.test(url || ""))
+    return Promise.resolve(false);
+  return new Promise((resolve) => {
     const id = ++extSeq;
+    const timer = setTimeout(() => {
+      extPending.delete(id); resolve(false); }, 1500);
+    extPending.set(id, { chunks: [], loaded: 0,
+      resolve: (v) => { clearTimeout(timer); resolve(!!v); },
+      reject: () => { clearTimeout(timer); resolve(false); } });
+    window.postMessage({ __maxflixExt: 1, kind: "arm", id, url,
+      headers }, location.origin);
+  });
+}
+function extFetch(url, { headers = {}, range = null, timeoutMs = 20000 } = {}) {
+  let myId = 0;
+  const promise = new Promise((resolve, reject) => {
+    const id = myId = ++extSeq;
     const timer = setTimeout(() => {
       if (!extPending.delete(id)) return;
       window.postMessage({ __maxflixExt: 1, kind: "abort", id }, location.origin);
@@ -1976,6 +2026,12 @@ function extFetch(url, { headers = {}, range = null, timeoutMs = 20000 } = {}) {
     window.postMessage({ __maxflixExt: 1, kind: "fetch", id, url,
       headers, range, timeoutMs }, location.origin);
   });
+  // Abort de verdade: trocar de canal nao deixa a extensao baixando
+  // o canal velho e queimando a unica conexao do fornecedor.
+  promise.abort = () => { if (extPending.delete(myId))
+    window.postMessage({ __maxflixExt: 1, kind: "abort", id: myId },
+      location.origin); };
+  return promise;
 }
 // Loader do Hls.js via extensao: mesma interface do loader padrao,
 // mas quem busca e a extensao (direto do PC, sem CORS/mixed content).
@@ -1991,7 +2047,7 @@ class ExtensionLoader {
     this.stats = stats;
     const range = context.rangeEnd > 0
       ? [context.rangeStart || 0, context.rangeEnd - 1] : null;
-    extFetch(context.url, {
+    this.request = extFetch(context.url, {
       headers: { ...(this.config.maxflixHeaders || {}),
         ...(context.headers || {}) },
       range, timeoutMs: config?.timeout || 20000,
@@ -2015,7 +2071,8 @@ class ExtensionLoader {
         text: String(err?.message || err) }, context);
     });
   }
-  abort() { this.aborted = true; if (this.stats) this.stats.aborted = true; }
+  abort() { this.aborted = true; if (this.stats) this.stats.aborted = true;
+    try { this.request?.abort?.(); } catch {} }
   destroy() { this.abort(); }
 }
 
@@ -2182,6 +2239,7 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
       await attachPlayer(video, firstUrl, d.type, fallbackUrl, {
         live: item?.kind === "channel",
         useExtension: !!extensionUrl, extensionUrl,
+        headers: d.headers || {},
         // Com reserva esperando, não fica preso numa fonte morta, mas o
         // prazo tem que caber a entrega do proxy (playlist até 12s no
         // servidor + primeiro fragmento): teto curto = fonte viva
@@ -3697,8 +3755,8 @@ async function downloadApk(btn) {
     if (btn) setTimeout(() => { btn.disabled = false; if (btn.textContent.startsWith("Baixando")) btn.textContent = label; }, 4000);
   }
 }
-const EXT_FILE = "MaxFlix-Extensao-Chrome-1.0.0.zip";
-const EXT_SHA256 = "6f9564e165bae83b42e41a7936ed33e04f6e1754dae9d3ec4fd21190d6a01919";
+const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
+const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -3732,11 +3790,11 @@ function pageApps() {
     <article><h3>iPhone (Safari)</h3><p>Toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p></article>
     <article><h3>Computador e TV</h3><p>Acesse pelo navegador em dispositivos compatíveis, entrando com sua conta de assinante.</p>
     <a class="outline" href="#/cliente">Entrar na minha conta</a></article>
-    <article><h3>Extensão do Chrome — PC igual ao APK (v1.0.0)</h3>
-    ${extensionPlayer()
-      ? `<p><b>✅ Extensão ativa neste navegador.</b> Os canais já buscam direto do seu computador, igual ao APK.</p>`
-      : `<p>No PC o navegador bloqueia muitos canais e aparece “Transmissão indisponível” mesmo com o canal no ar. Com a extensão, o site busca o canal direto do seu computador, igual ao APK.</p>
-    <p><b>Instalar (1 minuto):</b> 1) baixe e extraia o ZIP numa pasta fixa; 2) no Chrome abra <b>chrome://extensions</b>; 3) ligue o <b>Modo do desenvolvedor</b>; 4) clique em <b>Carregar sem compactação</b> e escolha a pasta extraída; 5) volte aqui e assista.</p>`}
+    <article><h3>Extensão do Chrome/Edge — PC igual ao APK (v1.1.0)</h3>
+    <div id="ext-status">${extensionPlayer()
+      ? `<p><b>✅ Extensão ativa neste navegador (v${esc(extensionPlayer())}).</b> O site já usa ela sozinho: canais, filmes e séries buscam direto do seu computador, igual ao APK — sem apertar nada.</p>`
+      : `<p>Sem a extensão, o site já tenta sozinho pelo servidor. Com ela, o PC toca igual ao APK: busca direto do seu computador, sem o bloqueio do navegador. O Chrome não deixa nenhum site instalar extensão sozinho — é uma vez só, 1 minuto:</p>
+    <p><b>Instalar:</b> 1) baixe e extraia o ZIP numa pasta fixa; 2) no Chrome abra <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>); 3) ligue o <b>Modo do desenvolvedor</b>; 4) clique em <b>Carregar sem compactação</b> e escolha a pasta extraída; 5) volte aqui — o site detecta sozinho e já usa.</p>`}</div>
     <button class="btn" id="ext-btn">Baixar a extensão · 13 KB</button>
     <p class="fine">SHA-256: ${EXT_SHA256}</p></article></div>
   </section>`;
@@ -6903,6 +6961,11 @@ async function render() {
   else if (r === "aplicativos" || r === "download") { app.innerHTML = pageApps();
     const apk = $("#apk-btn"); if (apk) apk.onclick = () => downloadApk(apk);
     const ext = $("#ext-btn"); if (ext) ext.onclick = () => downloadExtension(ext);
+    pingExtension(); // detecta na hora, sem recarregar a pagina
+    document.addEventListener("maxflix-extension", () => {
+      const box = $("#ext-status");
+      if (box) box.innerHTML = `<p><b>✅ Extensão ativa neste navegador (v${esc(extensionPlayer())}).</b> O site já usa ela sozinho: canais, filmes e séries buscam direto do seu computador, igual ao APK — sem apertar nada.</p>`;
+    }, { once: true });
     const b = $("#install-btn");
     if (b && deferredInstall) { b.hidden = false;
       b.onclick = async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; }; } }
