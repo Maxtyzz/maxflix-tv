@@ -4202,12 +4202,12 @@ function pageInicio() {
         <div><div class="eyebrow">Aplicativo</div><h2>Baixe o APK da MaxFlix</h2>
         <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p>
         <ol class="install-steps">
-          <li>Baixe o APK aqui do site (v1.3.3 · 4,0 MB)</li>
+          <li>Baixe o APK aqui do site (v1.3.4 · 4,0 MB)</li>
           <li>Toque no arquivo e permita instalar, se o Android pedir</li>
           <li>Abra o app e escolha <b>Celular</b> ou <b>TV</b></li>
         </ol>
         <p class="fine">Não quer instalar? Assista no navegador, sem baixar nada.</p></div>
-        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.3</button>
+        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.4</button>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
       <article class="home-quick-card home-quick-windows" data-app-download>
@@ -4577,7 +4577,7 @@ function trustSection() {
         <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
         simplesmente para — sem multa e sem pegadinha.</p></article>
       <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
-        <p>APK v1.3.3 para celular/TV e programa Windows v1.0.14, os dois com
+        <p>APK v1.3.4 para celular/TV e programa Windows v1.0.14, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
         <p>Dúvida ou problema de acesso? Fale com uma pessoa no <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a>,
@@ -4662,8 +4662,8 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.3.3.apk";
-const APK_SHA256 = "c6d576e3383ecb9e134134804d121127aa84baa21fba8264a24f2b2dca791e9f";
+const APK_FILE = "MaxFlix-TV-1.3.4.apk";
+const APK_SHA256 = "07749448d652d52ff4e6a4401b002826080eb19e381b75c8cfb938ee12091c76";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -4730,10 +4730,10 @@ function pageApps() {
     instalar é opcional, só pra quem prefere o app na tela inicial.</p>
     <a class="outline" href="#/cliente">Entrar na minha conta</a></div>
     <div class="steps install-grid">
-    <article><h3>Celular Android — APK v1.3.3 · 4,0 MB</h3>
+    <article><h3>Celular Android — APK v1.3.4 · 4,0 MB</h3>
     <ol class="install-steps">
       <li>Toque em <b>Baixar o APK</b> aqui do site e espere baixar</li>
-      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.3.apk</b>)</li>
+      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.4.apk</b>)</li>
       <li>Se o Android pedir permissão de “instalar apps desconhecidos”, permita:
       é o aviso normal de aplicativo baixado fora da Play Store</li>
       <li>Abra o app e escolha <b>Celular</b> (tela em pé) na primeira abertura</li>
@@ -4742,8 +4742,8 @@ function pageApps() {
     <p>Quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro,
     sem voltar ao site baixar.</p>
     <button class="btn" id="apk-btn">Baixar o APK · 4,0 MB</button>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.3.apk · versão 1.3.2 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
-    <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.3 · 4,0 MB</h3>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.4.apk · versão 1.3.4 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.4 · 4,0 MB</h3>
     <ol class="install-steps">
       <li>Na TV, abra o navegador e entre neste site, na guia <b>Download</b></li>
       <li>Baixe o APK e toque no arquivo para instalar; permita “instalar apps
@@ -4755,7 +4755,7 @@ function pageApps() {
     </ol>
     <p>Um APK só serve pro celular e pra TV: quem decide é a escolha
     <b>Celular</b> ou <b>TV</b> na primeira abertura.</p>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.3.apk · versão 1.3.2 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.4.apk · versão 1.3.4 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
     <article><h3>Windows 10/11 (PC) — v${WIN_VERSION} · ${WIN_SIZE}</h3>
     <ol class="install-steps">
       <li>Toque em <b>Baixar para Windows</b> e espere o instalador baixar</li>
@@ -4816,7 +4816,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem teste grátis de 1 hora sem cadastro: toque em Teste grátis e assista na hora. Cadastro só na hora de assinar."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador pelo navegador, a guia Download do site tem os aplicativos; dentro do app desktop/APK não precisa baixar nada. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.3) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.4) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço a partir do preço mínimo de cada plano (mensal a partir de R$ 16,65) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -8616,9 +8616,9 @@ const remoteNav = (() => {
     const cur = document.activeElement;
     if (typingEl(cur)) {
       cur.blur();
-      const nav = document.querySelector(
-        ".top-nav a.active,.mobile-nav a.active,#main-nav a.active")
-        || preferred();
+      const nav = [...document.querySelectorAll(
+        ".top-nav a.active,.mobile-nav a.active,#main-nav a.active")]
+        .find(visible) || preferred();
       if (nav) focusEl(nav);
       return true;
     }
@@ -8626,9 +8626,11 @@ const remoteNav = (() => {
   };
   const menu = () => {
     activate();
-    const nav = document.querySelector(
-      ".top-nav a.active,.mobile-nav a.active,#main-nav a.active")
-      || document.querySelector(".top-nav a,.mobile-nav a,#main-nav a");
+    const nav = [...document.querySelectorAll(
+        ".top-nav a.active,.mobile-nav a.active,#main-nav a.active")]
+        .find(visible)
+      || [...document.querySelectorAll(
+        ".top-nav a,.mobile-nav a,#main-nav a")].find(visible);
     if (nav) focusEl(nav);
     return true;
   };
@@ -8651,6 +8653,7 @@ const remoteNav = (() => {
           && (dir === "left" || dir === "right")) return;
       if (cur?.tagName === "SELECT" && ev.altKey) return;
       ev.preventDefault();
+      ev.stopPropagation();
       move(dir);
       return;
     }
@@ -8695,8 +8698,18 @@ const remoteNav = (() => {
   addEventListener("hashchange", () => {
     if (!active && !isTv()) return;
     activate();
-    setTimeout(ensureFocus, 120);
-    setTimeout(ensureFocus, 600);
+    // OK numa guia do topo: foco entra no conteudo da guia nova.
+    const intoContent = () => {
+      const cur = document.activeElement;
+      const inNav = cur?.closest?.(".top-nav,.mobile-nav,#main-nav");
+      if (inNav || !cur || cur === document.body) {
+        const el = preferred();
+        if (el && el !== cur) { focusEl(el); return; }
+      }
+      ensureFocus();
+    };
+    setTimeout(intoContent, 150);
+    setTimeout(intoContent, 700);
   });
   // TV: ja abre com foco visivel. O modo chega async da ponte
   // nativa (MaxFlixDeviceMode), entao confere por alguns segundos.
@@ -8704,11 +8717,23 @@ const remoteNav = (() => {
   const boot = setInterval(() => {
     tries++;
     if (isTv()) {
-      activate(); ensureFocus();
-      if (document.activeElement !== document.body) clearInterval(boot);
+      activate();
+      if (document.activeElement === document.body) ensureFocus();
     }
     if (tries > 24) clearInterval(boot);
   }, 500);
+  // Re-render (perfil/catalogo chegando) troca o DOM e o foco cai
+  // no body: devolve o foco pro conteudo sem precisar de toque.
+  let refocusTimer = null;
+  new MutationObserver(() => {
+    if (!active || document.activeElement !== document.body) return;
+    clearTimeout(refocusTimer);
+    refocusTimer = setTimeout(() => {
+      if (active && document.activeElement === document.body)
+        ensureFocus();
+    }, 200);
+  }).observe(document.documentElement,
+    { childList: true, subtree: true });
   window.MaxFlixRemoteOk = ok;
   window.MaxFlixRemoteBack = back;
   window.MaxFlixRemoteMenu = menu;
