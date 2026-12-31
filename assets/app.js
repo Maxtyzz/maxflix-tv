@@ -6947,10 +6947,8 @@ async function addonMetas(a, c, query, genreExtra = "", signal) {
   // addonFetch continua valendo; render velho é barrado pelo seq.
   let metas = await addonCached(addonMetasCache, key,
     async () => (await addonFetch(a, path)).metas || []);
-  if (query && !supportsSearch) {
-    const q = normTitle(query);
-    metas = metas.filter(m => normTitle(m.name).includes(q));
-  }
+  if (query && !supportsSearch)
+    metas = metas.filter(m => searchScore(m.name, query) >= 0);
   return metas;
 }
 /* Ordenação dos catálogos dos addons: nota (imdbRating), ano
@@ -6974,6 +6972,27 @@ function sortMetas(metas, sort) {
       || String(a.name || "").localeCompare(String(b.name || ""), "pt-BR")
     : String(a.name || "").localeCompare(String(b.name || ""), "pt-BR"));
 }
+/* Relevancia da busca (dono 31/12 16:22: digitou "tokyo reven" e
+   Tokyo Revengers nao apareceu — catalogos com extra "search" que
+   ignoram a busca devolviam populares/recentes e a ordenacao por ano
+   enterrava o titulo certo). Pesquisando, so entra titulo que casa
+   com TODAS as palavras digitadas (prefixo de palavra vale: "reven"
+   casa "Revengers") e quem casa melhor vem primeiro, ano depois. */
+const searchScore = (name, query) => {
+  const n = normTitle(name), q = normTitle(query);
+  if (!n || !q) return -1;
+  if (n === q) return 100;
+  if (n.startsWith(q)) return 90;
+  if (n.includes(q)) return 80;
+  const words = n.split(" "), tokens = q.split(" ");
+  if (tokens.every(t => words.some(w => w.startsWith(t)))) return 70;
+  if (tokens.every(t => n.includes(t))) return 60;
+  return -1;
+};
+const sortBySearch = (metas, query, sort) => [...metas].sort((a, b) =>
+  (searchScore(b.name, query) - searchScore(a.name, query))
+  || ((metaReleaseTime(b) ?? -1) - (metaReleaseTime(a) ?? -1))
+  || ((metaRating(b) ?? -1) - (metaRating(a) ?? -1)));
 /* Genero do chip (pt-BR, vitrine TMDB) -> nomes que os addons usam no
    extra "genre" e nas metas (Cinemeta/Stremio: ingles). Sem isso o
    chip Animacao nao casava com "Animation" e o catalogo nao trocava. */
@@ -7044,7 +7063,10 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
   const linkedHtml = () => {
     const groups = linkMetas(linkedEntries);
     if (!groups.length) return "";
-    const ordered = sort === "pop" ? groups
+    const ordered = searching
+      ? sortBySearch(groups.map(g => g.primary.meta), q, sort)
+          .map(m => groups.find(g => g.primary.meta === m))
+      : sort === "pop" ? groups
       : sortMetas(groups.map(g => g.primary.meta), sort)
           .map(m => groups.find(g => g.primary.meta === m));
     return `<div class="show-grid">` + ordered.map(g => {
@@ -7128,8 +7150,14 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
         // genero era o bug; melhor vazio honesto que pagina errada.
         if (genreMode && !genreExtra && !(anime && isAnimeCat(c)))
           metas = metas.filter(m => metaHasGenre(m, wanted));
+        // Busca: fora titulo sem relacao com o digitado (addon que
+        // ignora o search devolve popular e poluia a tela); relevancia
+        // primeiro, ordenacao escolhida dentro do mesmo nivel.
+        if (searching) metas = sortBySearch(
+          metas.filter(m => searchScore(m.name, q) >= 0), q, sort);
+        else metas = sortMetas(metas, sort);
         // Ordena ANTES de cortar: melhor nota/recente de verdade na frente.
-        metas = sortMetas(metas, sort).slice(0, searching || genreMode ? 60 : 30);
+        metas = metas.slice(0, searching || genreMode ? 60 : 30);
         if (!metas.length) return;
         if (mergeMode) {
           metas.forEach(m => linkedEntries.push({ addon: a, type: c.type, meta: m }));
