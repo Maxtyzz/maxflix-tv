@@ -539,7 +539,7 @@ function planCard(p) {
   const save = (viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - price;
   const entry = p.duration_months === 1;
   return `<article class="plan ${entry ? "featured" : ""}" data-plan-card="${esc(p.id)}" role="button" tabindex="0" aria-label="Assinar plano ${esc(p.name)}">
-    ${entry ? '<span class="ribbon">Comece por aqui</span>' : save > 0 ? `<span class="ribbon soft">Economize ${money(save)}</span>` : ""}
+    ${entry ? '<span class="ribbon">Mais escolhido para começar</span>' : save > 0 ? `<span class="ribbon soft">Economize ${money(save)}</span>` : ""}
     <h3>${esc(p.name)}</h3><div class="price">${money(price)}</div>${viaReseller() ? '<p class="fine">Preço pelo link do revendedor</p>' : ""}
     <p>${p.duration_months} ${p.duration_months > 1 ? "meses" : "mês"} de acesso</p>
     <p class="per">Equivalente a ${money(per)} por mês</p>
@@ -551,7 +551,8 @@ function planCard(p) {
       <li>Pagou no Pix, libera sozinho em instantes</li>
       <li>Renovação manual, sem cobrança surpresa</li>
     </ul>
-    <button class="btn" data-plan="${esc(p.id)}">QUERO ASSINAR</button></article>`;
+    ${entry && !viaReseller() ? `<p class="fine plan-pix-note">No Pix pelo Mercado Pago: pagou, o acesso libera sozinho em instantes, sem mandar comprovante. Cadastro só nesta hora, pra assinatura ficar na sua conta.</p>` : ""}
+    <button class="btn" data-plan="${esc(p.id)}">${entry && !viaReseller() ? "Quero 30 dias por R$ 9,99" : "QUERO ASSINAR"}</button></article>`;
 }
 function bindPlans(root = document) {
   root.querySelectorAll("[data-plan]").forEach(b =>
@@ -3750,12 +3751,12 @@ function pageInicio() {
     <span class="home-hero-shade" aria-hidden="true"></span>
     <div class="home-hero-copy">
       <div class="eyebrow"><span class="live-dot"></span>MAXFLIX TV · FILMES, SÉRIES E CANAIS AO VIVO</div>
-      <h1 id="home-hero-title">TV, filmes, séries e animes num só lugar.</h1>
+      <h1 id="home-hero-title">${member ? "TV, filmes, séries e animes num só lugar." : "TV, filmes, séries e animes por R$ 9,99/mês"}</h1>
       <p class="home-hero-meta" id="home-hero-meta" hidden></p>
       <p class="home-hero-overview" id="home-hero-overview">${member
         ? "Sua assinatura está ativa. Assista aos seus conteúdos favoritos no celular, no computador e na TV — tudo em um só lugar."
-        : "Você assiste canais de TV, filmes, séries e animes da lista autorizada, no celular, na TV e no computador. Comece com 1 hora grátis, sem cadastro e sem pagar nada."}</p>
-      ${member ? "" : `<p class="home-hero-what">Você assiste <b>canais de TV, filmes, séries e animes</b> da lista autorizada — no celular, na TV e no computador.</p>`}
+        : "Teste grátis por 1 hora. Sem cadastro para testar e sem cobrança automática."}</p>
+      ${member ? "" : `<p class="home-hero-what">Você assiste <b>canais de TV ao vivo, filmes, séries e animes</b> da lista autorizada, com <b>guia de canais com busca</b> e <b>próximo episódio</b> nas séries — no celular, na TV e no computador, na mesma conta. Dá pra assistir no navegador, sem instalar nada.</p>`}
       <div class="hero-actions">
         ${member
           ? `<a class="btn pulse-btn" href="#/canais">▶ Continuar assistindo</a>
@@ -3763,12 +3764,14 @@ function pageInicio() {
           : `<button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
              <a class="outline glass-btn" id="home-hero-secondary" href="#/planos">Planos e pagamento</a>`}
       </div>
+      ${member ? "" : `<p class="hero-trust-strip">Pix via Mercado Pago <span>•</span> Liberação automática <span>•</span> Renovação manual <span>•</span> Android e Windows</p>`}
       ${member ? "" : `<div class="home-price-pill">A partir de <strong>${money(chargePrice(FALLBACK_PLANS[0]))}</strong>/mês
         <span>· Pix e cartão · renovação manual, sem cobrança surpresa</span></div>`}
     </div>
     <div class="home-hero-dots" id="home-hero-dots" role="tablist" aria-label="Destaques"></div>
   </div>
   <div class="home-body">
+    ${member ? "" : howItWorksSection()}
     <div id="home-rails"></div>
     ${platformsSection()}
     <div class="wrap home-benefits">
@@ -3781,6 +3784,7 @@ function pageInicio() {
       <article><span class="benefit-ico">◆</span><b>Sem cobrança surpresa</b>
         <p>Renovação manual: você confirma cada período, nada renova sozinho.</p></article>
     </div>
+    ${whatYouWatchSection()}
     <div class="wrap section home-plans">
       <div class="rail-head"><div><div class="eyebrow">Planos</div>
       <h2>Mais entretenimento. Menos gastos.</h2>
@@ -3794,7 +3798,13 @@ function pageInicio() {
       <article class="home-quick-card home-quick-apk" data-app-download>
         <span class="home-quick-ico" aria-hidden="true">↓</span>
         <div><div class="eyebrow">Aplicativo</div><h2>Baixe o APK da MaxFlix</h2>
-        <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p></div>
+        <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p>
+        <ol class="install-steps">
+          <li>Baixe o APK aqui do site (v1.3.0 · 4,0 MB)</li>
+          <li>Toque no arquivo e permita instalar, se o Android pedir</li>
+          <li>Abra o app e escolha <b>Celular</b> ou <b>TV</b></li>
+        </ol>
+        <p class="fine">Não quer instalar? Assista no navegador, sem baixar nada.</p></div>
         <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.0</button>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
@@ -3802,7 +3812,15 @@ function pageInicio() {
         <span class="home-quick-ico" aria-hidden="true">▣</span>
         <div><div class="eyebrow">Aplicativo Windows</div><h2>Baixe a MaxFlix para PC</h2>
         <p>Windows 10/11 v${WIN_VERSION} com player nativo: toca canal, filme e série direto do
-        computador, igual ao APK. Mesma conta do site — quem já assina não paga de novo.</p></div>
+        computador, igual ao APK. Mesma conta do site — quem já assina não paga de novo.</p>
+        <ol class="install-steps">
+          <li>Baixe o instalador (${WIN_SIZE}) e abra o arquivo</li>
+          <li>Se o Windows mostrar “aplicativo não reconhecido”, é porque o programa
+          ainda não tem assinatura digital: toque em <b>Mais informações</b> e depois
+          em <b>Executar assim mesmo</b></li>
+          <li>Entre com a mesma conta do site</li>
+        </ol>
+        <p class="fine">Não quer instalar? Assista no navegador, sem baixar nada.</p></div>
         <div class="home-quick-actions"><a class="btn" href="${WIN_URL}">Baixar para Windows · ${WIN_SIZE}</a>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
@@ -3822,6 +3840,7 @@ function pageInicio() {
         <button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
         <a class="outline glass-btn" href="#/planos">Planos e pagamento</a></div>
     </div></div>`}
+    ${member ? "" : trustFaqSection()}
     <div class="wrap">${tmdbAttribution()}</div>
   </div></section>`;
 }
@@ -3866,12 +3885,12 @@ async function mountHome() {
       if (!document.body.contains(hero)) return;
       bg.src = tmdbBackdrop(f); bg.hidden = false;
       bg.onerror = () => { bg.hidden = true; };
-      title.textContent = f.title;
+      if (activeSub() || isAdmin()) title.textContent = f.title;
       meta.hidden = false;
       meta.textContent = [f.type === "movie" ? "Filme" : "Série", f.year || "",
         f.rating ? "★ " + String(f.rating).replace(".", ",") : "",
         (f.genres || []).join(", ")].filter(Boolean).join(" · ");
-      if (f.overview) overview.textContent = f.overview;
+      if (f.overview && (activeSub() || isAdmin())) overview.textContent = f.overview;
       if (secondary) {
         secondary.textContent = "Ver detalhes";
         secondary.href = `#/${f.type === "movie" ? "filme" : "serie"}?id=${f.id}`;
@@ -3900,6 +3919,72 @@ async function mountHome() {
   show(0); restart();
 }
 
+
+/* ---------- como funciona + FAQ de confiança (v130, ChatGPT) ---------- */
+function howItWorksSection() {
+  const steps = [
+    ["1", "Teste grátis", "1 hora grátis, sem cadastro: escolha um canal e aperte o play."],
+    ["2", "Escolha o plano", "Mensal R$ 9,99 ou um plano maior, com desconto. Cadastro só aqui."],
+    ["3", "Pague com Pix", "Pix pelo Mercado Pago, com QR Code e copia e cola."],
+    ["4", "Acesso liberado", "Pagou, libera sozinho em instantes. É só entrar e assistir."],
+  ];
+  return `<div class="wrap section home-how" aria-label="Como funciona">
+    <div class="rail-head"><div><div class="eyebrow">Como funciona</div>
+    <h2>Do teste ao play em 4 passos</h2></div></div>
+    <div class="how-grid">${steps.map(([n, t, d]) =>
+      `<article><span class="how-num">${n}</span><b>${t}</b><p>${d}</p></article>`).join("")}</div>
+  </div>`;
+}
+function trustFaqSection() {
+  const q = [
+    ["Preciso de cadastro para testar?", "Não. O teste de 1 hora é sem cadastro e sem cartão: toque em Teste grátis, escolha um canal e aperte o play. Cadastro só na hora de assinar."],
+    ["Como recebo o acesso depois de pagar?", "Pagou no Pix pelo Mercado Pago, o acesso libera sozinho em instantes na sua conta, sem mandar comprovante. É só entrar com o e-mail e a senha criados na compra."],
+    ["A renovação é automática?", "Não. A renovação é manual: nada cobra sozinho quando o período vence. Você renova só se quiser continuar, sem multa e sem pegadinha."],
+    ["Em quais aparelhos funciona?", "Celular Android, TV Box e Smart TV Android (pelo APK), computador Windows (pelo programa) e também direto no navegador, sem instalar nada. A mesma conta vale em todos."],
+    ["Onde baixo o aplicativo?", "Aqui no site, na guia Download, com passo a passo para celular, TV Box e Windows. Dentro do aplicativo não precisa baixar nada de novo: ele avisa e atualiza por dentro."],
+    ["O que acontece quando vence?", "O acesso vale até o fim do período pago e depois pausa, sem cobrança nova. Para voltar, é só renovar o plano quando quiser."],
+  ];
+  return `<div class="wrap section home-faq" aria-label="Dúvidas de quem está chegando">
+    <div class="rail-head"><div><div class="eyebrow">Antes de assinar</div>
+    <h2>Dúvidas de quem está chegando</h2></div></div>
+    <div class="faq">${q.map(([a, b]) =>
+      `<details><summary>${a}</summary><p>${b}</p></details>`).join("")}</div>
+    <p class="fine center" style="margin-top:16px">Outra dúvida? <a href="#/suporte">Fale com o suporte</a> · <a href="#/termos">Termos</a> · <a href="#/cancelamento">Cancelamento e reembolso</a></p>
+  </div>`;
+}
+
+/* ---------- o que você assiste (v130): linguagem de cliente ----------
+   Sem prometer canal fechado sem licença nem número inventado:
+   o conteúdo é o da lista autorizada da assinatura. */
+function whatYouWatchSection() {
+  return `<div class="wrap section home-what" aria-label="O que você assiste na MaxFlix TV">
+    <div class="rail-head"><div><div class="eyebrow">O que você assiste</div>
+    <h2>TV ao vivo, filmes, séries e animes. Simples assim.</h2>
+    <p>Tudo o que entra na sua assinatura vem da lista autorizada da MaxFlix TV.
+    Você escolhe, aperta o play e assiste — no celular, na TV e no computador,
+    com a mesma conta.</p></div></div>
+    <div class="trust-grid what-grid">
+      <article><span class="benefit-ico">▣</span><b>Canais de TV ao vivo</b>
+        <p>Guia de canais com busca: digite o nome, ache o canal e assista na hora,
+        igual TV normal, só que no seu aparelho.</p></article>
+      <article><span class="benefit-ico">▶</span><b>Filmes</b>
+        <p>Filme pra ver quando quiser, sem esperar horário: escolheu na lista
+        autorizada, apertou o play, começou.</p></article>
+      <article><span class="benefit-ico">⏭</span><b>Séries com próximo episódio</b>
+        <p>Terminou um episódio, o próximo está ali, a um toque — sem caçar
+        episódio por episódio.</p></article>
+      <article><span class="benefit-ico">◆</span><b>Animes</b>
+        <p>Animes da lista autorizada pra maratonar no celular, na TV ou no PC,
+        do mesmo jeito que filme e série.</p></article>
+      <article><span class="benefit-ico">⚡</span><b>Mesma conta em tudo</b>
+        <p>Assinou uma vez, entra com a mesma conta no celular, na TV e no
+        computador. Não precisa assinar de novo pra cada aparelho.</p></article>
+      <article><span class="benefit-ico">◎</span><b>Sem instalar, se não quiser</b>
+        <p>Dá pra assistir direto no navegador, sem baixar aplicativo nenhum.
+        Instalar é só pra quem prefere o app na tela inicial.</p></article>
+    </div>
+  </div>`;
+}
 
 /* ---------- confiança de marca (v129): só prova verdadeira ---------- */
 function trustSection() {
@@ -4059,19 +4144,77 @@ async function downloadExtension(btn) {
 }
 function pageApps() {
   return `<section class="page wrap section"><div class="section-head">
-    <div class="eyebrow">Aplicativos</div><h2>Baixe o APK ou instale no celular</h2>
-    <p>Um APK só para celular e Smart TV Android: na primeira abertura você escolhe Celular (em pé, 9:16) ou TV (deitado, 16:9), e o vídeo sempre abre deitado, com player nativo e a mesma conta e assinatura do site. O site dentro do APK atualiza sozinho — planos, pagamento Pix/cartão e catálogo são os mesmos daqui, sem baixar de novo.</p></div>
-    <div class="steps">
-    <article><h3>APK Android + TV (v1.3.0)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store. Depois, quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro, sem ir ao site baixar.</p>
+    <div class="eyebrow">Aplicativos</div><h2>Instale no seu aparelho, passo a passo</h2>
+    <p>Escolha seu aparelho abaixo e siga os passos, sem pressa. A conta e a
+    assinatura são as mesmas do site — quem já assina não paga de novo. E se
+    não quiser instalar nada, <b>dá pra assistir direto no navegador</b>, sem
+    baixar aplicativo nenhum.</p></div>
+    <div class="panel install-browser"><h3>Sem instalar nada (navegador)</h3>
+    <p>Abra este site no celular, na TV ou no computador e entre com sua conta.
+    O teste grátis de 1 hora também funciona no navegador, sem cadastro.
+    Instalar o aplicativo é opcional, só pra quem prefere o app na tela inicial.</p>
+    <a class="outline" href="#/cliente">Entrar na minha conta</a></div>
+    <div class="steps install-grid">
+    <article><h3>Celular Android — APK v1.3.0 · 4,0 MB</h3>
+    <ol class="install-steps">
+      <li>Toque em <b>Baixar o APK</b> aqui do site e espere baixar</li>
+      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.0.apk</b>)</li>
+      <li>Se o Android pedir permissão de “instalar apps desconhecidos”, permita:
+      é o aviso normal de aplicativo baixado fora da Play Store</li>
+      <li>Abra o app e escolha <b>Celular</b> (tela em pé) na primeira abertura</li>
+      <li>Entre com a mesma conta do site e assista</li>
+    </ol>
+    <p>Quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro,
+    sem voltar ao site baixar.</p>
     <button class="btn" id="apk-btn">Baixar o APK · 4,0 MB</button>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">SHA-256: ${APK_SHA256}</p></details></article>
-    <article><h3>Windows 10/11 (PC) — v${WIN_VERSION}</h3><p>App nativo com player libmpv embutido: toca canal, filme e série direto do computador, igual ao APK, sem o bloqueio do navegador e sem precisar instalar o VLC. Mesma conta e assinatura do site — quem já assina não paga de novo. Quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro, sem ir ao site baixar.</p>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.0.apk · versão 1.3.0 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.0 · 4,0 MB</h3>
+    <ol class="install-steps">
+      <li>Na TV, abra o navegador e entre neste site, na guia <b>Download</b></li>
+      <li>Baixe o APK e toque no arquivo para instalar; permita “instalar apps
+      desconhecidos” se a TV pedir (aviso normal fora da loja da TV)</li>
+      <li>Se o navegador da TV não baixar, baixe no celular e passe o arquivo
+      pra TV por pendrive, depois abra o arquivo na TV</li>
+      <li>Abra o app e escolha <b>TV</b> (tela deitada, menu no topo)</li>
+      <li>Entre com a mesma conta do site e assista com o controle</li>
+    </ol>
+    <p>Um APK só serve pro celular e pra TV: quem decide é a escolha
+    <b>Celular</b> ou <b>TV</b> na primeira abertura.</p>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.0.apk · versão 1.3.0 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <article><h3>Windows 10/11 (PC) — v${WIN_VERSION} · ${WIN_SIZE}</h3>
+    <ol class="install-steps">
+      <li>Toque em <b>Baixar para Windows</b> e espere o instalador baixar</li>
+      <li>Abra o arquivo <b>MaxFlix-TV-Setup.exe</b></li>
+      <li>Se o Windows mostrar a tela azul de “aplicativo não reconhecido”
+      (SmartScreen), não é vírus: é porque o programa ainda não tem assinatura
+      digital. Toque em <b>Mais informações</b> e depois em
+      <b>Executar assim mesmo</b> pra continuar a instalação</li>
+      <li>Conclua a instalação (não pede administrador e não precisa do VLC:
+      o player já vai embutido)</li>
+      <li>Abra a MaxFlix TV e entre com a mesma conta do site</li>
+    </ol>
+    <p>Player nativo: toca canal, filme e série direto do computador, igual ao
+    APK. Quando sair versão nova, o próprio aplicativo avisa e atualiza por
+    dentro, sem voltar ao site baixar.</p>
     <a class="btn" href="${WIN_URL}">Baixar para Windows · ${WIN_SIZE}</a>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Instalador MaxFlix-TV-Setup.exe · SHA-256: ${WIN_SHA256}</p></details></article>
-    <article><h3>Android sem APK (Chrome)</h3><p>Toque em instalar abaixo. Se o botão não aparecer, abra o menu ⋮ e toque em <b>Instalar aplicativo</b>.</p>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Instalador MaxFlix-TV-Setup.exe · versão ${WIN_VERSION} · ${WIN_SIZE} · SHA-256: ${WIN_SHA256}</p></details></article>
+    <article><h3>Android sem APK (Chrome)</h3>
+    <ol class="install-steps">
+      <li>Toque em <b>Instalar o app</b> abaixo, se o botão aparecer</li>
+      <li>Se não aparecer, abra o menu ⋮ do Chrome</li>
+      <li>Toque em <b>Instalar aplicativo</b> e confirme</li>
+    </ol>
     <button class="btn" id="install-btn" hidden>Instalar o app</button></article>
-    <article><h3>iPhone (Safari)</h3><p>Toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p></article>
-    <article><h3>Computador e TV</h3><p>Acesse pelo navegador em dispositivos compatíveis, entrando com sua conta de assinante.</p>
+    <article><h3>iPhone (Safari)</h3>
+    <ol class="install-steps">
+      <li>Abra este site no Safari</li>
+      <li>Toque em <b>Compartilhar</b></li>
+      <li>Toque em <b>Adicionar à Tela de Início</b> e confirme</li>
+    </ol></article>
+    <article><h3>Computador e TV pelo navegador</h3>
+    <p>Sem baixar nada: abra o site no navegador do computador ou da TV e entre
+    com sua conta de assinante. Se preferir o aplicativo, os passos do Windows
+    e da TV Box estão aqui em cima.</p>
     <a class="outline" href="#/cliente">Entrar na minha conta</a></article></div>
   </section>`;
 }
@@ -6678,7 +6821,7 @@ function pageTrial() {
   return `<section class="page wrap section">
     <div class="section-head"><div class="eyebrow">Teste grátis</div>
     <h2>1 hora grátis na MAXFLIX TV</h2>
-    <p>Sem cadastro e sem cartão: toque e assista. O contador começa na primeira reprodução e fica salvo no servidor. Cadastro só se você decidir assinar.</p></div>
+    <p>Sem cadastro e sem cartão. <b>É simples: escolha um canal e aperte o play</b> — sua 1 hora só começa a contar quando o vídeo reproduzir, e o tempo que falta fica visível na tela. Cadastro só se você decidir assinar.</p></div>
     <div id="trial-box"><p class="muted">Conferindo seu teste…</p></div>
   </section>`;
 }
@@ -6730,19 +6873,21 @@ async function mountTrial() {
     <div class="player-wrap" id="trial-wrap">
       <video controlsList="nodownload" oncontextmenu="return false" id="trial-video" playsinline></video>
       <div class="player-top"><span class="live-tag">TESTE GRÁTIS</span><span id="trial-now">${esc(current.name)}</span>
-        <span class="quality" id="trial-count">${fmtCountdown(remaining)}</span></div>
+        <span class="quality" id="trial-count" title="Tempo restante do teste">⏱ ${fmtCountdown(remaining)}</span></div>
       <div class="demo-warn" id="trial-warn" hidden></div>
       <div class="player-state" id="trial-state"><div>
         <h2>${esc(current.name)}</h2>
-        <p class="muted">Seu teste de ${st.duration_minutes >= 60 ? (st.duration_minutes / 60) + " hora(s)" : st.duration_minutes + " minutos"} começa quando o vídeo reproduzir.</p>
+        <p class="muted">É simples: escolha um canal abaixo e aperte o play. Seu teste de ${st.duration_minutes >= 60 ? (st.duration_minutes / 60) + " hora" : st.duration_minutes + " minutos"} só começa a contar quando o vídeo reproduzir — sem pressa pra começar.</p>
         <button class="btn pulse-btn" id="trial-play">▶ Começar a assistir</button></div></div>
     </div>
+    <p class="trial-remaining" id="trial-remaining" role="status">Tempo restante do teste: <b>${fmtCountdown(remaining)}</b>${begun ? "" : " (começa no primeiro play)"}</p>
     <div class="demo-grid" style="margin-top:20px">${demoChannels.map((d, i) =>
       `<article class="demo-card"><b>${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
        <button class="outline" data-trial-ch="${i}">Assistir este canal</button></article>`).join("")}</div>
     <p class="fine">Somente canais autorizados entram no teste de 1 hora. Gostou? <a href="#/planos">Assine a partir de R$ 9,99/mês</a> — cadastro só na compra.</p>`;
   const video = $("#trial-video"), countEl = $("#trial-count"),
-    warnEl = $("#trial-warn"), stateEl = $("#trial-state");
+    warnEl = $("#trial-warn"), stateEl = $("#trial-state"),
+    remainEl = $("#trial-remaining");
   let hlsT = null;
   const attach = async () => {
     if (hlsT) { hlsT.destroy(); hlsT = null; }
@@ -6756,18 +6901,22 @@ async function mountTrial() {
     stopTrial(); video.pause(); video.removeAttribute("src"); video.load();
     if (hlsT) { hlsT.destroy(); hlsT = null; }
     $("#trial-wrap")?.classList.add("demo-ended");
-    countEl.textContent = "00:00"; warnEl.hidden = true;
+    countEl.textContent = "⏱ 00:00"; warnEl.hidden = true;
+    if (remainEl) remainEl.innerHTML = "Seu teste terminou. Se gostou, assine quando quiser — sem pressa.";
     stateEl.hidden = false; stateEl.innerHTML = convertHTML("Seu teste grátis terminou.");
   };
   const tick = () => {
-    countEl.textContent = fmtCountdown(remaining);
+    countEl.textContent = "⏱ " + fmtCountdown(remaining);
+    if (remainEl) remainEl.innerHTML = `Tempo restante do teste: <b>${fmtCountdown(remaining)}</b>`;
     if (remaining <= 120 && remaining > 0 && !trialWarned["2min"]) {
       trialWarned["2min"] = true;
-      warnEl.hidden = false; warnEl.textContent = "Faltam 2 minutos do seu teste grátis.";
+      warnEl.hidden = false;
+      warnEl.innerHTML = `Faltam 2 minutos do teste. Se estiver gostando, <a href="#/planos">assine a partir de R$ 9,99/mês</a> quando quiser — sem pressa.`;
       toast("Faltam 2 minutos do seu teste grátis.");
     } else if (remaining <= 600 && remaining > 120 && !trialWarned["10min"]) {
       trialWarned["10min"] = true;
-      warnEl.hidden = false; warnEl.textContent = "Faltam 10 minutos do seu teste grátis.";
+      warnEl.hidden = false;
+      warnEl.innerHTML = `Faltam 10 minutos do teste. Aproveite com calma; se gostar, <a href="#/planos">os planos estão aqui</a>.`;
       toast("Faltam 10 minutos do seu teste grátis.");
     }
     if (remaining <= 0) finish();
@@ -6779,7 +6928,7 @@ async function mountTrial() {
       remaining = r0 - Math.floor((Date.now() - t0) / 1000); tick();
     }, 500); tick();
   };
-  if (begun) startClock(remaining); else countEl.textContent = fmtCountdown(remaining);
+  if (begun) startClock(remaining); else countEl.textContent = "⏱ " + fmtCountdown(remaining);
   video.addEventListener("playing", async () => {
     stateEl.hidden = true;
     if (begun) return;

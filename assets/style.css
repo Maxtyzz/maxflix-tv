@@ -1327,3 +1327,28 @@ html.low-end .tv-controls{backdrop-filter:none}
 .legal-body h3{margin:0 0 8px;font-family:Outfit,Inter,sans-serif}
 .legal-body p{color:var(--muted);line-height:1.65;margin:0}
 .legal-page .fine a{color:var(--red2,#ff4055);font-weight:700}
+
+/* v130: instalacao guiada, o que assiste, como funciona, FAQ, teste amigavel */
+.hero-trust-strip{margin:14px 0 0;color:#e7e7ee;font-size:14px;font-weight:700;line-height:1.6}
+.hero-trust-strip span{color:var(--red2,#ff4055);margin:0 4px}
+.home-how{margin-top:36px}
+.how-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:22px}
+.how-grid article{background:linear-gradient(160deg,#ffffff0d,#ffffff04);border:1px solid var(--line);border-radius:20px;padding:22px}
+.how-num{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--red,#e50914);color:#fff;font-weight:800;margin-bottom:12px}
+.how-grid b{font-family:Outfit,Inter,sans-serif;font-size:18px;display:block}
+.how-grid p{color:var(--muted);margin:6px 0 0;line-height:1.55}
+@media(max-width:980px){.how-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.how-grid{grid-template-columns:1fr}}
+.home-what{margin-top:44px}
+.install-steps{margin:12px 0;padding-left:22px;display:grid;gap:8px;color:#d7dbe4;line-height:1.55;text-align:left}
+.install-steps li::marker{color:var(--red2,#ff4055);font-weight:800}
+.install-browser{margin-bottom:18px}
+.install-grid article p{color:var(--muted);line-height:1.55}
+.plan-pix-note{margin:0 0 14px;line-height:1.55}
+.home-faq{margin-top:44px}
+.home-faq .faq details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 20px;margin-bottom:10px}
+.home-faq .faq summary{cursor:pointer;font-weight:700}
+.home-faq .faq p{color:var(--muted);line-height:1.6;margin:10px 0 2px}
+.trial-remaining{margin:16px 0 0;font-size:16px;color:#e7e7ee}
+.trial-remaining b{color:#fff}
+.demo-warn a{color:#fff;text-decoration:underline}
