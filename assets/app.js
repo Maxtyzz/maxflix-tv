@@ -1305,11 +1305,29 @@ function inferKind(i) {
 // fora da guia/busca/favoritos ate desbloquear com o PIN +18 (mesmo
 // PIN da area adulta, sessao validada no servidor). A entrega da URL
 // tambem exige a sessao (entregar-material devolve adult_locked).
-const ADULT_CHANNEL_RE = /(adultos?|xxx|\+18|onlyfans|privacy)/i;
+const ADULT_CHANNEL_RE = /(adultos?|xxx|\+18|onlyfans|privacy|hentai|porn)/i;
 function isAdultChannel(i) {
-  return !!i && (i.kind === "channel" || !i.kind) &&
-    ADULT_CHANNEL_RE.test(`${i.category || ""} ${i.group_name || ""}`);
+  return !!i && ADULT_CHANNEL_RE.test(
+    `${i.category || ""} ${i.group_name || ""} ${i.name || ""}`);
 }
+/* Adulto/hentai de addon (dono 31/12 15:50): so aparece e toca na
+   area +18, depois do PIN. Fora dela (Filmes/Series/Animes, busca,
+   plataformas, continuar assistindo, ficha e play) nunca entra, nem
+   com a sessao +18 desbloqueada. Sinal forte: flag adult do
+   metadado, genero Adult/Hentai/Erotico, nome do titulo/catalogo/
+   addon com hentai/porn/xxx/+18/onlyfans. Classificacao 18 sozinha
+   NAO bloqueia (filme comum 18 continua normal). */
+const ADULT_META_RE = /(hentai|porn|xxx|onlyfans|pornhub|xvideos|redtube|brazzers|\+18|18\+|adultos?\b|adult\b|erotic|erotico|erótico)/i;
+const isAdultText = (t) => ADULT_META_RE.test(String(t || ""));
+function isAdultMeta(m, context = "") {
+  if (!m) return false;
+  if (m.adult === true) return true;
+  if (isAdultText(context)) return true;
+  if ((m.genres || []).some(g => isAdultText(g))) return true;
+  return isAdultText(m.name || m.title || "");
+}
+const adultAddonContext = (a, manifest, c) =>
+  [a?.name, manifest?.name, manifest?.id, c?.id, c?.name].filter(Boolean).join(" ");
 function normalizeChannel(i) {
   return { ...i, adult: isAdultChannel(i),
     display_name: cleanDisplayName(i.name),
@@ -4512,7 +4530,9 @@ async function platformTitles(platform) {
         const manifest = await addonManifest(a);
         const addonIsPlatform = platformMatches(platform,
           (a.name || "") + " " + (manifest.name || "") + " " + (manifest.id || ""));
+        if (isAdultText(adultAddonContext(a, manifest))) return;
         const cats = (manifest.catalogs || []).filter(c =>
+          !isAdultText(adultAddonContext(a, manifest, c)) &&
           (c.type === "movie" || c.type === "series") &&
           (addonIsPlatform || platformMatches(platform, (c.id || "") + " " + (c.name || ""))))
           .slice(0, 4);
@@ -4522,7 +4542,7 @@ async function platformTitles(platform) {
         for (const c of cats) {
           let metas = [];
           try { metas = await addonMetas(a, c, ""); } catch { continue; }
-          metas.filter(m => m.name).slice(0, 60).forEach(m => items.push({
+          metas.filter(m => m.name && !isAdultMeta(m)).slice(0, 60).forEach(m => items.push({
             title: m.name, type: c.type === "movie" ? "movie" : "tv",
             year: metaYear(m), rating: metaRating(m),
             genres: m.genres || [], overview: m.description || "",
@@ -4541,6 +4561,7 @@ async function platformTitles(platform) {
     if (!(activeSub() || isAdmin())) return { items, usedAddons: [] };
     await ensureCatalog();
     catalog.filter(i => (i.kind === "movie" || i.kind === "series") &&
+        !isAdultChannel(i) &&
         platformMatches(platform, (i.provider || "") + " " + (i.group_name || "")))
       .forEach(i => items.push({ title: i.name,
         type: i.kind === "movie" ? "movie" : "tv", year: null, rating: null,
@@ -6535,7 +6556,8 @@ function bindVideoProgress(video, watch) {
 function continueWatchingRail() {
   if (kidsActive()) return "";
   const items = Object.values(watchStore())
-    .filter(e => resumeSeconds(e) > 0 && e.manifestUrl && e.metaId)
+    .filter(e => resumeSeconds(e) > 0 && e.manifestUrl && e.metaId
+      && !isAdultText(e.title))
     .sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 14);
   if (!items.length) return "";
   const left = (e) => {
@@ -7036,6 +7058,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
   await Promise.all(addons.map(async (a, ai) => {
     try {
       const manifest = await addonManifest(a);
+      if (isAdultText(adultAddonContext(a, manifest))) { done++; render(); return; }
       const isAnimeCat = (c) => /anime|anima/i.test(String(c.id || "") + " " + String(c.name || ""));
       const hasAnimationGenre = (c) => (c.extra || []).some(e => e && e.name === "genre"
         && (e.options || []).includes("Animation"));
@@ -7047,6 +7070,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
           if (hit) return hit; }
         return ""; };
       let cats = (manifest.catalogs || []).filter(c =>
+        !isAdultText(adultAddonContext(a, manifest, c)) &&
         (type === "movie" ? c.type === "movie" : c.type === "series"));
       if (anime) {
         // Guia Animes: catálogo de anime do addon ou catálogo com gênero
@@ -7070,7 +7094,9 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
         let metas = [];
         const genreExtra = genreMode && !(anime && isAnimeCat(c)) ? genreOption(c) : "";
         try { metas = await addonMetas(a, c, q, genreExtra, signal); } catch { return; }
-        metas = metas.filter(m => m.name && String(m.name).trim() && titleKidsOk(m.genres)).filter(m => {
+        metas = metas.filter(m => m.name && String(m.name).trim()
+          && !isAdultMeta(m, adultAddonContext(a, manifest, c))
+          && titleKidsOk(m.genres)).filter(m => {
           const k = String(m.id || m.name || "").toLowerCase();
           if (!k || seenMeta.has(k)) return false; seenMeta.add(k); return true;
         });
@@ -7233,6 +7259,10 @@ function bindAddonMetaButtons(rails, addons) {
       }
       const m = data.meta || {};
       if (!m.name && !m.id) throw new Error("sem detalhes deste título");
+      if (isAdultMeta(m, a.name) || isAdultText(b.title)) {
+        document.querySelector("#modal")?.close();
+        return toast("Conteúdo +18 só na área adulta, com PIN. 🔞");
+      }
       if (kidsActive() && !titleKidsOk(m.genres)) {
         document.querySelector("#modal")?.close();
         return toast("Este título não entra no perfil infantil (até " + kidsAgeLabel(kidsMaxAge()) + ").");
@@ -7251,7 +7281,7 @@ function bindAddonMetaButtons(rails, addons) {
               `/meta/${x.t || mtype}/${encodeURIComponent(x.id)}.json`, null, 5000);
             return d.meta || null;
           } catch { return null; }
-        }))).filter(Boolean);
+        }))).filter(x => x && !isAdultMeta(x));
       } catch { altMetas = []; }
       const videos = linkEpisodes([...(m.videos || []),
         ...altMetas.flatMap(x => x.videos || [])]);
@@ -7403,6 +7433,8 @@ function bindAddonMetaButtons(rails, addons) {
             addonFetch(x, `/stream/${mtype}/${encodeURIComponent(sid)}.json`,
               null, 15000)
               .then(sd => (sd.streams || [])
+                .filter(st => !isAdultText(
+                  (st.name || "") + " " + (st.title || "")))
                 .map(st => ({ ...st, _addon: x.name })))
               .catch(() => [])));
           const todas = Promise.all(jobs).then(listas => listas.flat());
