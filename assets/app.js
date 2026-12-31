@@ -4124,7 +4124,6 @@ function showcaseSection(kind) {
   return `<section class="page wrap section showcase" data-showcase="${type}">
     <div class="page-head"><h2>${kind}</h2>
     <p>Capas, sinopses, notas e gêneros para você escolher. Assistir é liberado nos títulos da lista autorizada do seu plano.</p></div>
-    <div id="show-hero"></div>
     <div class="searchbar"><input id="show-search" type="search" autocomplete="off"
       placeholder="Buscar ${kind.toLowerCase()} pelo título..." aria-label="Buscar ${kind}">
       <select id="show-sort" aria-label="Ordenar" style="width:auto">
@@ -4137,7 +4136,7 @@ function showcaseSection(kind) {
 }
 async function mountShowcase(kind) {
   const type = kind === "Filmes" ? "movie" : "tv";
-  const body = $("#show-body"), chipsEl = $("#show-chips"), heroEl = $("#show-hero");
+  const body = $("#show-body"), chipsEl = $("#show-chips");
   if (!body) return;
   /* Busca ligada ANTES de carregar vitrine/catálogo (print dele 30/12
      21:28, APK: digitou "Dragon ball" em Séries e nada pesquisou, sort
@@ -4168,9 +4167,6 @@ async function mountShowcase(kind) {
   const rail = (title, list) => list.length
     ? `<h3 class="rail-title">${esc(title)}</h3><div class="rail show-rail">${list.map(showcaseCard).join("")}</div>` : "";
   function draw() {
-    // Pesquisando, o destaque sai da frente: resultado aparece logo abaixo
-    // da barra (addons primeiro, vitrine em seguida), sem rolar a página.
-    if (heroEl) heroEl.style.display = (query || genre !== "Todos") ? "none" : "";
     if (!items.length && !searchResults) {
       // Vitrine ainda carregando: não dizer "nada encontrado" pra quem
       // já digitou; o resultado dos addons aparece acima daqui.
@@ -4290,14 +4286,8 @@ async function mountShowcase(kind) {
     + (g === "Crime" ? adultChip : "")).join("")
     + (genres.includes("Crime") ? "" : adultChip);
   bindChips();
-  const featured = items.filter(i => titleKidsOk(i.genres)).sort((a, b) => (b.popularity || 0) - (a.popularity || 0))[0];
-  if (featured) heroEl.innerHTML = `<a class="show-hero" href="#/${type === "movie" ? "filme" : "serie"}?id=${featured.id}">
-    <img src="${esc(tmdbBackdrop(featured, "w780"))}" srcset="${esc(tmdbBackdrop(featured, "w780"))} 780w, ${esc(tmdbBackdrop(featured))} 1280w" sizes="100vw" alt="" decoding="async" onerror="this.remove()">
-    <span class="show-hero-shade"></span><span class="show-hero-copy">
-    <span class="eyebrow">Destaque</span><b>${esc(featured.title)}</b>
-    <small>${featured.year || ""}${featured.rating ? " · ★ " + String(featured.rating).replace(".", ",") : ""}${featured.genres.length ? " · " + esc(featured.genres.join(", ")) : ""}</small>
-    <span class="show-hero-overview">${esc(featured.overview)}</span>
-    <span class="btn small">Ver detalhes</span></span></a>`;
+  // Sem destaque grande em Filmes/Séries (dono 31/12 16:14): a guia
+  // abre direto na busca, gêneros e catálogos.
   // Digitou enquanto carregava (ou o campo veio preenchido): vale o que
   // está no campo agora, nunca o estado velho de quando a guia abriu.
   const typed = $("#show-search")?.value.trim() || "";
