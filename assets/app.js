@@ -3754,7 +3754,7 @@ function pageInicio() {
       <p class="home-hero-meta" id="home-hero-meta" hidden></p>
       <p class="home-hero-overview" id="home-hero-overview">${member
         ? "Sua assinatura está ativa. Assista aos seus conteúdos favoritos no celular, no computador e na TV — tudo em um só lugar."
-        : "Você assiste canais de TV, filmes, séries e animes da lista autorizada, no celular, na TV e no computador. Comece com 1 hora grátis, sem pagar nada."}</p>
+        : "Você assiste canais de TV, filmes, séries e animes da lista autorizada, no celular, na TV e no computador. Comece com 1 hora grátis, sem cadastro e sem pagar nada."}</p>
       ${member ? "" : `<p class="home-hero-what">Você assiste <b>canais de TV, filmes, séries e animes</b> da lista autorizada — no celular, na TV e no computador.</p>`}
       <div class="hero-actions">
         ${member
@@ -3773,7 +3773,7 @@ function pageInicio() {
     ${platformsSection()}
     <div class="wrap home-benefits">
       ${member ? "" : `<article><span class="benefit-ico">▶</span><b>1 hora grátis</b>
-        <p>Teste a MaxFlix TV antes de pagar qualquer plano.</p></article>`}
+        <p>Teste a MaxFlix TV por 1 hora, sem cadastro, antes de pagar qualquer plano.</p></article>`}
       <article><span class="benefit-ico">⚡</span><b>Liberação automática</b>
         <p>Pagou no Pix ou cartão, o acesso libera sozinho após a confirmação.</p></article>
       <article><span class="benefit-ico">▣</span><b>Multidispositivos</b>
@@ -4014,7 +4014,7 @@ const SUPPORT_LOCAL = [
   [["pix","qr code"], "Escolha o plano, crie a conta e pague com Pix: aparece QR Code e copia-e-cola válidos por 30 minutos. Pagou, libera sozinho na tela, sem comprovante."],
   [["cartao","credito","debito"], "Aceitamos cartão pelo Mercado Pago na tela de pagamento do site. Aprovou, o acesso libera na hora."],
   [["paguei","nao liberou","nao ativou"], "A liberação é automática após a confirmação do Mercado Pago (segundos no Pix). Atualize a Área do cliente. Passou de 10 minutos? Me diga e-mail da conta e horário do pagamento que registro para conferência. Não pague de novo."],
-  [["teste","gratis","demonstracao","demo"], "Tem demonstração grátis nos canais demonstrativos, sem cadastro, e teste de 1 hora com cadastro (1 por conta)."],
+  [["teste","gratis","demonstracao","demo"], "Tem teste grátis de 1 hora sem cadastro: toque em Teste grátis e assista na hora. Cadastro só na hora de assinar."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador pelo navegador, a guia Download do site tem os aplicativos; dentro do app desktop/APK não precisa baixar nada. Persistindo, me diga canal e aparelho."],
   [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.0) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
@@ -6574,43 +6574,35 @@ const fmtCountdown = (sec) => { sec = Math.max(0, Math.floor(sec));
   const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60;
   const mm = String(m).padStart(2, "0"), ss = String(x).padStart(2, "0");
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`; };
+// Teste sem cadastro (31/12): visitante assiste na hora; cadastro so
+// na compra. Aparelho ganha id local estavel; servidor guarda so hash
+// e controla o prazo (1 teste por aparelho a cada 7 dias).
+function trialDeviceId() {
+  let id = null;
+  try { id = localStorage.getItem("maxflix_device_id"); } catch {}
+  if (!id || !/^[A-Za-z0-9-]{16,80}$/.test(id)) {
+    id = (crypto.randomUUID ? crypto.randomUUID()
+      : "dev-" + Date.now().toString(36) + "-" +
+        Math.random().toString(36).slice(2, 14));
+    safeSetLocal("maxflix_device_id", id);
+  }
+  return id;
+}
 function openTrialSignup() {
-  if (user) { location.hash = "#/teste"; return; }
-  openModal(`<h2>Experimente 1 hora grátis</h2>
-    <p class="muted">Crie sua conta e assista aos canais demonstrativos autorizados por 1 hora. O contador só começa quando o vídeo reproduzir pela primeira vez. Um teste por conta, sem cartão.</p>
-    <form id="trial-form">
-    <label class="formfield">Nome<input name="name" required maxlength="80" placeholder="Seu nome"></label>
-    <label class="formfield">E-mail<input name="email" type="email" required placeholder="voce@email.com"></label>
-    <label class="formfield">Senha<input name="password" type="password" required minlength="10" placeholder="Mínimo 10 caracteres"></label>
-    <label class="check"><input type="checkbox" required> Aceito a política de privacidade</label>
-    <button class="btn auth-submit">COMEÇAR MEU TESTE GRÁTIS</button></form>
-    <button class="text-btn" id="trial-login">Já tenho conta</button>`);
-  $("#trial-login").onclick = () => openAccount("login");
-  $("#trial-form").onsubmit = async (e) => {
-    e.preventDefault(); const f = new FormData(e.target);
-    let res = await supa.auth.signUp({ email: f.get("email"), password: f.get("password"),
-      options: { data: { name: f.get("name") } } });
-    if (res.error && /already|registered/i.test(res.error.message))
-      res = await supa.auth.signInWithPassword({ email: f.get("email"), password: f.get("password") });
-    if (res.error) return toast(res.error.message);
-    await loadMe();
-    if (!user) return toast("Conta criada. Confirme o e-mail e entre para começar o teste.");
-    safeSetLocal("maxflix_trial_name", String(f.get("name") || ""));
-    $("#modal").close(); location.hash = "#/teste";
-  };
+  // Sem modal de cadastro: direto pro teste. Quem ja assina nao ve o
+  // botao (syncTrialButtons); na pagina do teste cai em "acesso completo".
+  location.hash = "#/teste";
 }
 function pageTrial() {
   return `<section class="page wrap section">
     <div class="section-head"><div class="eyebrow">Teste grátis</div>
     <h2>1 hora grátis na MAXFLIX TV</h2>
-    <p>Canais demonstrativos autorizados. O contador começa na primeira reprodução e fica salvo no servidor.</p></div>
+    <p>Sem cadastro e sem cartão: toque e assista. O contador começa na primeira reprodução e fica salvo no servidor. Cadastro só se você decidir assinar.</p></div>
     <div id="trial-box"><p class="muted">Conferindo seu teste…</p></div>
   </section>`;
 }
 async function mountTrial() {
   const box = $("#trial-box"); if (!box) return;
-  if (!user) { box.innerHTML = `<p><button class="btn" id="trial-signup">EXPERIMENTE 1 HORA GRÁTIS</button></p>`;
-    $("#trial-signup").onclick = openTrialSignup; return; }
   if (isAdmin() || activeSub()) {
     box.innerHTML = `<div class="panel"><h3>Você já tem acesso completo</h3>
       <p class="muted">${isAdmin() ? "Conta admin vitalícia." : "Assinatura ativa."} Não precisa de teste.</p>
@@ -6619,16 +6611,32 @@ async function mountTrial() {
   let st;
   try {
     st = await fn("teste-gratis", { action: "start",
+      device_id: trialDeviceId(),
       name: localStorage.getItem("maxflix_trial_name") || profile?.name || "",
       ref_code: localStorage.getItem("maxflix_ref") || "",
       fingerprint: navigator.userAgent.slice(0, 80) });
   } catch (e) {
     const m = String(e.message || "");
+    // Backend antigo ainda sem trial anonimo (401): nao quebra o teste
+    // no ar — canais sao publicos demonstrativos e o prazo local segura
+    // a hora neste aparelho ate a funcao nova subir e mandar no servidor.
+    if (!user && m.includes("unauthorized")) {
+      let exp = Number(localStorage.getItem("maxflix_trial_local_exp") || 0);
+      if (exp && exp <= Date.now()) {
+        box.innerHTML = `<div class="player-wrap demo-ended"><div class="player-state">${convertHTML("Seu teste grátis terminou.")}</div></div>`;
+        return;
+      }
+      st = { status: exp ? "active" : "pending", duration_minutes: 60,
+        remaining_seconds: exp ? Math.floor((exp - Date.now()) / 1000) : 3600,
+        first_play_at: exp ? new Date(exp - 3600000).toISOString() : null,
+        anonymous: true, local_fallback: true };
+    } else {
     box.innerHTML = `<div class="panel"><h3>${m.includes("trial_already_used") ? "Teste já utilizado" : "Teste indisponível agora"}</h3>
       <p class="muted">${m.includes("trial_already_used")
-        ? "Esta conta/e-mail já usou o teste grátis (1 por conta)."
+        ? "Este aparelho já usou o teste grátis. Assine para continuar assistindo sem limite."
         : "Publique a Edge Function teste-gratis e rode a migração do teste para liberar."}</p>
       ${convertHTML("")}</div>`; return;
+    }
   }
   if (st.status === "expired" || st.status === "converted") {
     box.innerHTML = `<div class="player-wrap demo-ended"><div class="player-state">${convertHTML(
@@ -6651,7 +6659,7 @@ async function mountTrial() {
     <div class="demo-grid" style="margin-top:20px">${demoChannels.map((d, i) =>
       `<article class="demo-card"><b>${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
        <button class="outline" data-trial-ch="${i}">Assistir este canal</button></article>`).join("")}</div>
-    <p class="fine">Somente canais autorizados entram no teste de 1 hora.</p>`;
+    <p class="fine">Somente canais autorizados entram no teste de 1 hora. Gostou? <a href="#/planos">Assine a partir de R$ 9,99/mês</a> — cadastro só na compra.</p>`;
   const video = $("#trial-video"), countEl = $("#trial-count"),
     warnEl = $("#trial-warn"), stateEl = $("#trial-state");
   let hlsT = null;
@@ -6696,9 +6704,12 @@ async function mountTrial() {
     if (begun) return;
     begun = true;
     try {
-      const r = await fn("teste-gratis", { action: "begin" });
+      const r = await fn("teste-gratis", { action: "begin", device_id: trialDeviceId() });
       startClock(r.remaining_seconds);
-    } catch { startClock(remaining); }
+    } catch {
+      if (st.local_fallback)
+        safeSetLocal("maxflix_trial_local_exp", String(Date.now() + remaining * 1000));
+      startClock(remaining); }
   });
   const play = () => { stateEl.hidden = true;
     Promise.resolve(attach()).then(() => video.play()).catch(() => {
