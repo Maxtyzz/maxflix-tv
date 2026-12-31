@@ -18,7 +18,7 @@ test("grade espera o perfil antes de normalizar accessible", () => {
   assert.ok(catalog.indexOf("await ensureMe()") <
     catalog.indexOf("if (catalog.length)"));
   assert.match(app, /const ensureMe = \(\) => mePromise \?\?= loadMe\(\)/);
-  assert.match(app, /ensureMe\(\)\.then\(\(\) => \{ if \(\["inicio"/);
+  assert.match(app, /ensureMe\(\)\.then\(\(\) => \{ if \(!\["inicio"/);
 });
 
 test("mudou identidade/papel/assinatura, cache da grade cai", () => {

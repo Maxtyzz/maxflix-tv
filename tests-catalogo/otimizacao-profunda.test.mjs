@@ -47,9 +47,9 @@ test("perfil low-end: buffer/teto menores, sem blur/animacao", () => {
 test("capas lazy/async com srcset; SW revisita sem baixar de novo", () => {
   assert.match(app, /loading="lazy" decoding="async"/);
   assert.match(app, /srcset="\$\{esc\(tmdbPoster\(item, "w185"\)\)\}/);
-  assert.match(sw, /maxflix-v94-otimizacao/);
+  assert.match(sw, /maxflix-v9[4-9]-/);
   assert.match(sw, /stale-while-revalidate/);
-  assert.match(html, /otimizacao1/);
+  assert.match(html, /(otimizacao1|setinhas1|buscasite1)/);
   assert.match(html, /fonts\.gstatic\.com/);
 });
 
