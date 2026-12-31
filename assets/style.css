@@ -1348,6 +1348,7 @@ html.low-end .tv-controls{backdrop-filter:none}
 .install-steps li::marker{color:var(--red2,#ff4055);font-weight:800}
 .install-browser{margin-bottom:18px}
 .install-grid article p{color:var(--muted);line-height:1.55}
+.install-grid .download-top{display:inline-block;margin:10px 0 2px}
 .plan-pix-note{margin:0 0 14px;line-height:1.55}
 .home-faq{margin-top:44px}
 .home-faq .faq details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 20px;margin-bottom:10px}

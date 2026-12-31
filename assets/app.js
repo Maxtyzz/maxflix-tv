@@ -4911,7 +4911,7 @@ function trustSection() {
         <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
         simplesmente para — sem multa e sem pegadinha.</p></article>
       <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
-        <p>APK v1.3.4 para celular/TV e programa Windows v1.0.14, os dois com
+        <p>APK v1.3.4 para celular/TV e programa Windows v1.0.15, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
         <p>Dúvida ou problema de acesso? Fale com uma pessoa no <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a>,
@@ -5025,9 +5025,9 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.14";
+const WIN_VERSION = "1.0.15";
 const WIN_SIZE = "132,2 MB";
-const WIN_SHA256 = "ba980b6ec52de623b0e5e6aec0eb662acbfeded55119d2ef4d7d49013014a9d7";
+const WIN_SHA256 = "2b7197c2fa58177cb097d622a92d4ebf32c5054e2034c9bf368a387eecfe76fa";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
@@ -5065,8 +5065,9 @@ function pageApps() {
     <a class="outline" href="#/cliente">Entrar na minha conta</a></div>
     <div class="steps install-grid">
     <article><h3>Celular Android — APK v1.3.4 · 4,0 MB</h3>
+    <button class="btn download-top" id="apk-btn">Baixar o APK · 4,0 MB</button>
     <ol class="install-steps">
-      <li>Toque em <b>Baixar o APK</b> aqui do site e espere baixar</li>
+      <li>Toque em <b>Baixar o APK</b> logo acima e espere baixar</li>
       <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.4.apk</b>)</li>
       <li>Se o Android pedir permissão de “instalar apps desconhecidos”, permita:
       é o aviso normal de aplicativo baixado fora da Play Store</li>
@@ -5075,12 +5076,12 @@ function pageApps() {
     </ol>
     <p>Quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro,
     sem voltar ao site baixar.</p>
-    <button class="btn" id="apk-btn">Baixar o APK · 4,0 MB</button>
     <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.4.apk · versão 1.3.4 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
     <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.4 · 4,0 MB</h3>
+    <button class="btn download-top" id="apk-btn-tv">Baixar o APK · 4,0 MB</button>
     <ol class="install-steps">
       <li>Na TV, abra o navegador e entre neste site, na guia <b>Download</b></li>
-      <li>Baixe o APK e toque no arquivo para instalar; permita “instalar apps
+      <li>Toque em <b>Baixar o APK</b> logo acima e depois toque no arquivo para instalar; permita “instalar apps
       desconhecidos” se a TV pedir (aviso normal fora da loja da TV)</li>
       <li>Se o navegador da TV não baixar, baixe no celular e passe o arquivo
       pra TV por pendrive, depois abra o arquivo na TV</li>
@@ -5091,8 +5092,9 @@ function pageApps() {
     <b>Celular</b> ou <b>TV</b> na primeira abertura.</p>
     <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.4.apk · versão 1.3.4 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
     <article><h3>Windows 10/11 (PC) — v${WIN_VERSION} · ${WIN_SIZE}</h3>
+    <a class="btn download-top" href="${WIN_URL}">Baixar para Windows · ${WIN_SIZE}</a>
     <ol class="install-steps">
-      <li>Toque em <b>Baixar para Windows</b> e espere o instalador baixar</li>
+      <li>Toque em <b>Baixar para Windows</b> logo acima e espere o instalador baixar</li>
       <li>Abra o arquivo <b>MaxFlix-TV-Setup.exe</b></li>
       <li>Se o Windows mostrar a tela azul de “aplicativo não reconhecido”
       (SmartScreen), não é vírus: é porque o programa ainda não tem assinatura
@@ -5105,15 +5107,14 @@ function pageApps() {
     <p>Player nativo: toca canal, filme e série direto do computador, igual ao
     APK. Quando sair versão nova, o próprio aplicativo avisa e atualiza por
     dentro, sem voltar ao site baixar.</p>
-    <a class="btn" href="${WIN_URL}">Baixar para Windows · ${WIN_SIZE}</a>
     <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Instalador MaxFlix-TV-Setup.exe · versão ${WIN_VERSION} · ${WIN_SIZE} · SHA-256: ${WIN_SHA256}</p></details></article>
     <article><h3>Android sem APK (Chrome)</h3>
+    <button class="btn download-top" id="install-btn" hidden>Instalar o app</button>
     <ol class="install-steps">
-      <li>Toque em <b>Instalar o app</b> abaixo, se o botão aparecer</li>
+      <li>Toque em <b>Instalar o app</b> logo acima, se o botão aparecer</li>
       <li>Se não aparecer, abra o menu ⋮ do Chrome</li>
       <li>Toque em <b>Instalar aplicativo</b> e confirme</li>
-    </ol>
-    <button class="btn" id="install-btn" hidden>Instalar o app</button></article>
+    </ol></article>
     <article><h3>iPhone (Safari)</h3>
     <ol class="install-steps">
       <li>Abra este site no Safari</li>
@@ -9142,6 +9143,7 @@ async function render() {
   else if (r === "como-funciona") app.innerHTML = pageComo();
   else if (r === "aplicativos" || r === "download") { app.innerHTML = pageApps();
     const apk = $("#apk-btn"); if (apk) apk.onclick = () => downloadApk(apk);
+    const apkTv = $("#apk-btn-tv"); if (apkTv) apkTv.onclick = () => downloadApk(apkTv);
     const ext = $("#ext-btn"); if (ext) ext.onclick = () => downloadExtension(ext);
     pingExtension(); // detecta na hora, sem recarregar a pagina
     document.addEventListener("maxflix-extension", () => {
