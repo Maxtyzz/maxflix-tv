@@ -3747,7 +3747,7 @@ function pageInicio() {
         <span class="home-quick-ico" aria-hidden="true">↓</span>
         <div><div class="eyebrow">Aplicativo</div><h2>Baixe o APK da MaxFlix</h2>
         <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p></div>
-        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.2.9</button>
+        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.0</button>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
       <article class="home-quick-card home-quick-windows" data-app-download>
@@ -3897,8 +3897,8 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.2.9.apk";
-const APK_SHA256 = "bf5f946464dc0f8ece1a9c16ebb0f519373bdc2135780a74203d1a5736d283b6";
+const APK_FILE = "MaxFlix-TV-1.3.0.apk";
+const APK_SHA256 = "da4c22e284716b3b61e7fc9e7d6bcb42d4cfbced90702f124c0ba76f0b41c008";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -3926,9 +3926,9 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.6";
-const WIN_SIZE = "132,1 MB";
-const WIN_SHA256 = "e419349e4701d295b7df173564635d736aa300e21a7da9788f3dc7cc8efb5df3";
+const WIN_VERSION = "1.0.7";
+const WIN_SIZE = "132,2 MB";
+const WIN_SHA256 = "b5bb08ace3f22a1ec8c43343af55f13733d9b0d6f56e0c4a76fd23ab25cc1ac2";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
@@ -3956,10 +3956,10 @@ function pageApps() {
     <div class="eyebrow">Aplicativos</div><h2>Baixe o APK ou instale no celular</h2>
     <p>Um APK só para celular e Smart TV Android: na primeira abertura você escolhe Celular (em pé, 9:16) ou TV (deitado, 16:9), e o vídeo sempre abre deitado, com player nativo e a mesma conta e assinatura do site. O site dentro do APK atualiza sozinho — planos, pagamento Pix/cartão e catálogo são os mesmos daqui, sem baixar de novo.</p></div>
     <div class="steps">
-    <article><h3>APK Android + TV (v1.2.9)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
-    <button class="btn" id="apk-btn">Baixar o APK · 3,9 MB</button>
+    <article><h3>APK Android + TV (v1.3.0)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store. Depois, quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro, sem ir ao site baixar.</p>
+    <button class="btn" id="apk-btn">Baixar o APK · 4,0 MB</button>
     <p class="fine">SHA-256: ${APK_SHA256}</p></article>
-    <article><h3>Windows 10/11 (PC) — v${WIN_VERSION}</h3><p>App nativo com player libmpv embutido: toca canal, filme e série direto do computador, igual ao APK, sem o bloqueio do navegador e sem precisar instalar o VLC. Mesma conta e assinatura do site — quem já assina não paga de novo. O app avisa quando sair versão nova.</p>
+    <article><h3>Windows 10/11 (PC) — v${WIN_VERSION}</h3><p>App nativo com player libmpv embutido: toca canal, filme e série direto do computador, igual ao APK, sem o bloqueio do navegador e sem precisar instalar o VLC. Mesma conta e assinatura do site — quem já assina não paga de novo. Quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro, sem ir ao site baixar.</p>
     <a class="btn" href="${WIN_URL}">Baixar para Windows · ${WIN_SIZE}</a>
     <p class="fine">Instalador MaxFlix-TV-Setup.exe · SHA-256: ${WIN_SHA256}</p></article>
     <article><h3>Android sem APK (Chrome)</h3><p>Toque em instalar abaixo. Se o botão não aparecer, abra o menu ⋮ e toque em <b>Instalar aplicativo</b>.</p>
@@ -3992,7 +3992,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem demonstração grátis nos canais demonstrativos, sem cadastro, e teste de 1 hora com cadastro (1 por conta)."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador pelo navegador, a guia Download do site tem os aplicativos; dentro do app desktop/APK não precisa baixar nada. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.2.9) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.0) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço acima da base (mensal acima de R$ 9,99) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -5916,6 +5916,13 @@ async function pageCliente() {
     <a class="outline" href="#/adulto">Área +18</a>
     ${isAdmin() ? '<button class="outline" id="btn-clients">Clientes e revendedores</button>' : ""}
     <button class="outline" id="logout">Sair</button></p>
+    ${nativePlayer() ? `<div class="panel" style="margin-top:18px">
+      <h3 style="margin-top:0">Atualização do aplicativo</h3>
+      <p class="muted">Versão instalada: <b>${esc(nativePlayer().version?.() || "?")}</b>.
+      Quando sair versão nova, o próprio aplicativo avisa e atualiza por aqui,
+      sem precisar ir ao site baixar. Seu login continua o mesmo.</p>
+      <button class="btn" id="btn-check-update">Verificar atualização</button>
+    </div>` : ""}
     ${!isAdmin() && activeSub() && days <= 7 ? `<div class="pay-status wait"><b>Sua assinatura vence em ${days} ${days === 1 ? "dia" : "dias"}.</b> Renove quando quiser; o novo período soma ao que ainda resta.</div>` : ""}
     ${!isAdmin() && !activeSub() && subscription?.expires_at ? `<div class="pay-status bad"><b>Assinatura vencida.</b> Sua conta e histórico estão preservados; renove para liberar de novo.</div>` : ""}
     <div id="pay-history"></div>
@@ -5940,6 +5947,12 @@ async function mountCliente() {
     await supa.auth.signOut(); user = profile = subscription = null; catalog = []; channelCatalog = null; render(); };
   mountPayHistory();
   const br = $("#btn-reseller"); if (br) br.onclick = openReseller;
+  const bu = $("#btn-check-update");
+  if (bu) bu.onclick = () => {
+    const native = nativePlayer();
+    if (native?.checkUpdate) { toast("Conferindo atualização…"); native.checkUpdate(); }
+    else toast("Atualize o aplicativo uma última vez pela guia Download do site para receber as próximas atualizações por dentro do app.");
+  };
   const bc = $("#btn-clients"); if (bc) bc.onclick = openAdminClients;
   document.querySelectorAll("[data-admin-tab]").forEach(b => b.onclick = () => {
     document.querySelectorAll(".admin-tab").forEach(t => t.hidden = t.id !== "admin-tab-" + b.dataset.adminTab);

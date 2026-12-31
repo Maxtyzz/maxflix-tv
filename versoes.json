@@ -1,0 +1,27 @@
+{
+  "atualizado_em": "2026-12-31",
+  "apk": {
+    "version": "1.3.0",
+    "version_code": 15,
+    "file": "MaxFlix-TV-1.3.0.apk",
+    "size": 3968853,
+    "sha256": "da4c22e284716b3b61e7fc9e7d6bcb42d4cfbced90702f124c0ba76f0b41c008",
+    "notes": "Agora o aplicativo avisa e atualiza por dentro, sem ir ao site baixar.",
+    "download": {
+      "type": "parts",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.0.apk.b64.part",
+      "count": 16
+    }
+  },
+  "windows": {
+    "version": "1.0.7",
+    "file": "MaxFlix-TV-Setup.exe",
+    "size": 132152944,
+    "sha256": "b5bb08ace3f22a1ec8c43343af55f13733d9b0d6f56e0c4a76fd23ab25cc1ac2",
+    "notes": "Agora o aplicativo avisa e atualiza por dentro, sem ir ao site baixar.",
+    "download": {
+      "type": "url",
+      "url": "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe"
+    }
+  }
+}
