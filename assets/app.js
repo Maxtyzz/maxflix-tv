@@ -3894,12 +3894,28 @@ function linkEpisodes(videos) {
    "S04E01", "Temporada 4 - Episodio 1"): fonte que declara outro
    episodio nao ganha da fonte certa (era o T4 tocando a T1). */
 function declaredEpisode(st) {
-  const txt = [st?.name, st?.title, st?.description].filter(Boolean).join(" ");
+  const txt = [st?.name, st?.title, st?.description,
+    st?.behaviorHints?.filename].filter(Boolean).join(" ");
   const m = txt.match(/\bT(\d{1,2})\s*EP?(\d{1,3})\b/i)
     || txt.match(/\bS(\d{1,2})E(\d{1,3})\b/i)
-    || txt.match(/temporada\s*(\d{1,2})[^\d]{0,12}epis[oó]dio\s*(\d{1,3})/i);
+    || txt.match(/\b(\d{1,2})x(\d{1,3})\b/)
+    || txt.match(/(?:temporada|season)\s*(\d{1,2})[^\d]{0,12}(?:epis[oó]dio|episode)\s*(\d{1,3})/i);
   return m ? { season: Number(m[1]), episode: Number(m[2]) } : null;
 }
+/* Numeros absolutos do episodio vindos dos ids vinculados
+   (T4E1 = absoluto 51 no id :1:51): fonte que declara o absoluto
+   esta certa, nao e outro episodio. */
+function absoluteEpisodes(ids, want) {
+  return [...new Set((ids || []).map(id => {
+    const m = String(id).match(/:(\d{1,2}):(\d{1,3})$/);
+    return m && Number(m[2]) !== want?.episode ? Number(m[2]) : null;
+  }).filter(Boolean))];
+}
+const declaredMatches = (st, want) => {
+  const d = declaredEpisode(st);
+  return !!d && ((d.season === want.season && d.episode === want.episode)
+    || (want.absolute || []).includes(d.episode));
+};
 /* Item autorizado = título presente na lista do assinante (materials).
    Visitante não lê a lista, então nada é liberado para ele aqui. */
 function authorizedItem(item) {
@@ -6178,6 +6194,10 @@ function streamCandidates(streams, opts = {}) {
   const rank = (st) => opts.adult
     ? score(st)
     : streamLangTier(st, opts.anime) * 1000
+      // Fonte que declara o episodio certo na frente da sem
+      // declaracao (a sem declaracao pode ser outro episodio
+      // rotulado errado pelo addon: T4 tocando a T1, 31/12 16:35).
+      + (opts.episode && declaredMatches(st, opts.episode) ? 500 : 0)
       + streamQualityScore(st) * 10 + score(st);
   const seen = new Set();
   const cands = (streams || [])
@@ -6207,13 +6227,22 @@ function streamCandidates(streams, opts = {}) {
     .filter(st => opts.adult || streamLangTier(st, opts.anime) > 0)
     .filter(st => !seen.has(st.url) && seen.add(st.url))
     .sort((a, b) => rank(b) - rank(a));
-  // Fonte que declara outro episodio (T01 EP01 pedido T04 EP01) sai
-  // se houver fonte certa ou sem declaracao; sozinha, continua valendo.
+  // Fonte que declara OUTRO episodio (T01 EP01 pedido T04 EP01)
+  // sai SEMPRE, mesmo sozinha: tocar episodio errado e pior que
+  // nao tocar (dono 31/12 16:35, T4 ainda era a T1 -- a fonte
+  // errada rapida liberava o play antes da certa chegar).
+  // Idem fonte buscada por id de outra temporada mesmo episodio
+  // (_sid :1:1 pedido :4:1). Absoluto declarado (:1:51) vale.
   const want = opts.episode;
   if (want && want.season >= 1 && want.episode >= 1) {
-    const ok = cands.filter(st => { const d = declaredEpisode(st);
-      return !d || (d.season === want.season && d.episode === want.episode); });
-    if (ok.length && ok.length < cands.length) return ok;
+    return cands.filter(st => {
+      const d = declaredEpisode(st);
+      if (d && !declaredMatches(st, want)) return false;
+      const sid = String(st._sid || "").match(/:(\d{1,2}):(\d{1,3})$/);
+      if (sid && Number(sid[1]) !== want.season
+          && Number(sid[2]) === want.episode) return false;
+      return true;
+    });
   }
   return cands;
 }
@@ -6251,9 +6280,15 @@ function firstUsableStreams(jobs, graceMs = 600, opts = {}) {
         const bestTier = opts.adult ? 30 : Math.max(
           ...cands.map((c) => streamLangTier(c, opts.anime)));
         if (!firstAt) firstAt = Date.now();
-        const waitTotal = bestTier >= 30 ? graceMs
+        let waitTotal = bestTier >= 30 ? graceMs
           : bestTier >= 15 ? Math.max(graceMs, 3000)
           : Math.max(graceMs, 6000);
+        // Episodio sem nenhuma fonte declarando o episodio certo:
+        // a rapida sem declaracao pode ser outro episodio; espera
+        // o addon que declara (FenixFlix T04 EP01) antes de liberar.
+        if (opts.episode && !cands.some(c =>
+            declaredMatches(c, opts.episode)))
+          waitTotal = Math.max(waitTotal, 4000);
         const left = Math.max(graceMs,
           waitTotal - (Date.now() - firstAt));
         clearTimeout(graceTimer);
@@ -6459,6 +6494,7 @@ function episodePayloadInfo(ctx, currentId) {
     if (epPlayable(ctx.videos[i])) { prev = ctx.videos[i]; break; }
   return { series_title: ctx.meta?.name || "", current_id: String(cur.id),
     season: cur.season || 0, episode: cur.episode || 0,
+    absolute: absoluteEpisodes(cur.altIds || [cur.id], cur),
     episode_title: cur.title || cur.name || "", label: epLabel(cur),
     has_next: !!next, has_prev: !!prev,
     next_label: epLabel(next), prev_label: epLabel(prev) };
@@ -6514,7 +6550,8 @@ window.MaxFlixNativeEpisodeRequest = async (direction) => {
     if (mySeq !== nativeEpisodeSeq) return;
     const candidates = streamCandidates(streams || [],
       { anime: isAnimeMeta(ctx.meta),
-        episode: target.season ? { season: target.season, episode: target.episode } : null })
+        episode: target.season ? { season: target.season, episode: target.episode,
+          absolute: absoluteEpisodes(target.altIds || [target.id], target) } : null })
       .filter(c => detectStreamFormat(c.url, c.type) !== "embed");
     if (!candidates.length) throw new Error(
       (streams || []).length ? "sem_fonte_tocavel" : "sem_fonte_episodio");
@@ -6545,7 +6582,7 @@ function playStreamCandidates(box, streams,
   const anime = !adult && isAnimeMeta(meta);
   const langOpts = { anime, adult,
     episode: episode?.season ? { season: episode.season,
-      episode: episode.episode } : null };
+      episode: episode.episode, absolute: episode.absolute || [] } : null };
   const candidates = streamCandidates(streams, langOpts);
   // Addon lento que responde depois: fonte PT dele entra na reserva
   // ja ordenada (dublado 1080p leve primeiro), sem reiniciar o que
@@ -7340,14 +7377,15 @@ function bindAddonMetaButtons(rails, addons) {
             || (v.altIds || []).map(String).includes(String(streamId)));
           const ids = [...new Set([String(streamId),
             ...(ep?.altIds || []).map(String)])].slice(0, 6);
-          const epOpt = ep?.season ? { season: ep.season, episode: ep.episode } : null;
+          const epOpt = ep?.season ? { season: ep.season, episode: ep.episode,
+            absolute: absoluteEpisodes(ids, ep) } : null;
           const jobs = donos.flatMap(x => ids.map(sid =>
             addonFetch(x, `/stream/${mtype}/${encodeURIComponent(sid)}.json`,
               null, 15000)
               .then(sd => (sd.streams || [])
                 .filter(st => !isAdultText(
                   (st.name || "") + " " + (st.title || "")))
-                .map(st => ({ ...st, _addon: x.name })))
+                .map(st => ({ ...st, _addon: x.name, _sid: sid })))
               .catch(() => [])));
           const todas = Promise.all(jobs).then(listas => listas.flat());
           const promise = firstUsableStreams(jobs, 600,
