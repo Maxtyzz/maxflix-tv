@@ -8933,6 +8933,60 @@ async function mountAdulto() {
     catch { /* unlock tenta de novo e avisa se falhar */ }
   });
 }
+/* Addons adultos cadastrados na lista geral (Midnight, Porn Tube,
+   OnlyPorn, Hanime, JAV...) tambem entram na area +18 depois do PIN:
+   fora dela continuam filtrados, e aqui so com sessao +18 validada
+   no servidor (heartbeat antes de buscar catalogo e antes do play).
+   Sem isso o dono colocava o addon, ele sumia de Filmes/Series pelo
+   filtro adulto, mas nunca aparecia na area +18 (print 31/12 16:19). */
+async function adultConfigRails(serverRails) {
+  const seen = new Set((serverRails || []).map(x =>
+    [x.addon, x.category, x.type].map(v => String(v || "").toLowerCase()).join("|")));
+  const addons = (await loadAddons()).filter(a =>
+    a.enabled && a.rightsConfirmed &&
+    (isAdmin() || !a.plans?.length || a.plans.includes(subscription?.plan_id)));
+  const perAddon = await Promise.all(addons.map(async (a) => {
+    try {
+      const manifest = await addonCached(addonManifestCache, a.manifestUrl,
+        () => addonFetch(a, "/manifest.json", null, 6000));
+      const catalogs = manifest.catalogs || [];
+      const context = adultAddonContext(a, manifest);
+      const adultAddon = manifest.behaviorHints?.adult === true ||
+        isAdultText(context) || /(hanime|\bjav\b)/i.test(context) ||
+        catalogs.some(c => isAdultText(adultAddonContext(a, manifest, c)));
+      if (!adultAddon) return [];
+      // Hentai/anime e catalogos adultos primeiro: cortar nos 4
+      // primeiros escondia justamente o Hentai do JAV (8o catalogo)
+      // e o Hentai Anime do Midnight (6o).
+      const score = (c) => {
+        const t = adultAddonContext(a, manifest, c);
+        return /(hentai|anime)/i.test(t) ? 0
+          : isAdultText(t) ? 1
+          : /(recent|new|popular|trending|top)/i.test(t) ? 2 : 3;
+      };
+      const cats = [...catalogs].sort((x, y) => score(x) - score(y)).slice(0, 8);
+      const rails = await Promise.all(cats.map(async (c) => {
+        try {
+          const metas = (await addonMetas(a, c, "")).slice(0, 60)
+            .filter(m => m && m.id && m.name)
+            .map(m => ({ id: m.id, name: m.name, poster: m.poster,
+              year: m.releaseInfo || m.year, rating: m.imdbRating,
+              genres: m.genres || [], description: m.description || "",
+              type: c.type }));
+          if (!metas.length) return null;
+          const rail = { addon_id: "config:" + a.manifestUrl,
+            addon: a.name || manifest.name || "Addon +18",
+            category: c.name || c.id, type: c.type, metas };
+          const key = [rail.addon, rail.category, rail.type]
+            .map(v => String(v || "").toLowerCase()).join("|");
+          return seen.has(key) ? null : rail;
+        } catch { return null; }
+      }));
+      return rails.filter(Boolean);
+    } catch { return []; }
+  }));
+  return perAddon.flat();
+}
 async function mountAdultCatalog(box, prefetchedRails = null) {
   box.innerHTML = `<div class="adult-bar"><span class="adult-badge small">+18</span>
       <span class="muted">Área desbloqueada · bloqueia ao sair ou em 5 min sem uso</span>
@@ -8948,32 +9002,40 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
       adultRails = r.rails || [];
     }
   } catch { lockAdult(true); toast("Sessão +18 expirada. Digite o PIN de novo."); render(); return; }
-  const cats = ["Todas", ...new Set(adultRails.map(x => x.category))];
   // Separado (dono 31/12 15:58): porno normal de um lado, hentai/
   // anime do outro, com filtro e secao propria pra cada um.
   // PIN certo libera as duas guias: Hentai e Porn (dono 31/12 16:04).
   const kinds = [["todos", "Todos"], ["hentai", "🔞 Hentai"], ["porno", "🔞 Porn"]];
-  let activeCat = "Todas", query = "",
+  let activeCat = "Todas", query = "", configLoading = true,
     activeKind = ["hentai", "porno"].includes(routeParams().get("tipo"))
       ? routeParams().get("tipo") : "todos";
   const draw = () => {
+    if (!box.isConnected || !$("#adult-rails")) return;
+    const kindRails = adultRails
+      .flatMap(x => ["porno", "hentai"].map(kind => ({ ...x, kind,
+        metas: x.metas.filter(m =>
+          adultKindOf(x.addon, x.category, m.name, m.genres) === kind &&
+          (!query || String(m.name || "").toLowerCase().includes(query))) })))
+      .filter(x => x.metas.length &&
+        (activeKind === "todos" || x.kind === activeKind));
+    // Categoria que nao tem titulo no tipo escolhido sai dos chips e
+    // nao fica selecionada zerando a tela (Hentai + PornTube New no
+    // print dele mostrava "nenhum conteudo" com catalogo carregado).
+    const cats = ["Todas", ...new Set(kindRails.map(x => x.category))];
+    if (!cats.includes(activeCat)) activeCat = "Todas";
     $("#adult-cats").innerHTML = kinds.map(([k, label]) =>
       `<button class="chip ${k === activeKind ? "on" : ""}" data-adult-kind="${k}">${label}</button>`).join("")
       + cats.map(c =>
       `<button class="chip ${c === activeCat ? "on" : ""}" data-adult-cat="${esc(c)}">${esc(c)}</button>`).join("");
     document.querySelectorAll("[data-adult-kind]").forEach(b =>
-      b.onclick = () => { activeKind = b.dataset.adultKind; draw(); });
+      b.onclick = () => { activeKind = b.dataset.adultKind;
+        activeCat = "Todas"; draw(); });
     document.querySelectorAll("[data-adult-cat]").forEach(b =>
       b.onclick = () => { activeCat = b.dataset.adultCat; draw(); });
-    const rails = adultRails
-      .filter(x => activeCat === "Todas" || x.category === activeCat)
-      .flatMap(x => ["porno", "hentai"].map(kind => ({ ...x, kind,
-        metas: x.metas.filter(m =>
-          adultKindOf(x.addon, x.category, m.name, m.genres) === kind &&
-          (!query || String(m.name || "").toLowerCase().includes(query))) })))
-      .filter(x => x.metas.length && (activeKind === "todos" || x.kind === activeKind));
+    const rails = kindRails
+      .filter(x => activeCat === "Todas" || x.category === activeCat);
     const railHtml = (x) =>
-      `<h4>${esc(x.category)}</h4><div class="rail">` + x.metas.map(m =>
+      `<h4>${esc(x.addon)} · ${esc(x.category)}</h4><div class="rail">` + x.metas.map(m =>
         `<button class="poster" title="${esc(m.name || "")}" data-adult-meta="${esc(x.addon_id)}|${esc(x.type)}|${esc(m.id)}">
           <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
           <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
@@ -8985,8 +9047,19 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
           return group.length
             ? `<h3 class="rail-title">${label}</h3>` + group.map(railHtml).join("") : "";
         }).join("")
-      : `<div class="panel"><h3>Nenhum conteúdo +18 autorizado ainda</h3>
-         <p class="muted">O catálogo aparece aqui quando o administrador ativar um addon adulto autorizado no painel.</p></div>`;
+      : configLoading
+        ? `<p class="muted">Carregando catálogos dos addons adultos…</p>`
+        : adultRails.length
+        ? `<div class="panel"><h3>Nenhum título nesse filtro</h3>
+           <p class="muted">O catálogo +18 está carregado; esse filtro/busca é que não achou título.</p>
+           <button class="btn small" data-adult-clear>Limpar filtros</button></div>`
+        : `<div class="panel"><h3>Nenhum conteúdo +18 autorizado ainda</h3>
+           <p class="muted">O catálogo aparece aqui quando o administrador ativar um addon adulto autorizado no painel.</p></div>`;
+    document.querySelector("[data-adult-clear]")?.addEventListener("click", () => {
+      activeKind = "todos"; activeCat = "Todas"; query = "";
+      const s = $("#adult-search"); if (s) s.value = "";
+      draw();
+    });
     document.querySelectorAll("[data-adult-meta]").forEach(b => b.onclick = async () => {
       const [addonId, type, id] = b.dataset.adultMeta.split("|");
       const meta = adultRails.flatMap(x => x.metas).find(m => String(m.id) === id) || {};
@@ -8997,15 +9070,57 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
         <p class="muted">${esc(meta.year || "")}${meta.rating ? " · ★ " + esc(meta.rating) : ""}${(meta.genres || []).length ? " · " + esc(meta.genres.join(", ")) : ""}</p>
         </div>
         ${meta.description ? `<p class="show-overview">${esc(meta.description)}</p>` : ""}
+        <div id="adult-episodes"></div>
         <div class="show-detail-extra"><div id="adult-player"></div></div></div>`);
+      // Serie de addon da lista geral (ex.: Hentai do JAV): lista os
+      // episodios da ficha pra tocar o escolhido, nao o id da serie.
+      if (addonId.startsWith("config:") && type === "series") {
+        const a = (await loadAddons()).find(x =>
+          x.manifestUrl === addonId.slice("config:".length));
+        if (a) try {
+          const d = await addonFetch(a,
+            `/meta/series/${encodeURIComponent(id)}.json`, null, 6000);
+          const videos = (d.meta?.videos || []).filter(v => v.id);
+          const slotEp = $("#adult-episodes");
+          if (videos.length && slotEp) slotEp.innerHTML =
+            `<label class="formfield">Episódio<select id="adult-episode">` +
+            videos.map(v => `<option value="${esc(v.id)}">${esc(
+              [v.season ? "T" + v.season : "", v.episode ? "E" + v.episode : "",
+               v.title || v.name || ""].filter(Boolean).join(" · ") || v.id
+            )}</option>`).join("") + "</select></label>";
+        } catch { /* sem ficha de episodios: play tenta o id direto */ }
+      }
       $("#adult-play").onclick = async () => {
         const slot = $("#adult-player");
         slot.innerHTML = streamLoadingHTML(meta, meta.name,
           "Buscando transmissão autorizada…");
         bindStreamLoadingLogo(slot, meta);
         try {
-          const s = await fn("area-adulta", { action: "stream", session_token: adultToken,
-            addon_id: addonId, type, meta_id: id });
+          let s;
+          if (addonId.startsWith("config:")) {
+            // Addon adulto da lista geral: sessao +18 revalidada no
+            // servidor antes de buscar a fonte, como no catalogo.
+            await fn("area-adulta", { action: "heartbeat",
+              session_token: adultToken });
+            const a = (await loadAddons()).find(x =>
+              x.manifestUrl === addonId.slice("config:".length) &&
+              x.enabled && x.rightsConfirmed);
+            if (!a) throw new Error("addon_not_authorized");
+            const streamId = $("#adult-episode")?.value || id;
+            const data = await addonFetch(a,
+              `/stream/${type}/${encodeURIComponent(streamId)}.json`, null, 8000);
+            const streams = (data.streams || [])
+              .filter(st => /^https:\/\//.test(String(st.url ?? "")) &&
+                !st.drm && !st.infoHash)
+              .slice(0, 20)
+              .map(st => ({ url: st.url, title: st.title || st.name || a.name,
+                behaviorHints: st.behaviorHints ?? null }));
+            if (!streams.length) throw new Error("no_authorized_stream");
+            s = { streams };
+          } else {
+            s = await fn("area-adulta", { action: "stream", session_token: adultToken,
+              addon_id: addonId, type, meta_id: id });
+          }
           playStreamCandidates(slot, s.streams || [{ url: s.url, title: s.title }],
             { onPlaying: armAdultIdle, meta: { ...meta, type }, adult: true });
           armAdultIdle();
@@ -9015,6 +9130,18 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
   };
   $("#adult-search").oninput = (e) => { query = e.target.value.toLowerCase().trim(); draw(); };
   draw();
+  // Catalogos dos addons adultos da lista geral entram atras, sem
+  // segurar a tela: sessao +18 revalidada no servidor antes de buscar.
+  (async () => {
+    try {
+      await fn("area-adulta", { action: "heartbeat", session_token: adultToken });
+      const extra = await adultConfigRails(adultRails);
+      if (extra.length && box.isConnected && adultToken)
+        adultRails = [...adultRails, ...extra];
+    } catch { /* sessao expirada ou addon fora: trilhos do servidor seguem */ }
+    configLoading = false;
+    draw();
+  })();
   // Vídeos incorporados +18: capas só após o PIN (sessão validada no servidor);
   // clicar abre a página interna, que só carrega o iframe com a sessão válida.
   try {
