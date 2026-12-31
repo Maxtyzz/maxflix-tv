@@ -6173,6 +6173,25 @@ async function mountAdminChannels() {
    com autorização confirmada, plano permitido e assinatura ativa validada.
    Sem DRM bypass: só stream HTTPS direto devolvido pelo addon autorizado. */
 let addonsCache = null;
+// Colar 2 manifests de uma vez (espaço/quebra de linha) gravava as duas URLs
+// num campo só e a validação falhava (Hanime+JAV em 31/12). Separa sempre.
+const splitManifestUrls = (text) =>
+  [...new Set(String(text || "").match(/https:\/\/[^\s"'<>]+/g) || [])];
+// Cura registro já gravado com URLs juntas: vira um addon por URL, sem
+// duplicar quem já existe limpo (o registro limpo ganha nome/versão).
+function expandAddonEntries(list) {
+  const byUrl = new Map();
+  for (const a of list || []) {
+    const urls = splitManifestUrls(a?.manifestUrl);
+    if (!urls.length) continue;
+    urls.forEach((url, i) => {
+      const entry = { ...a, manifestUrl: url };
+      const prev = byUrl.get(url);
+      if (!prev || (prev._split && urls.length === 1)) byUrl.set(url, { ...entry, _split: urls.length > 1 && i > 0 });
+    });
+  }
+  return [...byUrl.values()].map(({ _split, ...a }) => a);
+}
 async function loadAddons() {
   if (addonsCache) return addonsCache;
   let list = savedAddons();
@@ -6186,7 +6205,7 @@ async function loadAddons() {
       list = [...byUrl.values()];
     }
   } catch { /* usa local */ }
-  addonsCache = list.map(a => ({ enabled: true, plans: [], blockReason: "",
+  addonsCache = expandAddonEntries(list).map(a => ({ enabled: true, plans: [], blockReason: "",
     availability: "unknown", ...a }));
   return addonsCache;
 }
@@ -7974,23 +7993,32 @@ async function mountCliente() {
   const af = $("#addon-form");
   if (af) af.onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(af);
-    const manifestUrl = String(f.get("manifest_url") || "").trim();
+    const urls = splitManifestUrls(f.get("manifest_url"));
     const status = $("#addon-status");
-    if (!/^https:\/\//.test(manifestUrl)) return toast("Cole a URL HTTPS do manifest.");
-    let name = String(f.get("addon_name") || "").trim(), version = "", validated = false;
-    try { const resp = await fetch(manifestUrl); const m = await resp.json();
-      name = name || m.name || m.id || "Addon"; version = m.version || ""; validated = true; }
-    catch { name = name || "Addon"; }
-    const list = savedAddons().filter(a => a.manifestUrl !== manifestUrl);
-    list.push({ name, version, manifestUrl, rightsConfirmed: f.get("addon_rights") === "on",
-      enabled: true, plans: [], blockReason: "", availability: validated ? "online" : "unknown",
-      lastCheckedAt: new Date().toISOString(), addedAt: new Date().toISOString() });
+    if (!urls.length) return toast("Cole a URL HTTPS do manifest.");
+    const typedName = String(f.get("addon_name") || "").trim();
+    const now = new Date().toISOString();
+    const added = await Promise.all(urls.map(async (manifestUrl) => {
+      let name = urls.length === 1 ? typedName : "", version = "", validated = false;
+      try { const resp = await fetch(manifestUrl); const m = await resp.json();
+        if (!resp.ok || !(m.name || m.id)) throw new Error("manifest inválido");
+        name = name || m.name || m.id || "Addon"; version = m.version || ""; validated = true; }
+      catch { name = name || "Addon"; }
+      return { name, version, manifestUrl, rightsConfirmed: f.get("addon_rights") === "on",
+        enabled: true, plans: [], blockReason: "", availability: validated ? "online" : "unknown",
+        lastCheckedAt: now, addedAt: now, _validated: validated };
+    }));
+    const list = expandAddonEntries(await loadAddons())
+      .filter(a => !urls.includes(a.manifestUrl))
+      .concat(added.map(({ _validated, ...a }) => a));
     addonsCache = null;
     safeSetLocal("maxflix_addons", JSON.stringify(list));
     const { error } = await supa.from("settings")
       .upsert({ key: "addons_config", value: JSON.stringify(list) }, { onConflict: "key" });
-    toast(validated ? `Addon ${name} ${version ? "v"+version+" " : ""}adicionado.`
-                    : "Addon registrado (não consegui validar o manifest daqui).");
+    const ok = added.filter(a => a._validated), bad = added.filter(a => !a._validated);
+    toast((ok.length ? `Addon${ok.length > 1 ? "s" : ""} adicionado${ok.length > 1 ? "s" : ""}: ` +
+        ok.map(a => a.name + (a.version ? " v" + a.version : "")).join(", ") + "." : "") +
+      (bad.length ? ` Registrado sem validar o manifest: ${bad.map(a => a.manifestUrl).join(" · ")}` : ""));
     if (status) status.textContent = error ? " Salvo neste navegador." : " Salvo para o site.";
     render(); };
   const emf = $("#embed-form");
@@ -8037,11 +8065,16 @@ async function mountCliente() {
   const aaf = $("#adult-addon-form");
   if (aaf) aaf.onsubmit = async (e) => { e.preventDefault();
     const f = new FormData(aaf); const st = $("#adult-addon-status");
-    try { const r = await fn("area-adulta", { action: "admin_add",
-        manifest_url: f.get("manifest_url"), name: f.get("addon_name"),
-        license_note: f.get("license_note"), rights_confirmed: f.get("rights") === "on",
-        enabled: f.get("enabled") === "on" });
-      toast("Addon +18 " + r.addon.name + " adicionado.");
+    const urls = splitManifestUrls(f.get("manifest_url"));
+    if (!urls.length) { if (st) st.textContent = " Cole a URL HTTPS do manifest."; return; }
+    try { const names = [];
+      for (const manifest_url of urls) {
+        const r = await fn("area-adulta", { action: "admin_add", manifest_url,
+          name: urls.length === 1 ? f.get("addon_name") : "",
+          license_note: f.get("license_note"), rights_confirmed: f.get("rights") === "on",
+          enabled: f.get("enabled") === "on" });
+        names.push(r.addon.name); }
+      toast("Addon +18 " + names.join(", ") + " adicionado.");
       if (st) st.textContent = " Salvo."; mountAdultAdmin();
     } catch (err) { if (st) st.textContent = " Falhou: " + err.message; } };
   document.querySelectorAll("[data-addon-remove]").forEach(b => b.onclick = async () => {
