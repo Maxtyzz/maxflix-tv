@@ -3896,6 +3896,156 @@ async function tmdbItems(type) {
 }
 const normTitle = (s) => String(s || "").toLowerCase().normalize("NFD")
   .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+/* Animes vinculados (dono 31/12 15:34, Tokyo Revengers): titulo
+   parecido dublado e legendado e o MESMO titulo -- um card so na
+   guia, episodios vinculados e a melhor fonte escolhida entre
+   todos os vinculos (dublado 1080p leve primeiro, regra atual).
+   Temporada repetida (ex.: Temporada 1 com numeracao absoluta
+   1..63 repetindo T2/T3/T4, ou temporada igual a outra) funde na
+   temporada certa, sem apagar fonte: os ids viram altIds. */
+const audioVariantOf = (name) => {
+  const t = normTitle(name);
+  if (/\bdublado\b|\bdub\b/.test(t)) return "dublado";
+  if (/\blegendado\b|\bsub\b/.test(t)) return "legendado";
+  return "";
+};
+function animeBaseTitle(name) {
+  let t = " " + normTitle(name) + " ";
+  t = t.replace(/\b(dublado|legendado|dual audio|audio portugues|portugues|dub|sub)\b/g, " ");
+  t = t.replace(/\b(temporada|season)\s*\d+\b/g, " ");
+  t = t.replace(/\b\d+(st|nd|rd|th) season\b/g, " ");
+  t = t.replace(/\s(19|20)\d{2}\s*$/, " ");
+  return t.replace(/\s+/g, " ").trim();
+}
+const metaLinkYear = (m) => {
+  const y = String(m?.releaseInfo || m?.year || "").match(/(19|20)\d{2}/);
+  return y ? y[0] : "";
+};
+/* Agrupa cards do mesmo titulo vindos de addons/variantes diferentes.
+   Mesmo titulo base e ano compativel (igual ou um sem ano) = um grupo;
+   remake de outro ano fica separado. Primario = melhor card. */
+function linkMetas(entries) {
+  const groups = [];
+  const score = (e) => (/^tt\d+$/.test(String(e.meta.id || "")) ? 3 : 0)
+    + (e.meta.poster ? 2 : 0) + (e.meta.imdbRating ? 1 : 0)
+    + (audioVariantOf(e.meta.name) ? 0 : 2)
+    + (e.addon?.searchOnly ? 0 : 1);
+  for (const e of entries || []) {
+    if (!e?.meta?.name) continue;
+    const base = animeBaseTitle(e.meta.name), year = metaLinkYear(e.meta);
+    if (!base) continue;
+    let g = groups.find(x => x.base === base
+      && (!x.year || !year || x.year === year));
+    if (!g) { g = { base, year, primary: e, alts: [], variants: new Set() };
+      groups.push(g); }
+    if (!g.year && year) g.year = year;
+    const dup = g.alts.some(x => x.addon?.manifestUrl === e.addon?.manifestUrl
+      && String(x.meta.id) === String(e.meta.id));
+    if (!dup) g.alts.push(e);
+    const v = audioVariantOf(e.meta.name); if (v) g.variants.add(v);
+    if (score(e) > score(g.primary)) g.primary = e;
+  }
+  return groups;
+}
+const epTitleKey = (v) => normTitle(v?.title || v?.name || "");
+const epDateMs = (v) => {
+  const t = Date.parse(v?.released || v?.firstAired || "");
+  return Number.isFinite(t) ? t : null;
+};
+/* Funde episodios repetidos: mesmo T:E de vinculos diferentes,
+   temporada igual a outra (titulos iguais) e numeracao absoluta
+   na Temporada 1 repetindo as seguintes (datas/titulos conferem).
+   Nada some: todo id vira altIds p/ buscar fonte em todos. */
+function linkEpisodes(videos) {
+  let list = (videos || []).filter(v => v && v.id)
+    .map(v => ({ ...v, altIds: [...new Set([String(v.id),
+      ...(v.altIds || []).map(String)])] }));
+  const mergeInto = (keep, drop) => {
+    keep.altIds = [...new Set([...keep.altIds, ...drop.altIds])];
+    if (!epTitleKey(keep) && epTitleKey(drop)) keep.title = drop.title || drop.name;
+    if (!keep.thumbnail && drop.thumbnail) keep.thumbnail = drop.thumbnail;
+    if (!keep.released && drop.released) keep.released = drop.released;
+    return keep;
+  };
+  // Temporada repetida: titulos iguais nos mesmos episodios.
+  const seasonsOf = () => [...new Set(list.map(v => v.season || 0))]
+    .filter(x => x >= 1).sort((a, b) => a - b);
+  for (const hi of seasonsOf()) for (const lo of seasonsOf()) {
+    if (lo >= hi) continue;
+    const a = list.filter(v => v.season === lo), b = list.filter(v => v.season === hi);
+    if (!a.length || !b.length) continue;
+    const byEp = new Map(a.map(v => [v.episode, v]));
+    const pairs = b.filter(v => byEp.has(v.episode)
+      && epTitleKey(v) && epTitleKey(v) === epTitleKey(byEp.get(v.episode)));
+    if (pairs.length >= 3 && pairs.length >= Math.min(a.length, b.length) * 0.8) {
+      pairs.forEach(v => mergeInto(byEp.get(v.episode), v));
+      const drop = new Set(pairs);
+      list = list.filter(v => !drop.has(v));
+    }
+  }
+  // Numeracao absoluta na primeira temporada (Tokyo Revengers no
+  // Filmes: T1 com 63 eps = 24+13+13+13, repetindo T2/T3/T4).
+  const seasons = seasonsOf();
+  if (seasons.length >= 2) {
+    const first = seasons[0], rest = seasons.slice(1);
+    const firstEps = list.filter(v => v.season === first);
+    const restCount = rest.reduce((n, sn) =>
+      n + list.filter(v => v.season === sn).length, 0);
+    const proper = firstEps.length - restCount;
+    if (proper >= 1 && firstEps.length > proper) {
+      const byKey = new Map(list.map(v => [v.season + ":" + v.episode, v]));
+      const moves = [];
+      let offset = proper, checked = 0, matched = 0;
+      for (const sn of rest) {
+        const eps = list.filter(v => v.season === sn)
+          .sort((x, y) => (x.episode || 0) - (y.episode || 0));
+        for (const ep of eps) {
+          const abs = byKey.get(first + ":" + (offset + (ep.episode || 0)));
+          if (!abs) continue;
+          checked++;
+          const sameTitle = epTitleKey(abs) && epTitleKey(abs) === epTitleKey(ep);
+          const da = epDateMs(abs), db = epDateMs(ep);
+          const sameDate = da && db && Math.abs(da - db) <= 3 * 864e5;
+          if (sameTitle || sameDate) matched++;
+          moves.push([abs, ep]);
+        }
+        offset += eps.length;
+      }
+      if (checked >= 3 && matched >= checked * 0.6) {
+        const drop = new Set();
+        moves.forEach(([abs, ep]) => { mergeInto(ep, abs); drop.add(abs); });
+        list = list.filter(v => !drop.has(v));
+      }
+    }
+  }
+  // Mesmo temporada:episodio de vinculos diferentes = um episodio so.
+  const byKey = new Map();
+  for (const v of list) {
+    const k = (v.season || 0) + ":" + (v.episode || 0) + ":"
+      + ((v.season || v.episode) ? "" : String(v.id));
+    const old = byKey.get(k);
+    if (!old) { byKey.set(k, v); continue; }
+    const better = (x) => (epTitleKey(x) ? 2 : 0) + (x.thumbnail ? 1 : 0)
+      + (x.released ? 1 : 0)
+      + (new RegExp(":" + (x.season || 0) + ":" + (x.episode || 0) + "$")
+          .test(String(x.id)) ? 2 : 0);
+    if (better(v) > better(old)) { mergeInto(v, old); byKey.set(k, v); }
+    else mergeInto(old, v);
+  }
+  return [...byKey.values()].sort((a, b) =>
+    ((a.season || 9999) - (b.season || 9999))
+    || ((a.episode || 0) - (b.episode || 0)));
+}
+/* Temporada/episodio declarado no nome da fonte ("T04 EP01",
+   "S04E01", "Temporada 4 - Episodio 1"): fonte que declara outro
+   episodio nao ganha da fonte certa (era o T4 tocando a T1). */
+function declaredEpisode(st) {
+  const txt = [st?.name, st?.title, st?.description].filter(Boolean).join(" ");
+  const m = txt.match(/\bT(\d{1,2})\s*EP?(\d{1,3})\b/i)
+    || txt.match(/\bS(\d{1,2})E(\d{1,3})\b/i)
+    || txt.match(/temporada\s*(\d{1,2})[^\d]{0,12}epis[oó]dio\s*(\d{1,3})/i);
+  return m ? { season: Number(m[1]), episode: Number(m[2]) } : null;
+}
 /* Item autorizado = título presente na lista do assinante (materials).
    Visitante não lê a lista, então nada é liberado para ele aqui. */
 function authorizedItem(item) {
@@ -6050,11 +6200,14 @@ async function addonFetch(a, path, signal, timeoutMs = 8000) {
    nenhuma tocar, mostra o motivo na tela. Sem DRM bypass: fonte com DRM,
    torrent (infoHash) ou que exige cabeçalhos especiais (proxyHeaders, que o
    navegador não pode enviar) vai para o fim da fila. */
-/* Idioma da fonte (ordem do dono 31/12 14:10-14:13): filme/serie
-   SO em portugues -- dublado PT-BR primeiro, legendado PT-BR
-   depois; sem fonte PT nao toca em espanhol/ingles, mostra aviso.
-   Anime: dublado PT vale, e audio japones/ingles vale COM legenda
-   PT; sem legenda PT nao toca. Sinais reais das fontes: bandeira
+/* Idioma da fonte (ordem do dono 31/12 14:10-14:13, revista
+   31/12 15:38): portugues SEMPRE primeiro -- dublado PT-BR,
+   legendado PT-BR, catalogo BR. So quando NAO tem portugues e
+   que toca ingles/espanhol, com legenda PT ligada quando a
+   fonte traz faixa PT (embutida ou externa). Titulo que ja tem
+   fonte em portugues nunca cai pro ingles. Anime igual: dublado
+   PT e japones/ingles com legenda PT na frente; sem PT, ingles/
+   espanhol de reserva. Sinais reais das fontes: bandeira
    (NoTorrent manda 🇵🇹/🇲🇽/🌐), "Audio Portugues/Latino/Original",
    dublado/legendado, faixa de legenda pt e addon brasileiro
    (catalogo PT: Fenix/Filmes, Frost, Pleiades, AnimesFHD, Brazuca,
@@ -6090,11 +6243,16 @@ function streamLangTier(st, anime = false) {
   const ptSub = /legendado|legenda[^\n]{0,24}(portugu|pt[-_ ]?br|\bpt\b)|sub[^\n]{0,16}(portugu|pt[-_ ]?br|\bpor\b)/i.test(txt)
     || subLangs.some(isPtLang);
   if (ptAudio) return 30;
-  if (ptSub) return 20;
-  const foreign = /🇲🇽|🇪🇸|🇺🇸|🇬🇧|🇹🇷|audio latino|latino|castellano|espa[nñ]ol|original audio|english|ingl[eê]s|t[üu]rk|hindi|tamil|telugu|italiano|fran[cç]ais|deutsch/i.test(txt);
-  if (BR_ADDON.test(addon) && !foreign) return 15; // catalogo PT sem sinal: abaixo do legendado PT explicito (rip BR sem sinal pode vir com marca de outro site)
-  if (anime && ptSub) return 20;
-  return 0; // sem portugues comprovado: nao toca
+  if (ptSub) return 20; // inclui ingles/espanhol/japones COM legenda PT
+  const enEs = /🇲🇽|🇪🇸|🇺🇸|🇬🇧|audio latino|latino|castellano|espa[nñ]ol|original audio|english|ingl[eê]s/i.test(txt);
+  const other = /🇹🇷|t[üu]rk|hindi|tamil|telugu|italiano|fran[cç]ais|deutsch|japon[eê]s|japanese/i.test(txt);
+  if (BR_ADDON.test(addon) && !enEs && !other) return 15; // catalogo PT sem sinal: abaixo do legendado PT explicito (rip BR sem sinal pode vir com marca de outro site)
+  // Reserva (dono 31/12 15:38): sem portugues, ingles/espanhol
+  // toca -- sempre abaixo de qualquer fonte PT, e o play espera
+  // o addon PT lento antes de liberar so com reserva.
+  if (enEs) return 10;
+  if (other) return 0; // turco/hindi/japones cru etc.: fora
+  return 5; // sem sinal de idioma (addon gringo): provavel ingles original, ultima reserva
 }
 function streamQualityScore(st) {
   const txt = [st.name, st.title, st.description].filter(Boolean).join(" \n ");
@@ -6144,7 +6302,7 @@ function streamCandidates(streams, opts = {}) {
     : streamLangTier(st, opts.anime) * 1000
       + streamQualityScore(st) * 10 + score(st);
   const seen = new Set();
-  return (streams || [])
+  const cands = (streams || [])
     // Fonte embed pode vir em url, embed_url ou externalUrl (Stremio:
     // pagina oficial do fornecedor) -- so entra se for incorporacao
     // oficial valida; pagina comum continua fora.
@@ -6165,22 +6323,33 @@ function streamCandidates(streams, opts = {}) {
         && !st.drm && !st.infoHash)
     // Nunca fonte com marca d'agua/propaganda de outro site.
     .filter(st => !streamWatermarked(st))
-    // SO portugues (filme/serie) ou anime com legenda PT: fonte em
-    // espanhol/ingles/sem sinal PT fica fora, mesmo tocavel.
+    // Portugues primeiro; ingles/espanhol so de reserva quando nao
+    // tem PT (tier menor nunca passa na frente). Outro idioma
+    // declarado (turco/hindi/japones cru) fica fora.
     .filter(st => opts.adult || streamLangTier(st, opts.anime) > 0)
     .filter(st => !seen.has(st.url) && seen.add(st.url))
     .sort((a, b) => rank(b) - rank(a));
+  // Fonte que declara outro episodio (T01 EP01 pedido T04 EP01) sai
+  // se houver fonte certa ou sem declaracao; sozinha, continua valendo.
+  const want = opts.episode;
+  if (want && want.season >= 1 && want.episode >= 1) {
+    const ok = cands.filter(st => { const d = declaredEpisode(st);
+      return !d || (d.season === want.season && d.episode === want.episode); });
+    if (ok.length && ok.length < cands.length) return ok;
+  }
+  return cands;
 }
 /* Leitura rapida das fontes (pedido dele 30/12 22:42: "ler + rapido"):
    o primeiro addon com fonte EM PORTUGUES libera o play apos
-   carencia curta; fonte so em espanhol/ingles nao libera nada --
-   espera os outros addons (o PT costuma ser o lento) e, se nenhum
-   trouxer portugues, devolve o que houver p/ tela mostrar o aviso
-   de sem fonte PT. Lentos entram depois como reserva (moreStreams). */
+   carencia curta. Fonte so em ingles/espanhol (reserva, dono
+   31/12 15:38) NAO libera na hora: espera mais o addon PT lento
+   (o portugues costuma ser o lento) e so libera a reserva se
+   nenhum portugues aparecer na janela. Lentos entram depois
+   como reserva (moreStreams). */
 function firstUsableStreams(jobs, graceMs = 600, opts = {}) {
   return new Promise((resolve) => {
     const arrived = new Array(jobs.length).fill(null);
-    let settled = 0, graceTimer = null, done = false, waitingDub = false;
+    let settled = 0, graceTimer = null, done = false, firstAt = 0;
     const finish = () => { if (done) return; done = true;
       clearTimeout(graceTimer);
       resolve(arrived.filter(Boolean).flat()); };
@@ -6197,18 +6366,20 @@ function firstUsableStreams(jobs, graceMs = 600, opts = {}) {
         // Fonte limpa dublado PT explicito (tier 30) libera rapido.
         // So catalogo BR/legendado ate agora: espera mais um pouco o
         // addon lento com dublado limpo (era a fonte de antes; a
-        // rapida de catalogo veio com marca de outro site).
+        // rapida de catalogo veio com marca de outro site). So
+        // reserva ingles/espanhol: espera ainda mais o portugues
+        // antes de liberar -- titulo com PT nunca toca em ingles
+        // so porque o addon gringo respondeu primeiro.
         const bestTier = opts.adult ? 30 : Math.max(
           ...cands.map((c) => streamLangTier(c, opts.anime)));
-        if (bestTier >= 30) {
-          if (!graceTimer || waitingDub) {
-            clearTimeout(graceTimer); waitingDub = false;
-            graceTimer = setTimeout(finish, graceMs);
-          }
-        } else if (!graceTimer) {
-          waitingDub = true;
-          graceTimer = setTimeout(finish, Math.max(graceMs, 3000));
-        }
+        if (!firstAt) firstAt = Date.now();
+        const waitTotal = bestTier >= 30 ? graceMs
+          : bestTier >= 15 ? Math.max(graceMs, 3000)
+          : Math.max(graceMs, 6000);
+        const left = Math.max(graceMs,
+          waitTotal - (Date.now() - firstAt));
+        clearTimeout(graceTimer);
+        graceTimer = setTimeout(finish, left);
       }));
   });
 }
@@ -6305,10 +6476,12 @@ function watchEntry(watch) {
   // mudam, ex. "The Big Bang Theory" x "Big Bang: A Teoria"): a
   // posicao salva vale pelo streamId do episodio, nao so pela chave
   // do card -- trocar de fonte/catalogo nao volta pro inicio.
+  const ids = new Set([watch.streamId, ...(watch.altIds || [])]
+    .filter(Boolean).map(String));
   const matches = Object.values(store).filter(e => e && (
     e.key === watch.key
-    || (watch.streamId && e.streamId
-        && String(e.streamId) === String(watch.streamId))));
+    || (e.streamId && ids.has(String(e.streamId)))
+    || (e.altIds || []).some(x => ids.has(String(x)))));
   if (!matches.length) return null;
   matches.sort((a, b) => resumeSeconds(b) - resumeSeconds(a)
     || (b.updated || 0) - (a.updated || 0));
@@ -6428,7 +6601,16 @@ function buildAddonNativePayload(candidates, meta, episode, watch = null) {
     sources: candidates.map((c) => ({ url: c.url,
       type: detectStreamFormat(c.url),
       referer: c.behaviorHints?.proxyHeaders?.request?.Referer || "",
-      user_agent: c.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "" })) };
+      user_agent: c.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "",
+      // Legenda externa do addon, PT primeiro: fonte de reserva
+      // em ingles/espanhol toca com legenda em portugues quando
+      // o addon traz a faixa (dono 31/12 15:38).
+      subtitles: [...(c.subtitles || [])]
+        .filter(s => /^https?:\/\//.test(s.url || ""))
+        .sort((x, y) => (isPtLang(y.lang || y.language) ? 1 : 0)
+          - (isPtLang(x.lang || x.language) ? 1 : 0))
+        .map(s => ({ url: s.url,
+          lang: String(s.lang || s.language || "") })) })) };
 }
 if (typeof window !== "undefined")
 window.MaxFlixNativeEpisodeRequest = async (direction) => {
@@ -6452,16 +6634,18 @@ window.MaxFlixNativeEpisodeRequest = async (direction) => {
     const streams = await ctx.fetchStreams(target.id);
     if (mySeq !== nativeEpisodeSeq) return;
     const candidates = streamCandidates(streams || [],
-      { anime: isAnimeMeta(ctx.meta) })
+      { anime: isAnimeMeta(ctx.meta),
+        episode: target.season ? { season: target.season, episode: target.episode } : null })
       .filter(c => detectStreamFormat(c.url, c.type) !== "embed");
     if (!candidates.length) throw new Error(
-      (streams || []).length ? "sem_fonte_portugues" : "sem_fonte_episodio");
+      (streams || []).length ? "sem_fonte_tocavel" : "sem_fonte_episodio");
     ctx.currentId = target.id;
     const episode = episodePayloadInfo(ctx, target.id);
     const watch = { key: `${ctx.meta?.type || "series"}:${ctx.meta?.id || ""}:${target.id}`,
       title: ctx.meta?.name || "", label: episode?.label || "",
       poster: ctx.meta?.poster || "", type: ctx.meta?.type || "series",
       metaId: ctx.meta?.id || "", streamId: String(target.id),
+      altIds: target.altIds || [String(target.id)],
       manifestUrl: ctx.manifestUrl || "" };
     currentNativeWatch = watch;
     const payload = buildAddonNativePayload(candidates, ctx.meta, episode, watch);
@@ -6480,7 +6664,9 @@ function playStreamCandidates(box, streams,
     { onPlaying, meta = null, moreStreams = null, episode = null,
       watch = null, adult = false } = {}) {
   const anime = !adult && isAnimeMeta(meta);
-  const langOpts = { anime, adult };
+  const langOpts = { anime, adult,
+    episode: episode?.season ? { season: episode.season,
+      episode: episode.episode } : null };
   const candidates = streamCandidates(streams, langOpts);
   // Addon lento que responde depois: fonte PT dele entra na reserva
   // ja ordenada (dublado 1080p leve primeiro), sem reiniciar o que
@@ -6497,11 +6683,8 @@ function playStreamCandidates(box, streams,
     candidates.push(...merged);
   }).catch(() => {}).then(() => { morePending = false; });
   if (!candidates.length) {
-    box.innerHTML = (streams || []).length && !adult
-      ? `<p class='muted cine-player-msg'>${anime
-          ? "Este anime ainda não tem fonte com legenda em português. Não tocamos sem legenda PT."
-          : "Este título ainda não tem fonte em português (dublado ou legendado PT-BR). Não tocamos em espanhol ou inglês."}</p>`
-      : "<p class='muted cine-player-msg'>Nenhuma transmissão direta autorizada para este título agora. Tente de novo em alguns minutos ou escolha outro título.</p>";
+    box.innerHTML =
+      "<p class='muted cine-player-msg'>Nenhuma transmissão direta autorizada para este título agora. Tente de novo em alguns minutos ou escolha outro título.</p>";
     return;
   }
   const native = nativePlayer();
@@ -6584,6 +6767,19 @@ function playStreamCandidates(box, streams,
       ${streamLoadingHTML(meta, stream.title || stream.name)}
       <button class="outline small fs-toggle" data-stream-fs aria-label="Tela cheia / diminuir tela" style="display:block;margin-left:auto">⛶ Tela cheia</button>`;
     const v = box.querySelector("video");
+    // Legenda externa PT do addon ligada por padrao: fonte de
+    // reserva em ingles/espanhol toca legendada em portugues
+    // quando o addon traz a faixa (dono 31/12 15:38).
+    const ptExtSub = (stream.subtitles || []).find(s =>
+      isPtLang(s.lang || s.language) && /^https?:\/\//.test(s.url || ""));
+    if (ptExtSub) {
+      const tr = document.createElement("track");
+      tr.kind = "subtitles"; tr.srclang = "pt";
+      tr.label = "Português"; tr.src = ptExtSub.url; tr.default = true;
+      v.appendChild(tr);
+      tr.addEventListener("load", () => {
+        if (tr.track) tr.track.mode = "showing"; });
+    }
     bindVideoProgress(v, watch);
     const isEmbed = detectStreamFormat(stream.url, stream.type) === "embed";
     if (!isEmbed) mountSeekBar(v); // embed: controles do fornecedor
@@ -6784,9 +6980,36 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
   const rails = $("#addon-rails");
   const parts = new Array(addons.length).fill("");
   let done = 0;
+  // Guia Animes e busca: titulo parecido dublado/legendado e o mesmo
+  // titulo de varios addons viram UM card vinculado (dono 15:34).
+  const mergeMode = anime || searching;
+  const linkedEntries = [];
+  const linkedHtml = () => {
+    const groups = linkMetas(linkedEntries);
+    if (!groups.length) return "";
+    const ordered = sort === "pop" ? groups
+      : sortMetas(groups.map(g => g.primary.meta), sort)
+          .map(m => groups.find(g => g.primary.meta === m));
+    return `<div class="show-grid">` + ordered.map(g => {
+      const e = g.primary, m = e.meta, a = e.addon;
+      const cleanName = String(m.name || "").replace(/\s*[-–(]\s*(dublado|legendado|dual\s*áudio)[)]?\s*$/i, "");
+      const variant = g.variants.size > 1 ? "Dublado + Legendado"
+        : g.variants.has("dublado") ? "Dublado"
+        : g.variants.has("legendado") ? "Legendado" : "";
+      const alts = g.alts.filter(x => !(x.addon.manifestUrl === a.manifestUrl
+        && String(x.meta.id) === String(m.id)));
+      return `<button class="poster" title="${esc(cleanName)}" data-addon-meta="${esc(a.manifestUrl)}|${esc(e.type)}|${esc(m.id)}"${
+        alts.length ? ` data-alt-metas="${esc(encodeURIComponent(JSON.stringify(
+          alts.map(x => ({ u: x.addon.manifestUrl, t: x.type, id: x.meta.id }))))) }"` : ""}>
+        <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="Capa de ${esc(cleanName)}" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(cleanName)}</span>`}</div>
+        <div class="poster-meta"><b>${esc(cleanName || "Sem título")}</b>
+        <small>${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}${variant ? " · " + variant : ""}</small></div>
+        ${!a.searchOnly && addonBlockReason(a) ? '<span class="lock">🔒</span>' : ""}</button>`;
+    }).join("") + "</div>";
+  };
   const render = () => {
     if (seq !== addonCatalogSeq || !rails.isConnected) return;
-    const html = parts.join("");
+    const html = mergeMode ? linkedHtml() : parts.join("");
     rails.innerHTML = html || (done < addons.length
       ? `<p class="muted">${searching ? "Pesquisando…" : "Carregando catálogos…"}</p>`
       : searching
@@ -6847,6 +7070,10 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
         // Ordena ANTES de cortar: melhor nota/recente de verdade na frente.
         metas = sortMetas(metas, sort).slice(0, searching || genreMode ? 60 : 30);
         if (!metas.length) return;
+        if (mergeMode) {
+          metas.forEach(m => linkedEntries.push({ addon: a, type: c.type, meta: m }));
+          render(); return;
+        }
         sub[ci] = `<h4>${esc(a.name)}${searching ? "" : genreMode ? " · " + esc(genreLabel) : " · " + esc(c.name || c.id)}</h4><div class="${searching || genreMode ? "show-grid" : "rail"}">` +
           metas.map(m => `<button class="poster" title="${esc(m.name || "")}" data-addon-meta="${esc(a.manifestUrl)}|${esc(c.type)}|${esc(m.id)}">
             <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
@@ -6998,7 +7225,24 @@ function bindAddonMetaButtons(rails, addons) {
         document.querySelector("#modal")?.close();
         return toast("Este título não entra no perfil infantil (até " + kidsAgeLabel(kidsMaxAge()) + ").");
       }
-      const videos = m.videos || [];
+      // Titulos vinculados (dublado/legendado, outros addons): busca a
+      // ficha deles tambem e funde os episodios num so, com altIds
+      // p/ escolher a melhor fonte entre todos (dono 15:34).
+      let altMetas = [];
+      try {
+        const alts = JSON.parse(decodeURIComponent(b.dataset.altMetas || "[]"));
+        altMetas = (await Promise.all(alts.slice(0, 6).map(async (x) => {
+          const xa = addons.find(y => y.manifestUrl === x.u)
+            || { manifestUrl: x.u, name: "" };
+          try {
+            const d = await addonFetch(xa,
+              `/meta/${x.t || mtype}/${encodeURIComponent(x.id)}.json`, null, 5000);
+            return d.meta || null;
+          } catch { return null; }
+        }))).filter(Boolean);
+      } catch { altMetas = []; }
+      const videos = linkEpisodes([...(m.videos || []),
+        ...altMetas.flatMap(x => x.videos || [])]);
       const seasons = [...new Set(videos.map(v => v.season).filter(Boolean))].sort((x, y) => x - y);
       const reason = a.searchOnly ? "" : addonBlockReason(a);
       const trailer = (m.trailers || []).find(t => t && (t.source || t.url));
@@ -7049,7 +7293,7 @@ function bindAddonMetaButtons(rails, addons) {
             ${(() => {
               // Temporadas de vidro: clica abre só os episódios dela,
               // clica de novo fecha; abrir outra fecha a anterior.
-              const epBtn = v => `<button class="episode-row" data-addon-stream="${esc(v.id)}"
+              const epBtn = v => `<button class="episode-row" data-addon-stream="${esc(v.id)}" data-alt-ids="${esc(encodeURIComponent(JSON.stringify(v.altIds || [v.id])))}"
                   data-ep-name="${esc(normTitle((v.title || v.name || "") + " " + (v.episode || "")))}"
                   ${reason || epUpcoming(v) ? "disabled" : ""}>
                 ${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
@@ -7072,7 +7316,7 @@ function bindAddonMetaButtons(rails, addons) {
             })()}
           </aside>` : ""}
         </div>
-        <div id="cine-cast-slot">${castSectionHtml(normalizeCast(m))}</div>
+        <div id="cine-cast-slot">${castSectionHtml(normalizeCast({ cast: [...normalizeCast(m), ...altMetas.flatMap(x => normalizeCast(x))] }))}</div>
         <div id="addon-player" class="cine-player" hidden>
           <button type="button" class="cine-player-back" data-cine-back
             aria-label="Voltar para as informações">‹ Voltar</button>
@@ -7135,19 +7379,27 @@ function bindAddonMetaButtons(rails, addons) {
           const donos = [...new Map(
             [a, ...liberados].filter(x => liberados.includes(x))
               .map(x => [x.manifestUrl, x])).values()];
-          const jobs = donos.map(x =>
-            addonFetch(x, `/stream/${mtype}/${encodeURIComponent(streamId)}.json`,
+          // Episodio vinculado: busca fonte de TODOS os ids (dublado,
+          // legendado, numeracao absoluta) em todos os addons; a
+          // melhor ganha no streamCandidates (dublado 1080p leve).
+          const ep = videos.find(v => String(v.id) === String(streamId)
+            || (v.altIds || []).map(String).includes(String(streamId)));
+          const ids = [...new Set([String(streamId),
+            ...(ep?.altIds || []).map(String)])].slice(0, 6);
+          const epOpt = ep?.season ? { season: ep.season, episode: ep.episode } : null;
+          const jobs = donos.flatMap(x => ids.map(sid =>
+            addonFetch(x, `/stream/${mtype}/${encodeURIComponent(sid)}.json`,
               null, 15000)
               .then(sd => (sd.streams || [])
                 .map(st => ({ ...st, _addon: x.name })))
-              .catch(() => []));
+              .catch(() => [])));
           const todas = Promise.all(jobs).then(listas => listas.flat());
           const promise = firstUsableStreams(jobs, 600,
-            { anime: isAnimeMeta(m, a.name) }).then((streams) => {
+            { anime: isAnimeMeta(m, a.name), episode: epOpt }).then((streams) => {
             streams.more = todas;
             // Fonte que so toca pelo servidor (HTTP/Referer): proxy ja
             // aquecido na pre-busca, clique nao espera a assinatura.
-            streamCandidates(streams, { anime: isAnimeMeta(m, a.name) })
+            streamCandidates(streams, { anime: isAnimeMeta(m, a.name), episode: epOpt })
               .filter(s => detectStreamFormat(s.url, s.type) !== "embed"
                 && (/^http:\/\//i.test(s.url)
                   || s.behaviorHints?.proxyHeaders?.request))
@@ -7185,7 +7437,9 @@ function bindAddonMetaButtons(rails, addons) {
       }
       if (pendingResumeStream) {
         const targetBtn = [...document.querySelectorAll("[data-addon-stream]")]
-          .find(x => x.dataset.addonStream === pendingResumeStream && !x.disabled);
+          .find(x => !x.disabled && (x.dataset.addonStream === pendingResumeStream
+            || (JSON.parse(decodeURIComponent(x.dataset.altIds || "[]"))
+                .map(String).includes(String(pendingResumeStream)))));
         pendingResumeStream = null;
         if (targetBtn) setTimeout(() => targetBtn.click(), 50);
       }
@@ -7215,6 +7469,7 @@ function bindAddonMetaButtons(rails, addons) {
                 title: m.name || "", label: episode?.label || "",
                 poster: m.poster || "", type: mtype, metaId: m.id || id,
                 streamId: btn.dataset.addonStream,
+                altIds: JSON.parse(decodeURIComponent(btn.dataset.altIds || "[]")),
                 manifestUrl: a.manifestUrl } });
           else box.innerHTML = `<p class="muted cine-player-msg">Este título ainda não está nos addons autorizados da MAXFLIX TV.</p>`;
         } catch (e) { box.innerHTML = `<p class="muted cine-player-msg">Falha: ${esc(e.message)}</p>`; }
