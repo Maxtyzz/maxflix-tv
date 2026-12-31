@@ -14,11 +14,11 @@
     }
   },
   "windows": {
-    "version": "1.0.15",
+    "version": "1.0.16",
     "file": "MaxFlix-TV-Setup.exe",
-    "size": 132158599,
-    "sha256": "2b7197c2fa58177cb097d622a92d4ebf32c5054e2034c9bf368a387eecfe76fa",
-    "notes": "Aviso de atualizacao confere de 15 em 15 minutos e ao voltar pro app; tela cheia no canto direito.",
+    "size": 132158568,
+    "sha256": "3fa9b5c117406368471419eb9e8073d8cba21196b45c734860059116967d1c9a",
+    "notes": "Versao de teste do aviso de atualizacao: confere ao abrir, de 5 em 5 minutos e ao voltar pro app.",
     "download": {
       "type": "url",
       "url": "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe"

@@ -4136,18 +4136,16 @@ async function pageShowcaseDetail(type, id) {
       <img class="cine-bg" src="${esc(tmdbBackdrop(item))}" alt="" onerror="this.remove()">
       <span class="cine-shade"></span>
       <div class="cine-content">
+        ${item.poster ? `<img class="cine-poster" src="${esc(tmdbPoster(item))}" alt="Capa de ${esc(item.title)}" onerror="this.remove()">` : ""}
         <div class="cine-info">
           <div class="eyebrow">${type === "movie" ? "Filme" : "Série"}</div>
           <h2 class="cine-title">${esc(item.title)}</h2>
           ${item.originalTitle && item.originalTitle !== item.title
             ? `<p class="cine-original">${esc(item.originalTitle)}</p>` : ""}
-          <p class="cine-facts">${item.year ? `<span>${item.year}</span>` : ""}
-            ${item.rating ? `<span class="cine-rating">${String(item.rating).replace(".", ",")} <b class="imdb-badge">TMDB</b></span>` : ""}</p>
-          <p class="cine-overview">${esc(item.overview || "Sinopse ainda não disponível em português.")}</p>
-          ${item.genres.length ? `<div class="cine-row"><span class="cine-label">GÊNEROS</span>
-            ${item.genres.map(g => `<span class="cine-pill">${esc(g)}</span>`).join("")}</div>` : ""}
-          ${isAdmin() && !canWatch ? `<p class="muted">Admin vitalício: acesso liberado, sem pagamento. Escolha o título com capa nos catálogos da guia.</p>`
-            : !auth ? `<p class="muted">Este título ainda não está na lista autorizada da MAXFLIX TV.</p>` : ""}
+          <p class="cine-facts">
+            ${item.rating ? `<span class="cine-badge star">★ ${String(item.rating).replace(".", ",")}</span>` : ""}
+            ${item.year ? `<span class="cine-badge">${item.year}</span>` : ""}</p>
+          ${item.genres.length ? `<p class="cine-genres">${esc(item.genres.join(" · "))}</p>` : ""}
           <div class="cine-actions">${canWatch
             ? `<button class="cine-btn primary" id="show-watch" data-cat-id="${esc(auth.id)}">▶ Assistir</button>`
             : isAdmin()
@@ -4155,11 +4153,20 @@ async function pageShowcaseDetail(type, id) {
               : auth
               ? `<a class="cine-btn primary" href="#/planos">▶ Assinar para assistir</a>`
               : `<a class="cine-btn" href="#/planos">Ver planos</a>`}
+            <button type="button" class="cine-btn ghost ${titleMark("favs", type + ":" + item.id) ? "on" : ""}" data-title-fav data-mark-key="${type}:${esc(item.id)}">${titleMark("favs", type + ":" + item.id) ? "★ Favorito" : "☆ Favoritar"}</button>
+            <button type="button" class="cine-btn ghost ${titleMark("watched", type + ":" + item.id) ? "on" : ""}" data-title-watched data-mark-key="${type}:${esc(item.id)}">${titleMark("watched", type + ":" + item.id) ? "✓ Já vi" : "○ Já vi"}</button>
             <a class="cine-btn" href="${back}">← Voltar</a></div>
+          <p class="cine-overview" data-synopsis>${esc(item.overview || "Sinopse ainda não disponível em português.")}</p>
+          <div id="cine-credits-slot"></div>
+          ${isAdmin() && !canWatch ? `<p class="muted">Admin vitalício: acesso liberado, sem pagamento. Escolha o título com capa nos catálogos da guia.</p>`
+            : !auth ? `<p class="muted">Este título ainda não está na lista autorizada da MAXFLIX TV.</p>` : ""}
           <p class="fine">Ficha informativa TMDB nº ${esc(item.id)} · reprodução somente de conteúdo com distribuição autorizada.</p>
         </div>
       </div>
     </div>
+    <div id="cine-cast-slot" data-cast-type="${type}" data-cast-id="${esc(item.id)}"
+      data-cast-title="${esc(item.originalTitle || item.title)}"
+      data-cast-year="${item.year || ""}"></div>
     ${similar.length ? `<h3 class="rail-title">Você também pode gostar</h3>
       <div class="rail show-rail">${similar.map(showcaseCard).join("")}</div>` : ""}
     ${tmdbAttribution()}
@@ -4168,6 +4175,37 @@ async function pageShowcaseDetail(type, id) {
 function mountShowcaseDetail() {
   const b = $("#show-watch");
   if (b) b.onclick = () => playItem(b.dataset.catId);
+  document.querySelector("[data-title-fav]")?.addEventListener("click", (e) =>
+    toggleTitleMark("favs", e.currentTarget.dataset.markKey, e.currentTarget));
+  document.querySelector("[data-title-watched]")?.addEventListener("click", (e) =>
+    toggleTitleMark("watched", e.currentTarget.dataset.markKey, e.currentTarget));
+  fillSynopsisPt(document.querySelector("[data-synopsis]"),
+    document.querySelector("[data-synopsis]")?.textContent);
+  // Elenco com fotinha na ficha da vitrine: credits do TMDB quando a
+  // chave licenciada esta ligada; senao acha o id IMDb no Cinemeta
+  // pelo titulo+ano e pega foto/personagem de la.
+  const slot = $("#cine-cast-slot"); if (!slot) return;
+  const type = slot.dataset.castType, mtype = type === "movie" ? "movie" : "series";
+  (async () => {
+    try {
+      if (tmdbKey() && tmdbLicensed()) {
+        const d = await tmdbFetch(`/${type}/${encodeURIComponent(slot.dataset.castId)}/credits`);
+        const crew = d.crew || [], creditsSlot = $("#cine-credits-slot");
+        if (creditsSlot) creditsSlot.innerHTML =
+          creditLine("Direção", crew.filter(c => c.job === "Director")) +
+          creditLine("Roteiro", crew.filter(c => ["Writer", "Screenplay"].includes(c.job)));
+        const list = normalizeCast(d);
+        if (list.length && slot.isConnected) { slot.innerHTML = castSectionHtml(list); return; }
+      }
+      const title = slot.dataset.castTitle, year = slot.dataset.castYear;
+      const cat = await addonFetch(CINEMETA_SEARCH,
+        `/catalog/${mtype}/top/search=${encodeURIComponent(title)}.json`, null, 6000);
+      const hit = (cat.metas || []).find(x => /^tt\d+/.test(x.id || "")
+        && normTitle(x.name) === normTitle(title)
+        && (!year || String(x.releaseInfo || x.year || "").includes(year)));
+      if (hit) await fillCastPhotos(slot, mtype, hit.id);
+    } catch { /* sem elenco: ficha segue como estava */ }
+  })();
 }
 
 /* ---------- Plataformas de streaming ----------
@@ -4910,7 +4948,7 @@ function trustSection() {
         <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
         simplesmente para — sem multa e sem pegadinha.</p></article>
       <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
-        <p>APK v1.3.4 para celular/TV e programa Windows v1.0.15, os dois com
+        <p>APK v1.3.4 para celular/TV e programa Windows v1.0.16, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
         <p>Dúvida ou problema de acesso? Fale com uma pessoa no <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a>,
@@ -5024,9 +5062,9 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.15";
+const WIN_VERSION = "1.0.16";
 const WIN_SIZE = "132,2 MB";
-const WIN_SHA256 = "2b7197c2fa58177cb097d622a92d4ebf32c5054e2034c9bf368a387eecfe76fa";
+const WIN_SHA256 = "3fa9b5c117406368471419eb9e8073d8cba21196b45c734860059116967d1c9a";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
@@ -6810,6 +6848,100 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
   }));
   render();
 }
+/* Elenco com fotinha (dono 31/12 15:23, referencia Saimo): foto redonda,
+   nome do ator e personagem embaixo da ficha, rolando pra baixo pra ver.
+   Fonte: metadados que ja vem na ficha (app_extras.cast do Cinemeta,
+   people/cast de addon, credits do TMDB); se a ficha veio so com nomes,
+   busca a foto no Cinemeta pelo id IMDb, sem travar a abertura. */
+function normalizeCast(m) {
+  const byName = new Map();
+  const add = (name, character, photo) => {
+    name = String(name || "").trim(); if (!name) return;
+    let pic = String(photo || "").trim();
+    if (pic && !/^https?:\/\//i.test(pic)) pic = TMDB_IMG + "w185" + pic;
+    const k = normTitle(name), old = byName.get(k);
+    if (!old) byName.set(k, { name, character: String(character || "").trim(), photo: pic });
+    else { if (!old.character && character) old.character = String(character).trim();
+      if (!old.photo && pic) old.photo = pic; }
+  };
+  const fromList = (list) => (Array.isArray(list) ? list : []).forEach(c => {
+    if (typeof c === "string") add(c);
+    else if (c) add(c.name, c.character || c.role_name,
+      c.photo || c.profile || c.image || c.profile_path); });
+  fromList(m?.app_extras?.cast);
+  fromList((m?.people || []).filter(p => !p?.role || p.role === "actor"));
+  fromList(m?.credits?.cast);
+  fromList(m?.cast);
+  return [...byName.values()].slice(0, 20);
+}
+function castSectionHtml(list) {
+  if (!list?.length) return "";
+  return `<section class="cine-cast"><h3>Elenco</h3><div class="cine-cast-row">${
+    list.map(c => `<figure class="cine-cast-item">
+      <span class="cine-cast-photo"><i>${esc(c.name.trim()[0] || "?")}</i>${
+        c.photo ? `<img src="${esc(c.photo)}" alt="Foto de ${esc(c.name)}" loading="lazy" decoding="async" onerror="this.remove()">` : ""}</span>
+      <figcaption><b>${esc(c.name)}</b>${
+        c.character ? `<small>${esc(c.character)}</small>` : ""}</figcaption>
+    </figure>`).join("")}</div></section>`;
+}
+/* Ficha bonita (dono 31/12 15:25, nivel da referencia): genero em
+   portugues, classificacao so se o metadado trouxer, direcao/roteiro/
+   producao em linha, Favoritar/Ja vi guardados neste aparelho e
+   sinopse em ingles traduzida (cache local, original se falhar). */
+const GENRE_PT = Object.fromEntries(Object.entries(GENRE_EN)
+  .flatMap(([pt, ens]) => ens.map(en => [normTitle(en), pt])));
+const genrePt = (g) => GENRE_PT[normTitle(g)] || g;
+const certOf = (m) => String(m?.certification || m?.ageRating || m?.rating_age ||
+  (m?.links || []).find(l => l?.category === "certification")?.name || "").trim();
+const creditLine = (label, list) => {
+  const names = (Array.isArray(list) ? list : [list])
+    .map(x => typeof x === "string" ? x : x?.name).filter(Boolean).slice(0, 4);
+  return names.length ? `<p class="cine-credit"><b>${label}:</b> ${esc(names.join(", "))}</p>` : "";
+};
+const titleMark = (kind, key) => {
+  try { return JSON.parse(localStorage.getItem("maxflix_title_" + kind) || "[]").includes(key); }
+  catch { return false; } };
+function toggleTitleMark(kind, key, btn) {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem("maxflix_title_" + kind) || "[]"); } catch {}
+  const on = !list.includes(key);
+  list = on ? [...list, key] : list.filter(x => x !== key);
+  safeSetLocal("maxflix_title_" + kind, JSON.stringify(list.slice(-500)));
+  btn.classList.toggle("on", on);
+  btn.innerHTML = kind === "favs" ? (on ? "★ Favorito" : "☆ Favoritar")
+    : (on ? "✓ Já vi" : "○ Já vi");
+  toast(on ? (kind === "favs" ? "★ Nos favoritos deste aparelho" : "✓ Marcado como já vi")
+    : "Marca removida");
+}
+async function fillSynopsisPt(el, text) {
+  const t = String(text || "").trim(); if (!el || t.length < 40) return;
+  const en = (t.match(/\b(the|and|of|to|in|is|with|from|their|when|who)\b/gi) || []).length;
+  const pt = (t.match(/\b(de|da|do|e|em|que|com|para|uma|seu|sua)\b/gi) || []).length;
+  if (en <= pt) return; // ja parece portugues
+  const cacheKey = "maxflix_syn_" + normTitle(t).slice(0, 80);
+  try {
+    const cached = localStorage.getItem(cacheKey);
+    if (cached) { if (el.isConnected) el.textContent = cached; return; }
+    const r = await fetch("https://api.mymemory.translated.net/get?q=" +
+      encodeURIComponent(t.slice(0, 480)) + "&langpair=en|pt-BR");
+    const d = await r.json();
+    const out = String(d?.responseData?.translatedText || "").trim();
+    if (out && normTitle(out) !== normTitle(t)) {
+      safeSetLocal(cacheKey, out);
+      if (el.isConnected) el.textContent = out;
+    }
+  } catch { /* sem traducao: fica a sinopse original */ }
+}
+async function fillCastPhotos(slot, mtype, id) {
+  if (!slot || !/^tt\d+/.test(String(id || ""))) return;
+  try {
+    const d = await addonFetch(CINEMETA_SEARCH,
+      `/meta/${mtype}/${encodeURIComponent(id)}.json`, null, 6000);
+    const list = normalizeCast(d.meta || {});
+    if (list.some(c => c.photo || c.character) && slot.isConnected)
+      slot.innerHTML = castSectionHtml(list);
+  } catch { /* sem foto: fica o elenco que ja estava na ficha */ }
+}
 function bindAddonMetaButtons(rails, addons) {
   rails.querySelectorAll("[data-addon-meta]").forEach(b => b.onclick = async () => {
     pendingResumeStream = b.dataset.resumeStream || null;
@@ -6872,24 +7004,29 @@ function bindAddonMetaButtons(rails, addons) {
         ${(m.background || m.poster) ? `<img class="cine-bg" src="${esc(m.background || m.poster)}" alt="" onerror="this.remove()">` : ""}
         <span class="cine-shade"></span>
         <div class="cine-content">
+          ${m.poster ? `<img class="cine-poster" src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}" onerror="this.remove()">` : ""}
           <div class="cine-info">
             ${m.logo ? `<img class="cine-logo" src="${esc(m.logo)}" alt="${esc(m.name || "")}" onerror="this.remove()">`
               : `<h2 class="cine-title">${esc(m.name || "Sem título")}</h2>`}
             <p class="cine-facts">
-              ${m.releaseInfo || m.year ? `<span>${esc(m.releaseInfo || m.year)}</span>` : ""}
-              ${m.runtime ? `<span>${esc(m.runtime)}</span>` : ""}
-              ${m.imdbRating ? `<span class="cine-rating">${esc(m.imdbRating)} <b class="imdb-badge">IMDb</b></span>` : ""}
+              ${m.imdbRating ? `<span class="cine-badge star">★ ${esc(m.imdbRating)}</span>` : ""}
+              ${m.releaseInfo || m.year ? `<span class="cine-badge">${esc(m.releaseInfo || m.year)}</span>` : ""}
+              ${m.runtime ? `<span class="cine-badge">${esc(m.runtime)}</span>` : ""}
+              ${certOf(m) ? `<span class="cine-badge cert">${esc(certOf(m))}</span>` : ""}
             </p>
-            <p class="cine-overview">${esc(m.description || "Sinopse não informada pelo addon.")}</p>
-            ${pills("GÊNEROS", m.genres)}
-            ${pills("ELENCO", m.cast)}
-            ${pills("DIREÇÃO", Array.isArray(m.director) ? m.director : [m.director])}
+            ${(m.genres || []).length ? `<p class="cine-genres">${esc(m.genres.map(genrePt).join(" · "))}</p>` : ""}
             <div class="cine-actions">
               ${!reason && !videos.length
                 ? `<button class="cine-btn primary" data-addon-stream="${esc(m.id || id)}">▶ Assistir</button>` : ""}
               ${trailerUrl ? `<a class="cine-btn" href="${esc(trailerUrl)}" target="_blank" rel="noopener">🎬 Trailer</a>` : ""}
+              <button type="button" class="cine-btn ghost ${titleMark("favs", mtype + ":" + (m.id || id)) ? "on" : ""}" data-title-fav>${titleMark("favs", mtype + ":" + (m.id || id)) ? "★ Favorito" : "☆ Favoritar"}</button>
+              <button type="button" class="cine-btn ghost ${titleMark("watched", mtype + ":" + (m.id || id)) ? "on" : ""}" data-title-watched>${titleMark("watched", mtype + ":" + (m.id || id)) ? "✓ Já vi" : "○ Já vi"}</button>
               <span class="cine-source">${esc(a.name)}</span>
             </div>
+            <p class="cine-overview" data-synopsis>${esc(m.description || "Sinopse não informada pelo addon.")}</p>
+            ${creditLine("Direção", m.director)}
+            ${creditLine("Roteiro", m.writer)}
+            ${creditLine("Produção", m.production || m.company || m.country)}
             ${reason ? `<p class="muted">🔒 ${esc(reason)}</p>
               ${!activeSub() && !isAdmin() ? '<a class="btn" href="#/planos">Ver planos</a>' : ""}` : ""}
           </div>
@@ -6922,12 +7059,20 @@ function bindAddonMetaButtons(rails, addons) {
             })()}
           </aside>` : ""}
         </div>
+        <div id="cine-cast-slot">${castSectionHtml(normalizeCast(m))}</div>
         <div id="addon-player" class="cine-player" hidden>
           <button type="button" class="cine-player-back" data-cine-back
             aria-label="Voltar para as informações">‹ Voltar</button>
           <div id="addon-player-body" class="cine-player-body"></div>
         </div>
       </div>`);
+      if (!normalizeCast(m).some(c => c.photo))
+        fillCastPhotos(document.querySelector("#cine-cast-slot"), mtype, m.id || id);
+      fillSynopsisPt(document.querySelector("[data-synopsis]"), m.description);
+      document.querySelector("[data-title-fav]")?.addEventListener("click", (e) =>
+        toggleTitleMark("favs", mtype + ":" + (m.id || id), e.currentTarget));
+      document.querySelector("[data-title-watched]")?.addEventListener("click", (e) =>
+        toggleTitleMark("watched", mtype + ":" + (m.id || id), e.currentTarget));
       const epSearch = document.querySelector("[data-ep-search]");
       if (epSearch) epSearch.oninput = () => {
         const q = normTitle(epSearch.value);
