@@ -5,22 +5,26 @@
 <meta name="theme-color" content="#0B0D12"><title>MAXFLIX TV — Seu entretenimento começa aqui</title>
 <meta name="description" content="MAXFLIX TV: explore, experimente 1 hora grátis e assine a partir de R$ 9,99/mês.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://rampcaaoeaadhvgrmqbm.supabase.co" crossorigin><link rel="dns-prefetch" href="https://media.themoviedb.org"><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Outfit:wght@600;800;900&display=swap" rel="stylesheet">
-<link rel="manifest" href="manifest.webmanifest?v=20261231whatsapp136"><link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=tv1"><link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=logo1"><link rel="apple-touch-icon" href="assets/icon-192.png?v=logo1">
-<link rel="stylesheet" href="assets/style.css?v=20261231whatsapp136">
+<link rel="manifest" href="manifest.webmanifest?v=20261231whatsapp137"><link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=tv1"><link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=logo1"><link rel="apple-touch-icon" href="assets/icon-192.png?v=logo1">
+<link rel="stylesheet" href="assets/style.css?v=20261231whatsapp137">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-<script src="assets/config.js?v=20261231whatsapp136" defer></script>
-<script src="assets/tmdb-cache.js?v=20261231whatsapp136" defer></script>
-<script src="assets/tela-real.js?v=20261231whatsapp136" defer></script>
-<script src="assets/app.js?v=20261231whatsapp136" defer></script>
+<script src="assets/config.js?v=20261231whatsapp137" defer></script>
+<script src="assets/tmdb-cache.js?v=20261231whatsapp137" defer></script>
+<script src="assets/tela-real.js?v=20261231whatsapp137" defer></script>
+<script src="assets/app.js?v=20261231whatsapp137" defer></script>
 <style>
-/* v136: WhatsApp fixo no canto; some no player e volta ao fechar */
-.whatsapp-float{position:fixed;right:18px;bottom:18px;z-index:70;display:flex;align-items:center;gap:8px;min-height:58px;padding:8px 17px 8px 10px;border-radius:99px;background:linear-gradient(135deg,#2ee06f,#128c4a);color:#fff;font:900 16px Inter,system-ui,sans-serif;text-decoration:none;box-shadow:0 12px 34px #000a,0 8px 28px #25d36655;transition:opacity .18s ease,transform .18s ease,visibility .18s}
-.whatsapp-float svg{width:40px;height:40px;flex:0 0 40px}
+/* v137: WhatsApp fixo pequeno só no desktop/site grande; some no player; celular/Android sem flutuante */
+.whatsapp-float{position:fixed;right:16px;bottom:16px;z-index:70;display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#2ee06f,#128c4a);color:#fff;text-decoration:none;box-shadow:0 8px 22px #0009,0 4px 16px #25d36644;transition:opacity .18s ease,transform .18s ease,visibility .18s,bottom .18s ease}
+.whatsapp-float svg{width:27px;height:27px;flex:0 0 27px}.whatsapp-float span{display:none}
 .whatsapp-float:hover{transform:translateY(-2px)}
+body:has(.tv-controls) .whatsapp-float{bottom:92px}
+
 .whatsapp-float:focus-visible{outline:3px solid #fff;outline-offset:3px}
 .whatsapp-float.is-hidden,body:has(:fullscreen) .whatsapp-float,body:has(dialog[open]) .whatsapp-float{opacity:0;visibility:hidden;pointer-events:none;transform:translateY(12px)}
-@media(max-width:900px){.whatsapp-float{right:14px;bottom:calc(84px + env(safe-area-inset-bottom));min-height:56px;padding-right:15px}.whatsapp-float svg{width:38px;height:38px;flex-basis:38px}}
-@media(orientation:landscape) and (max-height:540px) and (max-width:1023px){.whatsapp-float{right:12px;bottom:12px;min-height:52px;padding:6px}.whatsapp-float span{display:none}}
+/* Celular/Android: sem flutuante sobre a tela; suporte fica em Configurações e na página de suporte */
+@media(max-width:900px){.whatsapp-float{display:none!important}}
+html.is-android .whatsapp-float{display:none!important}
+@media(orientation:landscape) and (max-height:540px) and (max-width:1023px){.whatsapp-float{display:none!important}}
 </style>
 </head>
 <body>
@@ -97,6 +101,7 @@
 /* WhatsApp fixo: visível rolando; some com player aberto/tocando/tela
    cheia e volta ao fechar o vídeo. */
 (() => {
+  if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add("is-android");
   const openedVideos = new Set();
   let nativePlayerOpen = false, syncQueued = false, nativePatched = false;
   const sync = () => {
