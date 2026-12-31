@@ -1413,9 +1413,11 @@ dialog:has(.cine-modal){max-height:calc(100dvh - 20px);overflow:hidden}
 .cine-actions{margin-top:16px}
 .cine-btn{padding:13px 26px;font-size:15px}
 @media(min-width:901px){
+  /* Invertido (dono 31/12 14:19): Assistir/Trailer logo a direita de
+     generos/elenco/direcao, perto do texto, sem encostar na borda. */
   .cine-modal:not(.has-episodes) .cine-actions{
-    position:absolute;right:clamp(18px,3vw,36px);bottom:clamp(18px,3vw,36px);
-    margin:0;justify-content:flex-end;max-width:46%}
+    position:absolute;left:42%;bottom:clamp(18px,3vw,36px);
+    margin:0;justify-content:flex-start;max-width:42%}
   .cine-modal.has-episodes .cine-episodes{max-height:calc(88dvh - 72px)}
 }
 @media(max-width:900px){
