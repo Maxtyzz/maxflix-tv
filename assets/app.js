@@ -1452,6 +1452,14 @@ function deliverMaterial(id) {
     }
   })();
   deliveryCache.set(key, { promise, exp: Date.now() + 180000 });
+  // Teto de memoria: passar o mouse em centenas de canais nao pode
+  // acumular promessa/URL pra sempre (OOM 31/12 14:26). Vencidos e
+  // os mais antigos saem; sobram no maximo 60 entregas recentes.
+  const now = Date.now();
+  for (const [k, v] of deliveryCache)
+    if (v.exp <= now) deliveryCache.delete(k);
+  while (deliveryCache.size > 60)
+    deliveryCache.delete(deliveryCache.keys().next().value);
   promise.catch(() => deliveryCache.delete(key));
   return promise;
 }
@@ -1606,6 +1614,13 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
   if (detectStreamFormat(url, type) === "embed")
     return mountEmbedPlayer(video, url, opts);
   destroyUniversalEngine();
+  // Cada troca de canal/fonte registrava waiting/playing novos no
+  // MESMO <video> sem remover os antigos: centenas de trocas =
+  // centenas de closures vivas (vazamento, OOM 31/12 14:26). Um
+  // AbortController por attach: o proximo attach cancela os do anterior.
+  video._maxflixAttachAbort?.abort();
+  const attachAbort = new AbortController();
+  video._maxflixAttachAbort = attachAbort;
   // Resolve quando começa a tocar; rejeita se TODOS os motores e as
   // duas rotas falharem. Um motor nao conseguir NAO declara a fonte
   // morta: tenta o proximo motor na mesma URL, depois a rota reserva
@@ -1733,10 +1748,10 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
     video.addEventListener("waiting", () => {
       if (settled && universalEngine?.recover)
         armStallWatch(universalEngine.recover);
-    });
+    }, { signal: attachAbort.signal });
     video.addEventListener("playing", () => {
       clearTimeout(stallTimer); stallRetries = 0;
-    });
+    }, { signal: attachAbort.signal });
     let deadline = null, deadlineAt = 0, deadlineExtensions = 0,
       deadlineExpire = null;
     // Prazo TOTAL da fonte/rota, compartilhado entre os motores: antes
@@ -2647,16 +2662,23 @@ const tvFavorites = () => {
 };
 const tvLogoHTML = (e, cls) => `<span class="${cls}"><span>${esc(((e.display_name || e.name) || "C")[0])}</span>${e.logo_url
   ? `<img src="${esc(cleanLogoUrl(e.logo_url))}" alt="Logo ${esc(e.display_name || e.name)}" loading="lazy" decoding="async" onerror="this.remove()">` : ""}</span>`;
-function catalogSection(kind) {
-  tvGuide = null;
-  const isSub = activeSub() || isAdmin();
+// Area do Cliente (ordem dele 31/12 14:29): aba propria no topo,
+  // antes da TV; os canais dela (Atualizacao de Conteudos, Jogos do
+  // Dia etc.) saem da grade da TV e vivem so nesta aba.
+  const isClientAreaChannel = (i) => /area do cliente/.test(
+    `${i?.category || ""} ${i?.group_name || ""}`.toLowerCase()
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+  function catalogSection(kind) {
+    tvGuide = null;
+    const clientArea = kind === "Área do Cliente";
+    const isSub = activeSub() || isAdmin();
   return `<section class="page tv-page">
     <div class="tv-layout" id="tv-layout">
-      <aside class="tv-guide" id="tv-guide" aria-label="Guia de canais">
+      <aside class="tv-guide" id="tv-guide" aria-label="${clientArea ? "Área do Cliente" : "Guia de canais"}">
         <button class="tv-guide-arrow tv-guide-close" id="tv-guide-close" type="button"
           aria-label="Fechar guia de canais" aria-controls="tv-guide" aria-expanded="true"
           title="Fechar guia">‹</button>
-        <div class="tv-guide-head"><h2>TV</h2>
+        <div class="tv-guide-head"><h2>${clientArea ? "Área do Cliente" : "TV"}</h2>
           <p class="tv-count" id="tv-count-wrap" role="status" aria-live="polite"><b id="tv-count"><span class="tv-sync"><span class="tv-spinner" aria-hidden="true"></span>Sincronizando canais…</span></b> <span id="tv-total"></span></p></div>
         <label class="tv-search"><span aria-hidden="true">⌕</span>
           <input id="cat-search" type="search" placeholder="Buscar canal..."
@@ -2664,7 +2686,7 @@ function catalogSection(kind) {
         <select id="tv-list" aria-label="Lista de canais">
           <option value="Todos">Lista: Todas</option></select>
         <div class="chips tv-guides" id="cat-chips" aria-label="Guias de canais"></div>
-        <p class="tv-guide-label" id="tv-guide-label">MINHAS LISTAS</p>
+        <p class="tv-guide-label" id="tv-guide-label">${clientArea ? "ÁREA DO CLIENTE" : "MINHAS LISTAS"}</p>
         <div class="tv-channel-list" id="cat-grid" role="listbox" aria-label="Canais">
           ${'<div class="tv-row-skeleton"></div>'.repeat(6)}</div>
         <p class="tv-load-note" id="tv-load-note" hidden></p>
@@ -2754,6 +2776,7 @@ async function openChannelDemo(item) {
   }
 }
 function mountCatalog(kind) {
+  const clientArea = kind === "Área do Cliente";
   const grid = $("#cat-grid"), video = $("#channel-video");
   if (!grid || !video) return;
   const setGuideHidden = (hidden) => {
@@ -2770,17 +2793,21 @@ function mountCatalog(kind) {
     category: "Demonstração", group_name: d.cat, logo_url: d.logo || "",
     accessible: true, availability: "online", demo_enabled: true,
     demo_seconds: DEMO_SECONDS, epg: [], stream: d.stream, raw: d }));
-  let entries = [...demoEntries];
+  let entries = clientArea ? [] : [...demoEntries];
   let catalogItems = [], loadFailed = false, loaded = false;
-  let guide = pendingTvGuide || "Todos", query = normTv(pendingSearch);
+  let guide = clientArea ? "Todos" : (pendingTvGuide || "Todos"),
+    query = normTv(pendingSearch);
   pendingTvGuide = null;
   let filtered = [], current = null, seq = 0, demoStartedFor = -1, currentSourceId = null;
   let shownLimit = 200; // guia desenha 200 por vez (antes 800 de uma vez)
   if (pendingSearch) { $("#cat-search").value = pendingSearch; pendingSearch = ""; }
 
   const ADULT_GUIDE = "🔞 Adultos";
-  const visibleEntries = () => entries.filter((e) => adultToken || !e.adult);
-  const guides = () => ["Todos", "Favoritos", "Conhecer grátis",
+  const visibleEntries = () => entries.filter((e) =>
+    (clientArea ? isClientAreaChannel(e) : !isClientAreaChannel(e)) &&
+    (adultToken || !e.adult));
+  const guides = () => clientArea ? ["Todos", "Favoritos"]
+    : ["Todos", "Favoritos", "Conhecer grátis",
     ...new Set(visibleEntries().filter((e) => !e.demo)
       .map((e) => e.category).filter(Boolean)),
     ...(entries.some((e) => e.adult) ? [ADULT_GUIDE] : [])];
@@ -2813,7 +2840,8 @@ function mountCatalog(kind) {
       guide === ADULT_GUIDE ? "🔞 ADULTOS +18 — COM SENHA"
       : guide === "Favoritos" ? "MEUS FAVORITOS"
       : guide === "Conhecer grátis" ? "CONHECER GRÁTIS"
-      : guide === "Todos" ? "MINHAS LISTAS" : guide.toUpperCase();
+      : guide === "Todos" ? (clientArea ? "ÁREA DO CLIENTE" : "MINHAS LISTAS")
+      : guide.toUpperCase();
     document.querySelectorAll("[data-tv-guide]").forEach((ch) =>
       ch.onclick = () => { guide = ch.dataset.tvGuide; shownLimit = 200;
         drawGuides(); draw(); maybeSelectFirst(); });
@@ -2868,8 +2896,8 @@ function mountCatalog(kind) {
           title="Favoritar (S)">${isFav(e) ? "★" : "☆"}</button>
       </div>`).join("")
       + (filtered.length > shown.length
-        ? `<p class="tv-more">Mostrando ${shown.length} de ${filtered.length} — refine a busca ou
-           <button class="text-btn" data-tv-more>mostrar mais</button></p>` : "")
+        ? `<p class="tv-more">Mostrando ${shown.length} de ${filtered.length} — refine a busca${shown.length < 600 ? ` ou
+           <button class="text-btn" data-tv-more>mostrar mais</button>` : " ou escolha uma categoria"}</p>` : "")
       || `<div class="tv-empty"><b>${!loaded ? "Carregando canais…"
           : guide === "Favoritos" ? "Nenhum favorito ainda"
           : "Nenhum canal encontrado"}</b>
@@ -2890,7 +2918,10 @@ function mountCatalog(kind) {
     const lockBtn = grid.querySelector("[data-adult-lock]");
     if (lockBtn) lockBtn.onclick = () => { lockAdult(true); drawGuides(); draw(); };
     const more = grid.querySelector("[data-tv-more]");
-    if (more) more.onclick = () => { shownLimit += 400; draw(); };
+    // Teto de linhas no DOM (600): "mostrar mais" sem fim montava os
+    // 2222 canais com logo decodificado e derrubava a pagina (OOM).
+    if (more) more.onclick = () => {
+      shownLimit = Math.min(shownLimit + 200, 600); draw(); };
   }
   function toggleFav(e) {
     if (!e) return;
@@ -2941,6 +2972,7 @@ function mountCatalog(kind) {
     stopDemo(); demoStartedFor = -1;
     $("#tv-demo-count").hidden = true;
     destroyUniversalEngine();
+    video._maxflixAttachAbort?.abort(); // listeners da fonte anterior morrem
     video.pause(); video.removeAttribute("src"); video.load();
     $("#tv-play").textContent = "▶";
   }
@@ -3159,6 +3191,7 @@ function mountCatalog(kind) {
       // Esportes o player so recebia Esportes e o filtro de categoria
       // dele so tinha Todas/Esportes (bug 31/12 13:02).
       const pool = entries.filter((e) => !e.demo && e.accessible &&
+        (clientArea ? isClientAreaChannel(e) : !isClientAreaChannel(e)) &&
         (adultToken || !e.adult));
       const idx = pool.findIndex((e) => String(e.id) === String(id));
       if (idx < 0) return [];
@@ -3176,6 +3209,7 @@ function mountCatalog(kind) {
     // Canais de uma categoria p/ o player completar a guia sem fechar.
     categoryChannels: (cat) => {
       const pool = entries.filter((e) => !e.demo && e.accessible &&
+        (clientArea ? isClientAreaChannel(e) : !isClientAreaChannel(e)) &&
         (adultToken || !e.adult));
       const inCat = cat && cat !== "Todas"
         ? pool.filter((e) => e.category === cat) : pool;
@@ -3216,7 +3250,7 @@ function mountCatalog(kind) {
       showState("");
     },
     key: (ev) => {
-      if (route() !== "canais" || !$("#tv-layout")) return;
+      if (!["tv", "canais", "favoritos", "area-cliente"].includes(route()) || !$("#tv-layout")) return;
       const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "");
       if (typing) return;
       const k = ev.key.toLowerCase();
@@ -3235,9 +3269,20 @@ function mountCatalog(kind) {
   // preview passam pro programa seguinte sem recarregar a guia.
   const epgTimer = setInterval(() => {
     if (!grid.isConnected) { clearInterval(epgTimer); return; }
-    if (loaded) { draw(); if (current) updateInfo(current); }
+    if (!loaded) return;
+    // Atualiza so o texto "Agora:" no lugar: redesenhar a guia
+    // inteira a cada minuto recriava 200 linhas + logos e fazia a
+    // memoria do renderizador subir sem parar (OOM 31/12 14:26).
+    grid.querySelectorAll("[data-tv-uid]").forEach((b) => {
+      const e = entryOf(b.dataset.tvUid);
+      const small = b.querySelector(".tv-row-text small");
+      if (!e || !small) return;
+      const text = rowSub(e);
+      if (small.textContent !== text) small.textContent = text;
+    });
+    if (current) updateInfo(current);
   }, 60000);
-  select(filtered[0] || demoEntries[0], false);
+  select(filtered[0] || (clientArea ? null : demoEntries[0]), false);
   // Enquanto a grade não chega, a guia mostra só a demonstração —
   // avisar que está carregando p/ não parecer que os canais sumiram.
   { const n = $("#tv-load-note");
@@ -3248,7 +3293,7 @@ function mountCatalog(kind) {
     catch { catalogItems = []; loadFailed = true; }
     if (!$("#cat-grid")) return; // trocou de guia enquanto carregava
     loaded = true;
-    entries = [...demoEntries, ...catalogItems.map((i) => ({
+    entries = [...(clientArea ? [] : demoEntries), ...catalogItems.map((i) => ({
       uid: "cat:" + i.id, demo: false, id: i.id, name: i.name,
       display_name: i.display_name || cleanDisplayName(i.name),
       category: i.category, group_name: i.group_name, provider: i.provider,
@@ -7575,7 +7620,7 @@ async function mountTrialAdmin() {
 
 /* ---------- área +18 separada (PIN backend, catálogo isolado) ---------- */
 let adultToken = null, adultIdleTimer = null, adultRails = [];
-const ADULT_ROUTES = ["adulto", "tv", "canais", "favoritos"];
+const ADULT_ROUTES = ["adulto", "tv", "canais", "favoritos", "area-cliente"];
 function lockAdult(silent) {
   const token = adultToken; adultToken = null; adultRails = [];
   deliveryCache.clear(); // URL adulta em cache nao sobrevive ao bloqueio
@@ -8041,7 +8086,7 @@ async function mountEmbedAdmin() {
 }
 
 /* ---------- roteador SPA ---------- */
-const ROUTES = ["inicio","tv","canais","filmes","series","download","favoritos","configuracoes","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
+const ROUTES = ["inicio","area-cliente","tv","canais","filmes","series","download","favoritos","configuracoes","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
   "aplicativos","duvidas","suporte","revendedores","revendedor","cliente","checkout","teste","adulto","termos","privacidade","cancelamento"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
@@ -8077,6 +8122,9 @@ async function render() {
     const homeApk = $("#home-apk-btn");
     if (homeApk) homeApk.onclick = () => downloadApk(homeApk);
     bindPlans(); bindCatalog(); mountTitleSearch(); mountHome();
+  } else if (r === "area-cliente") {
+    app.innerHTML = catalogSection("Área do Cliente");
+    mountCatalog("Área do Cliente");
   } else if (r === "tv" || r === "canais" || r === "favoritos") {
     if (r === "favoritos") pendingTvGuide = "Favoritos";
     app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
@@ -8145,7 +8193,7 @@ $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", nativePlayer() ? "#/tv" : "#/inicio");
 render();
 loadRefPrices();
-ensureMe().then(() => { if (!["inicio","cliente","configuracoes","revendedor","checkout","tv","canais","favoritos","download","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) return;
+ensureMe().then(() => { if (!["inicio","cliente","configuracoes","revendedor","checkout","area-cliente","tv","canais","favoritos","download","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) return;
   // Re-render inicial não apaga o que ele já digitou na busca enquanto o
   // perfil carregava: o texto volta pelo pendingSearch da guia nova.
   const typed = ($("#show-search")?.value || $("#cat-search")?.value || "").trim();

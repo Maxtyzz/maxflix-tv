@@ -994,7 +994,7 @@ html.low-end .tv-spinner{animation:tvspin .8s linear infinite!important}
 /* Celular 9:16 em pé / Smart TV 16:9 deitada (referência Saimo, 30/12 19:40).
    Navegação principal: TV, Filmes, Séries, Download, Favoritos, Configurações. */
 @media(max-width:1023px){
-  .mobile-nav{grid-template-columns:repeat(6,1fr)}
+  .mobile-nav{grid-template-columns:repeat(7,1fr)}
 }
 @media(orientation:portrait) and (max-width:900px){
   body{padding-bottom:78px}
@@ -1260,7 +1260,7 @@ html.low-end .tv-controls{backdrop-filter:none}
    menu de baixo do celular fecha a grade em 5 itens. */
 .native-app [data-app-download]{display:none!important}
 @media(max-width:1023px){
-  .native-app .mobile-nav{grid-template-columns:repeat(5,1fr)}
+  .native-app .mobile-nav{grid-template-columns:repeat(6,1fr)}
 }
 @media(orientation:landscape) and (max-height:540px) and (max-width:1023px){
   .native-app .mobile-nav{grid-template-columns:1fr}
