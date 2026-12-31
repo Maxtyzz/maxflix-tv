@@ -2647,7 +2647,7 @@ async function mountShowcase(kind) {
   // A busca vale para a vitrine E para os catálogos dos addons (que ficam
   // logo abaixo da barra): antes ela só filtrava a vitrine pequena, lá
   // embaixo, e parecia que pesquisar não fazia nada.
-  mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, false).catch(() => {});
+  mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, false, genre).catch(() => {});
   const itemReleaseTime = (i) => { const t = Date.parse(i.releaseDate || "");
     return Number.isFinite(t) ? t : (i.year ? Date.UTC(i.year, 0, 1) : null); };
   const sortItems = (list) => [...list].sort((a, b) =>
@@ -2661,7 +2661,7 @@ async function mountShowcase(kind) {
   function draw() {
     // Pesquisando, o destaque sai da frente: resultado aparece logo abaixo
     // da barra (addons primeiro, vitrine em seguida), sem rolar a página.
-    if (heroEl) heroEl.style.display = query ? "none" : "";
+    if (heroEl) heroEl.style.display = (query || genre !== "Todos") ? "none" : "";
     if (!items.length && !searchResults) {
       // Vitrine ainda carregando: não dizer "nada encontrado" pra quem
       // já digitou; o resultado dos addons aparece acima daqui.
@@ -2676,6 +2676,9 @@ async function mountShowcase(kind) {
       body.innerHTML = anime
         ? `<div class="panel"><h3>Animes nos catálogos acima ☝️</h3>
           <p class="muted">A vitrine não tem anime agora; os animes dos addons estão logo acima.</p></div>`
+        : genre !== "Todos" && !query
+        ? `<div class="panel"><h3>${esc(genre)} nos catálogos acima ☝️</h3>
+          <p class="muted">A vitrine não tem ${esc(genre)} agora; os títulos dos addons estão logo acima.</p></div>`
         : query
         ? `<div class="panel"><h3>Nada na vitrine para “${esc(query)}”</h3>
           <p class="muted">Confira os resultados dos catálogos dos addons logo acima daqui.</p></div>`
@@ -2688,7 +2691,7 @@ async function mountShowcase(kind) {
         title: "Título A–Z", pop: "Mais populares" }[sort];
       body.innerHTML = `<h3 class="rail-title">${query
           ? `${filtered.length} título(s) na vitrine para “${esc(query)}”${sort === "year" ? " · lançamento: mais novo → mais antigo" : ""}`
-          : `${anime ? "Animes" : kind} · ${sortLabel} (${filtered.length})`}</h3>
+          : `${anime ? "Animes" : genre !== "Todos" ? genre : kind} · ${sortLabel} (${filtered.length})`}</h3>
         <div class="show-grid">${filtered.map(showcaseCard).join("")}</div>`; return; }
     const topRated = [...items].filter(i => i.rating).sort((a, b) => b.rating - a.rating).slice(0, 14);
     const recent = [...items].filter(i => i.year).sort((a, b) => b.year - a.year).slice(0, 14);
@@ -2703,13 +2706,16 @@ async function mountShowcase(kind) {
   const bindChips = () => chipsEl.querySelectorAll("[data-genre]").forEach(ch => ch.onclick = () => {
     chipsEl.querySelectorAll("[data-genre]").forEach(x => x.classList.remove("on"));
     ch.classList.add("on"); genre = ch.dataset.genre;
-    const wasAnime = anime; anime = genre === "Animes";
-    if (anime !== wasAnime)
-      mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, anime).catch(() => {});
+    anime = genre === "Animes";
+    // Genero vale p/ pagina inteira: catalogos dos addons (logo abaixo
+    // dos chips) E vitrine. Antes so Animes recarregava os addons; os
+    // outros generos so filtravam a vitrine fora da tela (print dele
+    // 30/12 21:56: Animacao marcado e populares seguiam iguais).
+    mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, anime, genre).catch(() => {});
     draw(); });
   // Ordenar vale para a página inteira: vitrine E catálogos dos addons.
   $("#show-sort").onchange = (e) => { sort = e.target.value; draw();
-    mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, anime).catch(() => {}); };
+    mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, anime, genre).catch(() => {}); };
   $("#show-search").oninput = (e) => {
     const wasSearching = String(query || "").trim().length >= 2;
     query = e.target.value.trim(); searchResults = null;
@@ -2732,7 +2738,7 @@ async function mountShowcase(kind) {
           <div id="addon-rails"><p class="muted">Pesquisando…</p></div>`; }
     clearTimeout(addonDebounce);
     addonDebounce = setTimeout(() =>
-      mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, anime).catch(() => {}),
+      mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, anime, genre).catch(() => {}),
       query ? 250 : 0);
     clearTimeout(debounce);
     searchAbort?.abort(); // pesquisa antiga cancelada ao digitar de novo
@@ -4442,10 +4448,26 @@ function sortMetas(metas, sort) {
       || String(a.name || "").localeCompare(String(b.name || ""), "pt-BR")
     : String(a.name || "").localeCompare(String(b.name || ""), "pt-BR"));
 }
+/* Genero do chip (pt-BR, vitrine TMDB) -> nomes que os addons usam no
+   extra "genre" e nas metas (Cinemeta/Stremio: ingles). Sem isso o
+   chip Animacao nao casava com "Animation" e o catalogo nao trocava. */
+const GENRE_EN = { "Ação":["Action"], "Aventura":["Adventure"], "Animação":["Animation"],
+  "Comédia":["Comedy"], "Crime":["Crime"], "Documentário":["Documentary"], "Drama":["Drama"],
+  "Família":["Family"], "Fantasia":["Fantasy"], "História":["History"], "Terror":["Horror"],
+  "Música":["Music"], "Mistério":["Mystery"], "Romance":["Romance"],
+  "Ficção científica":["Science Fiction", "Sci-Fi"], "Cinema TV":["TV Movie"],
+  "Suspense":["Thriller"], "Guerra":["War"], "Faroeste":["Western"],
+  "Ação e Aventura":["Action & Adventure", "Action"],
+  "Infantil":["Kids", "Family"], "Notícias":["News"], "Reality":["Reality", "Reality-TV"],
+  "Ficção e Fantasia":["Sci-Fi & Fantasy", "Sci-Fi"], "Novela":["Soap"],
+  "Talk Show":["Talk", "Talk-Show"], "Guerra e Política":["War & Politics", "War"] };
+const genreNames = (g) => [g, ...(GENRE_EN[g] || [])].filter(Boolean);
+const metaHasGenre = (m, wanted) => (m.genres || []).some(x =>
+  wanted.some(w => normTitle(x) === normTitle(w)));
 const CINEMETA_SEARCH = { name: "Busca de títulos", searchOnly: true, enabled: true,
   rightsConfirmed: true, plans: [],
   manifestUrl: "https://v3-cinemeta.strem.io/manifest.json" };
-async function mountAddonCatalog(type, query = "", sort = "pop", anime = false) {
+async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, genre = "Todos") {
   const slot = $("#addon-catalog"); if (!slot) return;
   const seq = ++addonCatalogSeq;
   addonCatalogAbort?.abort(); // cancela a pesquisa anterior
@@ -4453,6 +4475,11 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false) 
   const signal = addonCatalogAbort.signal;
   const searching = String(query || "").trim().length >= 2;
   const q = searching ? String(query).trim() : "";
+  // Pagina do genero (chip Animacao/Acao/... igual Animes): catalogos
+  // filtrados pelo genero, grade unica e cabecalho proprio na hora.
+  const genreMode = !searching && (anime || (genre && genre !== "Todos"));
+  const genreLabel = anime ? "Animes" : genre;
+  const wanted = anime ? ["Animation", "Animação", "Anime"] : genreNames(genre);
   // Cabeçalho ANTES de carregar os addons (print dele 30/12 21:49, site:
   // digitou "Dragon ball" em Séries e a tela seguiu "Catálogos dos
   // addons" com os populares — parecia que pesquisar não fazia nada).
@@ -4460,21 +4487,24 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false) 
   if (searching) slot.innerHTML =
     `<h3 style="margin-top:24px">Resultados para “${esc(q)}”${sort === "year" ? " · lançamento: mais novo → mais antigo" : ""}</h3>
       <div id="addon-rails"><p class="muted">Pesquisando…</p></div>`;
+  else if (genreMode) slot.innerHTML =
+    `<h3 style="margin-top:36px">${esc(genreLabel)}</h3>
+      <div id="addon-rails"><p class="muted">Carregando ${esc(genreLabel)}…</p></div>`;
   let addons = (await loadAddons()).filter(a => a.enabled);
   if (seq !== addonCatalogSeq || !slot.isConnected) return;
   // Pesquisando, entra a busca de títulos do Cinemeta (catálogo oficial
   // de metadados do Stremio, com busca própria): é ela que acha qualquer
   // filme/série pelo nome. Reprodução continua só nos addons autorizados.
-  if ((searching || anime) && !addons.some(a => a.manifestUrl === CINEMETA_SEARCH.manifestUrl))
+  if ((searching || genreMode) && !addons.some(a => a.manifestUrl === CINEMETA_SEARCH.manifestUrl))
     addons = [CINEMETA_SEARCH, ...addons];
   if (!addons.length) { slot.innerHTML = ""; return; }
   slot.innerHTML = searching
     ? `<h3 style="margin-top:24px">Resultados para “${esc(q)}”${sort === "year" ? " · lançamento: mais novo → mais antigo" : ""}</h3>
       <div id="addon-rails"><p class="muted">Pesquisando…</p></div>`
-    : anime
-    ? `<h3 style="margin-top:36px">Animes</h3>
-      <p class="muted">Animes e animação dos catálogos dos addons. Assistir só com autorização, plano permitido e assinatura ativa.</p>
-      <div id="addon-rails"><p class="muted">Carregando animes…</p></div>`
+    : genreMode
+    ? `<h3 style="margin-top:36px">${esc(genreLabel)}</h3>
+      <p class="muted">${anime ? "Animes e animação" : esc(genreLabel)} dos catálogos dos addons. Assistir só com autorização, plano permitido e assinatura ativa.</p>
+      <div id="addon-rails"><p class="muted">Carregando ${esc(genreLabel)}…</p></div>`
     : `<h3 style="margin-top:36px">Catálogos dos addons</h3>
       <p class="muted">Capas e sinopses dos addons ativados. Assistir só com autorização, plano permitido e assinatura ativa.</p>
       <div id="addon-rails"><p class="muted">Carregando catálogos…</p></div>`;
@@ -4488,8 +4518,8 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false) 
       ? `<p class="muted">${searching ? "Pesquisando…" : "Carregando catálogos…"}</p>`
       : searching
         ? `<p class="muted">Nenhum título com “${esc(q)}” nesta guia. Se for filme, tente na guia Filmes; se for série, na guia Séries.</p>`
-        : anime
-        ? "<p class='muted'>Nenhum anime encontrado nos addons agora.</p>"
+        : genreMode
+        ? `<p class="muted">Nenhum título de ${esc(genreLabel)} encontrado nos addons agora.</p>`
         : "<p class='muted'>Nenhum catálogo de addon para esta guia.</p>");
     bindAddonMetaButtons(rails, addons);
   };
@@ -4501,6 +4531,13 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false) 
       const isAnimeCat = (c) => /anime|anima/i.test(String(c.id || "") + " " + String(c.name || ""));
       const hasAnimationGenre = (c) => (c.extra || []).some(e => e && e.name === "genre"
         && (e.options || []).includes("Animation"));
+      // Opcao exata do extra "genre" deste catalogo p/ o genero do chip
+      // (casa pt-BR e ingles, sem acento/caixa); "" se nao oferece.
+      const genreOption = (c) => {
+        const opts = ((c.extra || []).find(e => e && e.name === "genre") || {}).options || [];
+        for (const w of wanted) { const hit = opts.find(o => normTitle(o) === normTitle(w));
+          if (hit) return hit; }
+        return ""; };
       let cats = (manifest.catalogs || []).filter(c =>
         (type === "movie" ? c.type === "movie" : c.type === "series"));
       if (anime) {
@@ -4518,16 +4555,21 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false) 
       const seenMeta = new Set();
       for (const c of cats) {
         let metas = [];
-        const genreExtra = anime && !isAnimeCat(c) && hasAnimationGenre(c) ? "Animation" : "";
+        const genreExtra = genreMode && !(anime && isAnimeCat(c)) ? genreOption(c) : "";
         try { metas = await addonMetas(a, c, q, genreExtra, signal); } catch { continue; }
         metas = metas.filter(m => m.name && String(m.name).trim()).filter(m => {
           const k = String(m.id || m.name || "").toLowerCase();
           if (!k || seenMeta.has(k)) return false; seenMeta.add(k); return true;
         });
+        // Catalogo sem extra genre: filtra pelas metas (genero declarado
+        // nelas). Sem genero declarado sai — mostrar popular fora do
+        // genero era o bug; melhor vazio honesto que pagina errada.
+        if (genreMode && !genreExtra && !(anime && isAnimeCat(c)))
+          metas = metas.filter(m => metaHasGenre(m, wanted));
         // Ordena ANTES de cortar: melhor nota/recente de verdade na frente.
-        metas = sortMetas(metas, sort).slice(0, searching ? 60 : 30);
+        metas = sortMetas(metas, sort).slice(0, searching || genreMode ? 60 : 30);
         if (!metas.length) continue;
-        parts[ai] += `<h4>${esc(a.name)}${searching ? "" : anime ? " · Animes" : " · " + esc(c.name || c.id)}</h4><div class="${searching || anime ? "show-grid" : "rail"}">` +
+        parts[ai] += `<h4>${esc(a.name)}${searching ? "" : genreMode ? " · " + esc(genreLabel) : " · " + esc(c.name || c.id)}</h4><div class="${searching || genreMode ? "show-grid" : "rail"}">` +
           metas.map(m => `<button class="poster" title="${esc(m.name || "")}" data-addon-meta="${esc(a.manifestUrl)}|${esc(c.type)}|${esc(m.id)}">
             <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
             <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
