@@ -6620,7 +6620,7 @@ async function mountTrial() {
     // Backend antigo ainda sem trial anonimo (401): nao quebra o teste
     // no ar — canais sao publicos demonstrativos e o prazo local segura
     // a hora neste aparelho ate a funcao nova subir e mandar no servidor.
-    if (!user && m.includes("unauthorized")) {
+    if (!user && (m.includes("unauthorized") || e.httpStatus === 401)) {
       let exp = Number(localStorage.getItem("maxflix_trial_local_exp") || 0);
       if (exp && exp <= Date.now()) {
         box.innerHTML = `<div class="player-wrap demo-ended"><div class="player-state">${convertHTML("Seu teste grátis terminou.")}</div></div>`;
