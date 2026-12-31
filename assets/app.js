@@ -74,6 +74,39 @@ const withTimeout = (promise, ms, label = "timeout") => Promise.race([promise,
 // Busca sem travar: espera parar de digitar p/ redesenhar lista grande.
 const debounce = (fn2, ms = 250) => { let t = null;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn2(...a), ms); }; };
+/* Setinhas nas trilhas (30/12 21:51: "setinha para ve os outros
+   filmes e series"). Toda .rail (addons, vitrine, home, plataformas,
+   similares) ganha < > nas laterais: rola quase uma tela por clique,
+   some no comeco/fim e so aparece se tiver mais capa escondida.
+   MutationObserver cobre trilha que nasce depois (catalogo async). */
+function enhanceRail(rail) {
+  if (!rail || rail.dataset.railArrows || rail.classList.contains("embed-rail")) return;
+  rail.dataset.railArrows = "1";
+  const wrap = document.createElement("div"); wrap.className = "rail-wrap";
+  rail.parentNode.insertBefore(wrap, rail); wrap.appendChild(rail);
+  const mk = (dir, label) => { const b = document.createElement("button");
+    b.type = "button"; b.className = "rail-arrow " + (dir < 0 ? "rail-prev" : "rail-next");
+    b.textContent = dir < 0 ? "\u2039" : "\u203a"; b.setAttribute("aria-label", label);
+    b.onclick = () => rail.scrollBy({ left: dir * Math.max(320, rail.clientWidth * 0.85),
+      behavior: "smooth" });
+    wrap.appendChild(b); return b; };
+  const prev = mk(-1, "Ver anteriores"), next = mk(1, "Ver pr\u00f3ximos");
+  const sync = () => { const max = rail.scrollWidth - rail.clientWidth;
+    wrap.classList.toggle("has-overflow", max > 8);
+    prev.disabled = max <= 8 || rail.scrollLeft <= 4;
+    next.disabled = max <= 8 || rail.scrollLeft >= max - 4; };
+  rail.addEventListener("scroll", () => requestAnimationFrame(sync), { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(sync).observe(rail);
+  requestAnimationFrame(sync); setTimeout(sync, 600);
+}
+function enhanceRails(root = document) {
+  if (root.querySelectorAll) root.querySelectorAll(".rail").forEach(enhanceRail);
+}
+if (typeof MutationObserver !== "undefined")
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes)
+    if (n.nodeType === 1) { if (n.classList?.contains("rail")) enhanceRail(n);
+      enhanceRails(n); } }).observe(document.documentElement,
+      { childList: true, subtree: true });
 /* Perfil do aparelho (otimizacao 30/12): PC modesto/celular/Smart TV
    com pouca RAM/CPU, economia de dados ou conexao lenta ganha buffer
    menor, teto de qualidade menor e sem blur/animacao (html.low-end).
@@ -2689,6 +2722,14 @@ async function mountShowcase(kind) {
       chipsEl.querySelectorAll("[data-genre]").forEach(x =>
         x.classList.toggle("on", x.dataset.genre === "Todos")); }
     draw();
+    // Reação imediata ao digitar: cabeçalho de resultados já, sem esperar
+    // o debounce nem os addons; seq novo invalida a pintura dos
+    // populares que ainda estiver chegando por trás.
+    if (query.length >= 2) { addonCatalogSeq++;
+      const slot = $("#addon-catalog");
+      if (slot) slot.innerHTML =
+        `<h3 style="margin-top:24px">Resultados para “${esc(query)}” · lançamento: mais novo → mais antigo</h3>
+          <div id="addon-rails"><p class="muted">Pesquisando…</p></div>`; }
     clearTimeout(addonDebounce);
     addonDebounce = setTimeout(() =>
       mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, anime).catch(() => {}),
@@ -4368,8 +4409,12 @@ async function addonMetas(a, c, query, genreExtra = "", signal) {
     : genreExtra
     ? `/catalog/${c.type}/${encodeURIComponent(c.id)}/genre=${encodeURIComponent(genreExtra)}.json`
     : `/catalog/${c.type}/${encodeURIComponent(c.id)}.json`;
+  // Sem o signal de quem chamou: a promessa fica em cache e o abort de
+  // uma pesquisa envenenava a próxima (mesma chave = promessa abortada,
+  // catálogo pulado e busca sem resultado). O timeout de 8s do
+  // addonFetch continua valendo; render velho é barrado pelo seq.
   let metas = await addonCached(addonMetasCache, key,
-    async () => (await addonFetch(a, path, signal)).metas || []);
+    async () => (await addonFetch(a, path)).metas || []);
   if (query && !supportsSearch) {
     const q = normTitle(query);
     metas = metas.filter(m => normTitle(m.name).includes(q));
@@ -4408,6 +4453,13 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false) 
   const signal = addonCatalogAbort.signal;
   const searching = String(query || "").trim().length >= 2;
   const q = searching ? String(query).trim() : "";
+  // Cabeçalho ANTES de carregar os addons (print dele 30/12 21:49, site:
+  // digitou "Dragon ball" em Séries e a tela seguiu "Catálogos dos
+  // addons" com os populares — parecia que pesquisar não fazia nada).
+  // Quem digita vê "Resultados para ..." na hora; resultado entra atrás.
+  if (searching) slot.innerHTML =
+    `<h3 style="margin-top:24px">Resultados para “${esc(q)}”${sort === "year" ? " · lançamento: mais novo → mais antigo" : ""}</h3>
+      <div id="addon-rails"><p class="muted">Pesquisando…</p></div>`;
   let addons = (await loadAddons()).filter(a => a.enabled);
   if (seq !== addonCatalogSeq || !slot.isConnected) return;
   // Pesquisando, entra a busca de títulos do Cinemeta (catálogo oficial
@@ -6270,6 +6322,11 @@ $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", nativePlayer() ? "#/tv" : "#/inicio");
 render();
 loadRefPrices();
-ensureMe().then(() => { if (["inicio","cliente","configuracoes","revendedor","checkout","tv","canais","favoritos","download","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
+ensureMe().then(() => { if (!["inicio","cliente","configuracoes","revendedor","checkout","tv","canais","favoritos","download","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) return;
+  // Re-render inicial não apaga o que ele já digitou na busca enquanto o
+  // perfil carregava: o texto volta pelo pendingSearch da guia nova.
+  const typed = ($("#show-search")?.value || $("#cat-search")?.value || "").trim();
+  if (typed) pendingSearch = typed;
+  render(); }).catch(() => {});
 loadPlans();
 loadDemoConfig();
