@@ -24,5 +24,5 @@ test("card mantem tamanho da fileira de cima, sem esticar", () => {
 });
 
 test("cache v104 plataformas centradas", () => {
-  assert.match(sw, /maxflix-v10[456789]-(plataformas-centradas|player-pc|embed-player|overlay-apk|fontes-rapidas|tv-rapido)/);
+  assert.match(sw, /maxflix-v1(0[456789]|10)-(plataformas-centradas|player-pc|embed-player|overlay-apk|fontes-rapidas|tv-rapido|player-desktop)/);
 });

@@ -55,4 +55,4 @@ test("catalogos do addon e ficha em paralelo", () => {
 });
 
 test("cache v108", () =>
-  assert.match(sw, /maxflix-v108-fontes-rapidas|109-tv-rapido/));
+  assert.match(sw, /maxflix-v108-fontes-rapidas|109-tv-rapido|110-player-desktop/));

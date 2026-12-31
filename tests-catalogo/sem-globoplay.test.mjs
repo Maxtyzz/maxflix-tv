@@ -18,5 +18,5 @@ test("Globoplay fora das plataformas; as outras 7 continuam", () => {
 });
 
 test("cache v102 sem globoplay", () => {
-  assert.match(sw, /maxflix-v102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido/);
+  assert.match(sw, /maxflix-v102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido|110-player-desktop/);
 });

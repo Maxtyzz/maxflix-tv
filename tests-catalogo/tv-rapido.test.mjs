@@ -38,4 +38,4 @@ test("proxy: playlist 6s e 2a chance so em bloqueio rapido", () => {
   }
 });
 
-test("cache v109", () => assert.match(sw, /maxflix-v109-tv-rapido/));
+test("cache v109", () => assert.match(sw, /maxflix-v109-tv-rapido|110-player-desktop/));
