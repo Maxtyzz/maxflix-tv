@@ -9191,26 +9191,28 @@ async function mountJogos() {
       const [home, away] = g.title.split(/\s+x\s+/i);
       const main = g.channels.find((c) => c.availability === "online")
         || g.channels[0];
-      // Banner estatico (dono 31/12 14:41): imagem larga por jogo,
-      // horario/times/canal bem grandes, sem abrir nada pra ver.
+      // Card igual filme/serie (dono 31/12 15:48): capa no tamanho
+      // das outras guias, nada de banner enorme tampando a tela.
       const hue = [...g.title].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
       const logo = cleanLogoUrl(main.logo_url || "");
-      html += `<article class="game-banner ${live ? "live" : ""} ${done ? "done" : ""}"
+      html += `<article class="game-card ${live ? "live" : ""} ${done ? "done" : ""}"
           style="--gh:${hue}">
-        <div class="game-banner-bg" aria-hidden="true"><span>⚽</span></div>
-        <div class="game-banner-main">
-          <div class="game-top"><span class="game-time">${hm(g.start)}</span>
-            <span class="game-status">${live ? "🔴 AO VIVO" : done ? "Encerrado" : esc(day)}</span></div>
+        <div class="game-art">
+          <span class="game-ball" aria-hidden="true">⚽</span>
+          <span class="game-status">${live ? "🔴 AO VIVO" : done ? "Encerrado" : esc(day)}</span>
+          <span class="game-time">${hm(g.start)}</span>
           <div class="game-teams">${away
             ? `<b>${esc(home)}</b><span class="game-vs">×</span><b>${esc(away)}</b>`
             : `<b>${esc(g.title)}</b>`}</div>
-          <p class="game-channel">📺 ${g.channels.map((c) => esc(c.name)).join(" · ")}</p>
+          ${logo ? `<img class="game-logo" src="${esc(logo)}" alt=""
+            loading="lazy" decoding="async" onerror="this.remove()">` : ""}
         </div>
-        ${logo ? `<img class="game-banner-logo" src="${esc(logo)}" alt=""
-          loading="lazy" decoding="async" onerror="this.remove()">` : ""}
-        <button class="btn small game-play" data-game-channel="${esc(main.id)}"
-          ${done ? "disabled" : ""}>${live ? "▶ Assistir ao vivo"
-            : done ? "Jogo encerrado" : "▶ Abrir canal"}</button>
+        <div class="game-meta">
+          <p class="game-channel">📺 ${g.channels.map((c) => esc(c.name)).join(" · ")}</p>
+          <button class="btn small game-play" data-game-channel="${esc(main.id)}"
+            ${done ? "disabled" : ""}>${live ? "▶ Assistir ao vivo"
+              : done ? "Jogo encerrado" : "▶ Abrir canal"}</button>
+        </div>
       </article>`;
       const next = list[list.indexOf(g) + 1];
       if (!next || dayLabel(next.start) !== day) html += "</div>";

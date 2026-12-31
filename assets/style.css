@@ -1578,3 +1578,38 @@ dialog:has(.cine-modal){overflow:auto}
   .cine-detail.has-episodes .cine-episodes{grid-column:1/-1}
   .cine-title{font-size:26px}
 }
+
+/* v169 Jogos em card igual filme/serie (dono 31/12 15:48):
+   capa 2/3 na grade das outras guias, sem banner enorme. */
+.games-hero{padding:16px 20px;margin-bottom:6px;border-radius:18px}
+.games-hero h1{font-size:clamp(22px,2.6vw,30px);margin:2px 0 4px}
+.games-tools{margin-top:12px}
+.games-day{font-size:21px;margin:26px 2px 12px}
+.games-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:16px}
+.game-card{display:flex;flex-direction:column;min-width:0;transition:.25s}
+.game-card:hover{transform:translateY(-6px)}
+.game-card.done{opacity:.55}
+.game-art{position:relative;aspect-ratio:2/3;border-radius:16px;overflow:hidden;
+  border:1px solid hsl(var(--gh,140) 70% 45%/.5);padding:14px;
+  display:flex;flex-direction:column;align-items:flex-start;gap:8px;
+  background:radial-gradient(320px 220px at 85% -10%,hsl(var(--gh,140) 85% 45%/.55),transparent 65%),
+  radial-gradient(260px 200px at 0 115%,hsl(calc(var(--gh,140) + 60) 80% 40%/.4),transparent 60%),
+  linear-gradient(160deg,#141a28,#0a0d14 75%)}
+.game-card:hover .game-art{border-color:#ef233c99;box-shadow:0 22px 50px #000c,0 0 34px #ef233c33}
+.game-card.live .game-art{border-color:#ef233c;box-shadow:0 12px 38px #ef233c33}
+.game-ball{position:absolute;right:-24px;bottom:-30px;font-size:120px;line-height:1;
+  opacity:.14;transform:rotate(-14deg);pointer-events:none}
+.game-status{position:relative;z-index:1;font-size:11px;padding:4px 9px}
+.game-card.live .game-status{color:#fff;background:#ef233c;border-color:#ef233c}
+.game-time{position:relative;z-index:1;font-size:34px}
+.game-teams{position:relative;z-index:1;display:grid;gap:6px;justify-items:start;
+  font-size:19px;line-height:1.2;overflow-wrap:anywhere}
+.game-vs{width:28px;height:28px;font-size:16px}
+.game-logo{position:relative;z-index:1;margin-top:auto;width:52px;height:52px;
+  object-fit:contain;border-radius:12px;background:#ffffff14;padding:6px}
+.game-meta{display:grid;gap:8px;padding:11px 3px 2px}
+.game-channel{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.game-play{width:100%}
+html.remote-nav .game-card:focus-within{transform:scale(1.05)}
+@media(max-width:640px){.games-grid{grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:12px}
+  .game-time{font-size:28px}.game-teams{font-size:16px}}
