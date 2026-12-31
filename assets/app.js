@@ -1504,8 +1504,17 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
   // morta: tenta o proximo motor na mesma URL, depois a rota reserva
   // (proxy assinado), e so entao quem chamou troca de fonte.
   return new Promise((resolve, reject) => {
-    let settled = false, usedFallback = false, fatalNotified = false;
+    let settled = false, fatalNotified = false;
+    // Fila automatica de rotas (30/12 23:03, "coloca dentro do site
+    // que faca rodar automaticamente"): extensao -> proxy -> direto
+    // HTTPS, sem o cliente escolher nem apertar nada. Reserva pode
+    // ser URL ou promessa (proxy assinado buscado em paralelo).
+    const fallbackQueue = (Array.isArray(fallbackUrl)
+      ? fallbackUrl : [fallbackUrl]).filter(Boolean);
+    let routeIndex = 0, currentViaExtension = false;
     let currentSrc = url, stallTimer = null, stallRetries = 0;
+    const currentRoute = () => currentViaExtension ? "extension"
+      : /\/stream-proxy\?/.test(currentSrc || "") ? "proxy" : "direct";
     const caps = playerCapabilities(video);
     // Registro do erro REAL de cada tentativa (motor, rota, formato,
     // diagnostico): sem isso o desktop so dizia "indisponivel" e nao
@@ -1514,7 +1523,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
     const logAttempt = (engine, err) => {
       const diag = diagnosePlaybackError(err, currentSrc);
       const entry = { engine, format: detectStreamFormat(currentSrc, type),
-        route: /\/stream-proxy\?/.test(currentSrc || "") ? "proxy" : "direct",
+        route: currentRoute(),
         error: String(err?.message || err || ""), kind: diag.kind,
         detail: diag.detail, at: Date.now() };
       attempts.push(entry);
@@ -1524,8 +1533,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
       return entry;
     };
     const ok = () => { if (!settled) { settled = true;
-      opts.onRoute?.(/\/stream-proxy\?/.test(currentSrc || "")
-        ? "proxy" : "direct"); resolve(); } };
+      opts.onRoute?.(currentRoute()); resolve(); } };
     const fail = (err) => {
       clearTimeout(stallTimer);
       if (settled) { // já tocava e caiu de vez: troca de fonte sozinho
@@ -1608,7 +1616,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
         let netRetries = 0, mediaRetries = 0;
         const inst = new window.Hls({ capLevelToPlayerSize: true,
           ...(opts.useExtension && extensionPlayer() &&
-              src === opts.extensionUrl && !usedFallback
+              src === opts.extensionUrl && routeIndex === 0
             ? { loader: ExtensionLoader,
                 maxflixHeaders: opts.headers || {} } : {}),
           capLevelOnFPSDrop: true, enableWorker: true,
@@ -1856,10 +1864,11 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
       // Referer/UA liberados pela extensao). HTTP continua so HLS
       // pelo loader (mixed content) ou proxy de reserva.
       const viaExtension = opts.useExtension && extensionPlayer() &&
-        src === opts.extensionUrl && !usedFallback;
+        src === opts.extensionUrl && routeIndex === 0;
+      currentViaExtension = !!viaExtension;
       if (viaExtension && !/^https:/i.test(src)) chain = ["hls"];
       let idx = 0;
-      const budget = fallbackUrl && !usedFallback && src !== fallbackUrl
+      const budget = routeIndex < fallbackQueue.length
         ? Math.min(opts.firstTimeoutMs || opts.timeoutMs || 30000,
             opts.live ? 9000 : 14000)
         : Math.min(opts.timeoutMs || 30000, opts.live ? 10000 : 30000);
@@ -1878,15 +1887,19 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
             chain[idx], diagnosePlaybackError(err, src).kind);
           armDeadline(budget, () => nextEngine(new Error("timeout")));
           starters[chain[idx]](src, nextEngine);
-        } else if (fallbackUrl && !usedFallback && src !== fallbackUrl) {
-          usedFallback = true;
-          // Reserva pode vir como promessa (URL do proxy assinado
-          // buscada em paralelo ao play direto): espera ela, com
-          // prazo, e so entao troca de rota.
-          Promise.resolve(fallbackUrl).then((fb) => {
+        } else if (routeIndex < fallbackQueue.length) {
+          const reserve = fallbackQueue[routeIndex++];
+          Promise.resolve(reserve).then((fb) => {
             if (settled) return;
-            if (fb && fb !== src) loadRoute(fb); else fail(err);
-          }, () => fail(err));
+            // Mesma URL depois da extensao = direto no navegador:
+            // rota diferente, vale tentar antes de desistir.
+            if (fb && (fb !== src || viaExtension)) loadRoute(fb);
+            else if (routeIndex < fallbackQueue.length) nextEngine(err);
+            else fail(err);
+          }, () => {
+            if (routeIndex < fallbackQueue.length) nextEngine(err);
+            else fail(err);
+          });
         } else fail(err);
       };
       armDeadline(budget, () => nextEngine(new Error("timeout")));
@@ -1950,6 +1963,26 @@ const extensionPlayer = () => extVersion;
 function pingExtension() {
   try { window.postMessage({ __maxflixExt: 1, kind: "ping" },
     location.origin); } catch {}
+}
+// Automatico dentro do site (30/12 23:03): no primeiro play do PC o
+// site espera so um instante a ponte responder antes de escolher a
+// rota; se ela aparecer durante uma falha, quem chamou tenta de novo
+// sozinho. Sem extensao, segue pelo proxy/direto/embed sem travar.
+let extProbeDone = false;
+function waitForExtension(ms = 350, force = false) {
+  if (extensionPlayer()) return Promise.resolve(true);
+  const desktop = typeof matchMedia !== "undefined" &&
+    matchMedia("(pointer: fine)").matches && innerWidth >= 900;
+  if (!desktop || (extProbeDone && !force)) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const done = (ok) => { extProbeDone = true;
+      document.removeEventListener("maxflix-extension", onExt);
+      clearTimeout(timer); resolve(ok); };
+    const onExt = () => done(true);
+    const timer = setTimeout(() => done(!!extensionPlayer()), ms);
+    document.addEventListener("maxflix-extension", onExt);
+    pingExtension();
+  });
 }
 const extPending = new Map();
 let extSeq = 0;
@@ -2200,8 +2233,9 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
     catch (e) { if (!/embed_only/.test(e?.message || "")) throw e;
       /* so embed oficial: toca em iframe aqui mesmo (WebView) */ }
   }
-  let lastErr = null;
-  for (const idx of order) {
+  const attemptPass = async (tryOrder) => {
+   let lastErr = null;
+   for (const idx of tryOrder) {
     const src = sources[idx];
     if (!isCurrent()) return null;
     onAttempt?.(idx, sources.length, src);
@@ -2230,13 +2264,17 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
         ? (d.original_url || d.url || "") : "";
       const extensionUrl = extOriginal
         ? extOriginal.replace(/\.ts($|\?)/i, ".m3u8$1") : "";
+      let fallbackQueue = fallbackUrl ? [fallbackUrl] : [];
       if (extensionUrl) {
-        fallbackUrl = d.proxy_url && d.proxy_url !== extensionUrl
-          ? d.proxy_url : fallbackUrl;
+        // Fila automatica: extensao (PC) -> proxy assinado -> direto
+        // HTTPS no navegador. O cliente nao escolhe rota nenhuma.
+        fallbackQueue = [d.proxy_url, /^https:/i.test(extensionUrl)
+          ? extensionUrl : null].filter((u, i, a) =>
+            u && a.indexOf(u) === i);
         firstUrl = extensionUrl;
       }
       if (!isCurrent()) return null;
-      await attachPlayer(video, firstUrl, d.type, fallbackUrl, {
+      await attachPlayer(video, firstUrl, d.type, fallbackQueue, {
         live: item?.kind === "channel",
         useExtension: !!extensionUrl, extensionUrl,
         headers: d.headers || {},
@@ -2255,8 +2293,38 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
       return { index: idx, total: sources.length, source: src, name: d.name };
     } catch (e) { lastErr = e; deliveryCache.delete(String(src.id));
       if (!isCurrent()) return null; }
+   }
+   throw lastErr || new Error("sem_fonte");
+  };
+  const extensionAtStart = !!extensionPlayer();
+  if (!extensionAtStart) await waitForExtension();
+  if (!isCurrent()) return null;
+  try { return await attemptPass(order); }
+  catch (firstErr) {
+    if (!isCurrent()) return null;
+    // A ponte apareceu no meio da falha (instalou/ativou agora): o
+    // site refaz a tentativa sozinho ja pela extensao, sem F5 nem
+    // clique em "Tentar de novo".
+    const appeared = !extensionAtStart && !extensionPlayer()
+      ? await waitForExtension(700, true) : !!extensionPlayer();
+    if (!isCurrent()) return null;
+    if (appeared && !extensionAtStart) {
+      order.forEach((idx) =>
+        deliveryCache.delete(String(sources[idx].id)));
+      return attemptPass(order);
+    }
+    // Canal de fonte unica que morreu na rede/proxy: uma segunda
+    // passada automatica com entrega/proxy novos (token/sessao
+    // queimados nao condenam o canal na primeira). Fonte morta de
+    // verdade continua falhando -- so nao mostra erro antes disso.
+    const kind = firstErr?.diagnosis?.kind || "";
+    if (item?.kind === "channel" && order.length === 1 &&
+        ["rede", "autenticacao", "manifesto", "segmento"].includes(kind)) {
+      deliveryCache.delete(String(sources[order[0]].id));
+      return attemptPass(order);
+    }
+    throw firstErr;
   }
-  throw lastErr || new Error("sem_fonte");
 }
 function bindCatalog(root = document) {
   root.querySelectorAll("[data-locked]").forEach(b => b.onclick = () => {
@@ -3793,7 +3861,7 @@ function pageApps() {
     <article><h3>Extensão do Chrome/Edge — PC igual ao APK (v1.1.0)</h3>
     <div id="ext-status">${extensionPlayer()
       ? `<p><b>✅ Extensão ativa neste navegador (v${esc(extensionPlayer())}).</b> O site já usa ela sozinho: canais, filmes e séries buscam direto do seu computador, igual ao APK — sem apertar nada.</p>`
-      : `<p>Sem a extensão, o site já tenta sozinho pelo servidor. Com ela, o PC toca igual ao APK: busca direto do seu computador, sem o bloqueio do navegador. O Chrome não deixa nenhum site instalar extensão sozinho — é uma vez só, 1 minuto:</p>
+      : `<p>O site já roda automático: tenta extensão, servidor, direto e embed oficial sem você escolher nada. Com a extensão, o PC toca igual ao APK: busca direto do seu computador, sem o bloqueio do navegador. O Chrome não deixa nenhum site instalar extensão sozinho — é uma vez só, 1 minuto:</p>
     <p><b>Instalar:</b> 1) baixe e extraia o ZIP numa pasta fixa; 2) no Chrome abra <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>); 3) ligue o <b>Modo do desenvolvedor</b>; 4) clique em <b>Carregar sem compactação</b> e escolha a pasta extraída; 5) volte aqui — o site detecta sozinho e já usa.</p>`}</div>
     <button class="btn" id="ext-btn">Baixar a extensão · 13 KB</button>
     <p class="fine">SHA-256: ${EXT_SHA256}</p></article></div>
@@ -4835,7 +4903,8 @@ function playStreamCandidates(box, streams,
     onPlaying?.();
     return;
   }
-  let idx = 0, fsTried = false;
+  let idx = 0, fsTried = false, extWaited = false, extRetried = false;
+  const extensionAtStart = !!extensionPlayer();
   box.classList.add("stream-player-box");
   // SEM tela cheia automática (pedido dele 30/12 21:20: "não deixe a tela
   // ficar enorme do nada retira essa opção"): o player abre por cima da
@@ -4852,7 +4921,12 @@ function playStreamCandidates(box, streams,
     else if (v?.webkitEnterFullscreen) { try { v.webkitEnterFullscreen(); } catch { showBtn(); } }
     else showBtn();
   };
-  const failAll = () => {
+  const failAll = async () => {
+    // Ponte apareceu durante as tentativas: refaz sozinho pela
+    // extensao antes de mostrar "Nao deu play".
+    if (!extRetried && !extensionAtStart && await waitForExtension(700, true)) {
+      extRetried = true; idx = 0; return attempt();
+    }
     destroyUniversalEngine();
     box.innerHTML = `<div class="panel"><h3>Não deu play 😕</h3>
       <p class="muted">Tentamos ${candidates.length} fonte(s) autorizada(s) em todos
@@ -4871,6 +4945,11 @@ function playStreamCandidates(box, streams,
     };
   };
   const attempt = () => {
+    if (!extWaited && !extensionPlayer()) {
+      extWaited = true;
+      waitForExtension().then(() => attempt());
+      return;
+    }
     if (idx >= candidates.length) {
       // Fontes rapidas falharam mas addon lento ainda pode trazer
       // reserva: espera ele (prazo dele e 5s) antes do "Nao deu play".
@@ -4956,7 +5035,11 @@ function playStreamCandidates(box, streams,
         else startAttach(stream.url, null, false);
       });
     } else {
-      startAttach(stream.url, proxyPromise, useExt);
+      // Fila automatica tambem no filme/serie/anime: extensao ->
+      // proxy assinado -> direto HTTPS, sem escolher rota.
+      startAttach(stream.url, [proxyPromise,
+        useExt && /^https:/i.test(stream.url) ? stream.url : null]
+        .filter(Boolean), useExt);
     }
   };
   attempt();
