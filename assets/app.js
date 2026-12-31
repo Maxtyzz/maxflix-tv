@@ -6151,9 +6151,17 @@ function bindAddonMetaButtons(rails, addons) {
           // (era 8s) e play liberado pelo primeiro com fonte tocavel
           // (firstUsableStreams): addon lento nao segura mais a tela,
           // a fonte dele entra depois como reserva (streams.more).
-          const donos = a.searchOnly
-            ? addons.filter(x => !x.searchOnly && !addonBlockReason(x))
-            : [a];
+          // SEMPRE todos os addons autorizados (dono do card primeiro):
+          // addon so de catalogo (ex. Netflix/SCPlus, sem recurso
+          // stream) devolvia vazio e o titulo caia em "ainda nao esta
+          // nos addons autorizados" mesmo com fonte nos outros
+          // (bug 31/12 13:54, desktop 1.0.9). Trava igual: so addon
+          // ativado, autorizado, plano e assinatura liberados.
+          const liberados = addons.filter(x =>
+            !x.searchOnly && !addonBlockReason(x));
+          const donos = [...new Map(
+            [a, ...liberados].filter(x => liberados.includes(x))
+              .map(x => [x.manifestUrl, x])).values()];
           const jobs = donos.map(x =>
             addonFetch(x, `/stream/${mtype}/${encodeURIComponent(streamId)}.json`,
               null, 5000)
@@ -6174,9 +6182,11 @@ function bindAddonMetaButtons(rails, addons) {
           // Quando o addon lento responde, cache passa a ter todas as
           // fontes p/ proximo clique/tentar de novo.
           todas.then((full) => {
-            if (streamCache.get(key) === promise && full.length)
+            if (streamCache.get(key) !== promise) return;
+            if (full.length)
               streamCache.set(key, Promise.resolve(
                 Object.assign(full, { more: todas })));
+            else streamCache.delete(key); // vazio nao fica em cache: clicar de novo busca de novo
           }).catch(() => {});
           promise.catch(() => streamCache.delete(key));
           setTimeout(() => streamCache.delete(key), 5 * 60 * 1000);
