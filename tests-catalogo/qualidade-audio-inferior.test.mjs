@@ -50,5 +50,5 @@ test("audio sem nome nao mostra 'undefined a1'", () => {
 });
 
 test("cache v98 qualidade audio", () => {
-  assert.match(sw, /maxflix-v9[8-9]-/);
+  assert.match(sw, /maxflix-(?:v9[8-9]|v100)-/);
 });
