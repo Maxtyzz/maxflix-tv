@@ -1918,6 +1918,17 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
               { details: "codec decode hevc" }));
           if (playable.length && playable.length < levels.length)
             inst.autoLevelCapping = Math.max(...playable);
+          // Area do Cliente em 720p (dono 31/12 14:42), so ela:
+          // teto no maior nivel ate 720p; sem nivel <=720, o menor.
+          if (opts.maxHeight && levels.length) {
+            const under = playable.filter((i) =>
+              (levels[i].height || 0) <= opts.maxHeight);
+            const cap = under.length ? Math.max(...under)
+              : Math.min(...playable);
+            inst.autoLevelCapping = Math.min(
+              inst.autoLevelCapping ?? cap, cap);
+            inst.nextLevel = cap;
+          }
           let start = -1;
           levels.forEach((l, i) => {
             if (!playable.includes(i)) return;
@@ -2466,6 +2477,7 @@ async function buildNativePayload(item, sources, order) {
   return {
     title: item?.display_name || cleanDisplayName(item?.name) || deliveries.find(Boolean)?.name || "MaxFlix TV",
     live: item?.kind === "channel", sources: list,
+    max_height: item?.max_height || 0,
     current_id: item?.id != null ? String(item.id) : "",
     channels: chans, channels_total: chans.total || chans.length,
     categories: chans.categories || [],
@@ -2504,7 +2516,8 @@ window.MaxFlixNativeChannelRequest = async (id) => {
     const sources = orderedSources(item);
     const order = sources.map((_, i) => i);
     const payload = await buildNativePayload(
-      { ...item, kind: "channel" }, sources, order);
+      { ...item, kind: "channel",
+        max_height: route() === "area-cliente" ? 720 : 0 }, sources, order);
     if (mySeq !== nativeChannelSeq) return; // ja pediu outro canal
     bridge?.deliverChannel?.(JSON.stringify(payload));
   } catch (e) {
@@ -2529,7 +2542,7 @@ window.MaxFlixNativeCategoryRequest = (cat) => {
 // (direto -> proxy -> próxima fonte) até uma tocar, sem o usuário
 // fazer nada. startAfterId = continuar depois da fonte que caiu;
 // wrap = botão manual de fonte volta para a primeira.
-async function playSources(video, item, { startAfterId = null, wrap = false,
+async function playSources(video, item, { startAfterId = null, wrap = false, maxHeight = 0,
     onAttempt = null, onSwitch = null, isCurrent = () => true } = {}) {
   const sources = orderedSources(item);
   let start = 0;
@@ -2595,7 +2608,7 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
       }
       if (!isCurrent()) return null;
       await attachPlayer(video, firstUrl, d.type, fallbackQueue, {
-        live: item?.kind === "channel",
+        live: item?.kind === "channel", maxHeight,
         useExtension: !!extensionUrl, extensionUrl,
         headers: d.headers || {},
         // Com reserva esperando, não fica preso numa fonte morta, mas o
@@ -2805,6 +2818,8 @@ window.MaxFlixNativeResult = (r) => {
   if (currentNativeWatch && r?.position_ms > 0)
     saveWatchProgress(currentNativeWatch, r.position_ms / 1000,
       (r.duration_ms || 0) / 1000);
+  if (route() === "area-cliente")
+    window.__maxflixClientNativeReturned = true;
   if (r?.channel_id) { playChannelInline(r.channel_id); return; }
   // Voltou do player nativo (filme/serie/TV): fecha a caixa preta
   // "Tocando no player do app" e retorna limpo para a ficha, sem
@@ -2852,6 +2867,7 @@ async function openChannelDemo(item) {
 }
 function mountCatalog(kind) {
   const clientArea = kind === "Área do Cliente";
+  if (clientArea) window.__maxflixClientNativeReturned = false;
   const grid = $("#cat-grid"), video = $("#channel-video");
   if (!grid || !video) return;
   const setGuideHidden = (hidden) => {
@@ -2874,6 +2890,10 @@ function mountCatalog(kind) {
     query = normTv(pendingSearch);
   pendingTvGuide = null;
   let filtered = [], current = null, seq = 0, demoStartedFor = -1, currentSourceId = null;
+  // Area do Cliente (dono 31/12 14:41): player inicia sozinho ao
+  // entrar, fica alternando entre os canais dela sem ele escolher,
+  // com musica baixinha de fundo. Escolha manual para a alternancia.
+  let clientAuto = clientArea, clientTimer = null, clientMusic = null;
   let shownLimit = 200; // guia desenha 200 por vez (antes 800 de uma vez)
   if (pendingSearch) { $("#cat-search").value = pendingSearch; pendingSearch = ""; }
 
@@ -2980,7 +3000,8 @@ function mountCatalog(kind) {
             ? "Toque na ☆ de um canal para ele ficar aqui."
             : "Tente outro nome, número ou guia ao lado."}</p></div>`;
     grid.querySelectorAll("[data-tv-uid]").forEach((b) => {
-      b.onclick = () => select(entryOf(b.dataset.tvUid), true);
+      b.onclick = () => { clientAuto = false; stopClientRotate();
+        select(entryOf(b.dataset.tvUid), true); };
       b.onpointerenter = b.onfocus = () =>
         prefetchChannel(entryOf(b.dataset.tvUid));
     });
@@ -3031,7 +3052,8 @@ function mountCatalog(kind) {
   }
   function updateInfo(e) {
     $("#channel-now").textContent = e.display_name || e.name;
-    $("#tv-quality").textContent = e.demo ? "Conhecer grátis"
+    $("#tv-quality").textContent = clientArea ? "720p"
+      : e.demo ? "Conhecer grátis"
       : tvQuality(e.name) || e.category || "Ao vivo";
     $("#tv-info").hidden = false;
     $("#tv-info-logo").innerHTML = tvLogoHTML(e, "tv-info-logo");
@@ -3156,7 +3178,9 @@ function mountCatalog(kind) {
       } else {
         // Fontes vinculadas: se uma não pegar (ou cair tocando), troca
         // sozinho para a próxima que funciona, sem fazer nada.
-        const r = await playSources(video, e.raw, {
+        const r = await playSources(video, clientArea
+          ? { ...e.raw, max_height: 720 } : e.raw, {
+          maxHeight: clientArea ? 720 : 0,
           startAfterId, wrap, isCurrent: () => mySeq === seq,
           onAttempt: (idx, total) => {
             updateSourceBtn(e, idx, total);
@@ -3214,6 +3238,83 @@ function mountCatalog(kind) {
     select(next, true);
   }
 
+  // Musica baixinha da Area do Cliente: trilha ambiente gerada na
+  // hora (acordes suaves via WebAudio), sem arquivo e sem direito
+  // de terceiro. Volume bem baixo, so enquanto a aba esta aberta.
+  function startClientMusic() {
+    if (!clientArea || clientMusic) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC(), gain = ctx.createGain();
+      gain.gain.value = 0.045; gain.connect(ctx.destination);
+      const chords = [[220, 261.6, 329.6], [174.6, 220, 261.6],
+        [196, 246.9, 293.7], [164.8, 220, 261.6]];
+      let step = 0, nodes = [];
+      const playChord = () => {
+        nodes.forEach((n) => { try { n.stop(); } catch {} });
+        nodes = chords[step++ % chords.length].map((f) => {
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = "sine"; o.frequency.value = f;
+          g.gain.setValueAtTime(0, ctx.currentTime);
+          g.gain.linearRampToValueAtTime(0.33, ctx.currentTime + 1.2);
+          g.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 4.4);
+          o.connect(g); g.connect(gain); o.start();
+          o.stop(ctx.currentTime + 4.5); return o;
+        });
+      };
+      playChord();
+      const timer = setInterval(() => {
+        if (!grid.isConnected || route() !== "area-cliente") {
+          stopClientMusic(); return; }
+        playChord();
+      }, 4000);
+      clientMusic = { ctx, timer };
+      const resume = () => ctx.resume?.().catch(() => {});
+      resume();
+      document.addEventListener("pointerdown", resume, { once: true });
+      document.addEventListener("keydown", resume, { once: true });
+    } catch { /* sem audio: segue sem musica */ }
+  }
+  function stopClientMusic() {
+    if (!clientMusic) return;
+    clearInterval(clientMusic.timer);
+    clientMusic.ctx.close?.().catch(() => {});
+    clientMusic = null;
+  }
+  function stopClientRotate() {
+    if (clientTimer) { clearInterval(clientTimer); clientTimer = null; }
+  }
+  // Player ja inicia e alterna sozinho entre os canais da Area do
+  // Cliente (Atualizacao de Conteudos, Jogos do Dia...), em 720p,
+  // sem ele escolher. Para se ele escolher um canal na mao ou sair.
+  function startClientAuto() {
+    if (!clientArea || !clientAuto) return;
+    const pool = visibleEntries().filter((e) => !e.adult &&
+      e.availability !== "offline" && !channelLocked(e));
+    if (!pool.length) return;
+    startClientMusic();
+    if (!pool.some((e) => e.uid === current?.uid))
+      select(pool[0], true);
+    else if (video.paused && !nativePlayer()) playEntry(current);
+    stopClientRotate();
+    if (pool.length < 2) return;
+    clientTimer = setInterval(() => {
+      if (!grid.isConnected || route() !== "area-cliente" || !clientAuto) {
+        stopClientRotate(); stopClientMusic(); return; }
+      const list = visibleEntries().filter((e) => !e.adult &&
+        e.availability !== "offline" && !channelLocked(e));
+      if (list.length < 2) return;
+      const i = list.findIndex((e) => e.uid === current?.uid);
+      const next = list[(i + 1) % list.length];
+      // No player nativo aberto, troca dentro dele sem fechar.
+      if (nativePlayer() && window.MaxFlixNativeChannelRequest &&
+          current && !window.__maxflixClientNativeReturned) {
+        current = next; updateInfo(next);
+        window.MaxFlixNativeChannelRequest(String(next.id));
+      } else select(next, true);
+    }, 20000);
+  }
   const maybeSelectFirst = () => {
     if (filtered.length && video.paused && !hls &&
         !filtered.some((e) => e.uid === current?.uid)) select(filtered[0], false);
@@ -3399,7 +3500,8 @@ function mountCatalog(kind) {
       $("#tv-retry").onclick = () => { catalog = []; channelCatalog = null; render(); };
     } else note.hidden = true;
     drawGuides(); draw();
-    if (query && filtered.length && current?.demo) select(filtered[0], false);
+    if (clientArea) startClientAuto();
+    else if (query && filtered.length && current?.demo) select(filtered[0], false);
     else if (current) updateInfo(current);
   })();
 }
@@ -8273,13 +8375,23 @@ async function mountJogos() {
       const [home, away] = g.title.split(/\s+x\s+/i);
       const main = g.channels.find((c) => c.availability === "online")
         || g.channels[0];
-      html += `<article class="game-card ${live ? "live" : ""} ${done ? "done" : ""}">
-        <div class="game-top"><span class="game-time">${hm(g.start)}</span>
-          <span class="game-status">${live ? "🔴 AO VIVO" : done ? "Encerrado" : esc(day)}</span></div>
-        <div class="game-teams">${away
-          ? `<b>${esc(home)}</b><span class="game-vs">×</span><b>${esc(away)}</b>`
-          : `<b>${esc(g.title)}</b>`}</div>
-        <p class="game-channel">📺 ${g.channels.map((c) => esc(c.name)).join(" · ")}</p>
+      // Banner estatico (dono 31/12 14:41): imagem larga por jogo,
+      // horario/times/canal bem grandes, sem abrir nada pra ver.
+      const hue = [...g.title].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
+      const logo = cleanLogoUrl(main.logo_url || "");
+      html += `<article class="game-banner ${live ? "live" : ""} ${done ? "done" : ""}"
+          style="--gh:${hue}">
+        <div class="game-banner-bg" aria-hidden="true"><span>⚽</span></div>
+        <div class="game-banner-main">
+          <div class="game-top"><span class="game-time">${hm(g.start)}</span>
+            <span class="game-status">${live ? "🔴 AO VIVO" : done ? "Encerrado" : esc(day)}</span></div>
+          <div class="game-teams">${away
+            ? `<b>${esc(home)}</b><span class="game-vs">×</span><b>${esc(away)}</b>`
+            : `<b>${esc(g.title)}</b>`}</div>
+          <p class="game-channel">📺 ${g.channels.map((c) => esc(c.name)).join(" · ")}</p>
+        </div>
+        ${logo ? `<img class="game-banner-logo" src="${esc(logo)}" alt=""
+          loading="lazy" decoding="async" onerror="this.remove()">` : ""}
         <button class="btn small game-play" data-game-channel="${esc(main.id)}"
           ${done ? "disabled" : ""}>${live ? "▶ Assistir ao vivo"
             : done ? "Jogo encerrado" : "▶ Abrir canal"}</button>
@@ -8398,6 +8510,16 @@ async function render() {
   else if (r === "assistir") { app.innerHTML = pageAssistir(); mountAssistir(); }
 }
 addEventListener("hashchange", render);
+// Aba do topo nao clicavel no desktop (dono 31/12 14:43, Jogos):
+// clique em qualquer guia navega direto, sem depender so do hash.
+document.querySelectorAll("[data-route]").forEach((a) => {
+  a.addEventListener("click", (ev) => {
+    const dest = "#/" + a.dataset.route;
+    ev.preventDefault();
+    if (location.hash === dest) render();
+    else location.hash = dest;
+  });
+});
 
 /* ---------- init ---------- */
 const refParam = new URLSearchParams(location.search).get("ref");

@@ -1438,19 +1438,29 @@ dialog:has(.cine-modal){max-height:calc(100dvh - 20px);overflow:hidden}
 .games-tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:18px}
 .games-updated{font-size:13px;margin-top:12px!important}
 .games-day{font-family:Outfit,Inter,sans-serif;font-size:24px;margin:24px 2px 12px}
-.games-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
-.game-card{background:linear-gradient(160deg,#ffffff12,#ffffff05);border:1px solid var(--line);border-radius:20px;padding:18px;display:grid;gap:12px;align-content:start}
-.game-card.live{border-color:#ef233c88;box-shadow:0 10px 34px #ef233c22}
-.game-card.done{opacity:.55}
-.game-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.game-time{font-family:Outfit,Inter,sans-serif;font-size:28px;font-weight:900}
-.game-status{font-size:12px;font-weight:800;letter-spacing:.06em;color:#7ee2a8;background:#16a34a22;border:1px solid #16a34a55;padding:5px 10px;border-radius:999px;white-space:nowrap}
-.game-card.live .game-status{color:#fff;background:#ef233c;border-color:#ef233c}
-.game-teams{display:flex;align-items:center;gap:10px;font-size:18px;line-height:1.25;min-height:46px}
-.game-vs{color:#ef4055;font-weight:900}
-.game-channel{color:var(--muted);margin:0;font-size:14px}
-.game-play{justify-self:start}
+.games-grid{display:grid;grid-template-columns:1fr;gap:16px}
+/* Banner estatico por jogo (dono 31/12 14:41): imagem larga com
+   horario, times e canal bem visiveis, sem abrir nada pra ver. */
+.game-banner{position:relative;overflow:hidden;border:1px solid hsl(var(--gh,140) 70% 45%/.45);border-radius:22px;padding:clamp(18px,3vw,30px);display:flex;align-items:center;gap:18px;min-height:168px;background:radial-gradient(640px 260px at 88% -30%,hsl(var(--gh,140) 85% 45%/.5),transparent 65%),radial-gradient(420px 220px at 0 120%,hsl(calc(var(--gh,140) + 60) 80% 40%/.35),transparent 60%),linear-gradient(120deg,#101623,#0a0d14 70%)}
+.game-banner-bg{position:absolute;right:-18px;bottom:-46px;font-size:190px;line-height:1;opacity:.13;transform:rotate(-14deg);pointer-events:none;filter:grayscale(.2)}
+.game-banner.live{border-color:#ef233c;box-shadow:0 12px 38px #ef233c33}
+.game-banner.done{opacity:.55}
+.game-banner-main{position:relative;z-index:1;display:grid;gap:10px;flex:1;min-width:0}
+.game-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.game-time{font-family:Outfit,Inter,sans-serif;font-size:clamp(38px,5vw,58px);font-weight:900;line-height:1;letter-spacing:.01em}
+.game-status{font-size:13px;font-weight:800;letter-spacing:.06em;color:#7ee2a8;background:#16a34a2b;border:1px solid #16a34a66;padding:6px 12px;border-radius:999px;white-space:nowrap}
+.game-banner.live .game-status{color:#fff;background:#ef233c;border-color:#ef233c}
+.game-teams{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-family:Outfit,Inter,sans-serif;font-size:clamp(24px,3.4vw,40px);font-weight:800;line-height:1.15}
+.game-vs{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#ef233c;color:#fff;font-size:22px;font-weight:900;flex:none}
+.game-channel{color:#d7dce8;margin:0;font-size:clamp(15px,1.8vw,19px);font-weight:700}
+.game-banner-logo{position:relative;z-index:1;width:92px;height:92px;object-fit:contain;border-radius:18px;background:#ffffff14;padding:10px;flex:none}
+.game-play{position:relative;z-index:1;flex:none}
 .game-play:disabled{opacity:.5;cursor:default}
 .games-empty{border:1px dashed var(--line);border-radius:20px;padding:28px;text-align:center;color:var(--muted)}
 .games-empty b{color:#fff;font-size:18px}
-@media(max-width:900px){.games-page{padding:14px 12px 130px}.games-grid{grid-template-columns:1fr}.game-time{font-size:24px}}
+@media(max-width:900px){.games-page{padding:14px 12px 130px}.game-banner{flex-wrap:wrap;min-height:0}.game-banner-logo{width:64px;height:64px}.game-vs{width:34px;height:34px;font-size:18px}}
+
+/* Topo clicavel no desktop (31/12 14:43): busca nao cobre as guias */
+.top-nav{position:relative;z-index:3;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+.top-nav a{position:relative;z-index:3;cursor:pointer;flex:none}
+.top-search{position:relative;z-index:1}
