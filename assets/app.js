@@ -88,6 +88,131 @@ function ensureHls() {
   });
   return hlsLibPromise;
 }
+
+/* ===== Player universal (30/12 21:26) =====
+   Auditoria do player anterior: so Hls.js + nativo. DASH (.mpd) e
+   .ts/.flv direto caiam no video nativo e morriam no Chrome/Edge/
+   Firefox; erro era generico ("indisponivel") e fonte viva era
+   declarada morta. Agora: detecta o formato real, tenta os motores
+   compativeis em cadeia na MESMA url (HLS.js -> Shaka -> nativo;
+   DASH -> Shaka; MPEG-TS -> MPEGTS.js; arquivo -> nativo; sem
+   extensao -> HLS -> MPEGTS -> nativo) e so depois troca de rota/
+   fonte. Bibliotecas baixam sob demanda (lazy), igual ao Hls.js.
+   Nenhum motor contorna CORS/mixed content: isso continua sendo
+   proxy assinado (sem instalar nada) ou extensao/APK. */
+const lazyLib = (get, src) => {
+  let promise = null;
+  return () => {
+    if (get()) return Promise.resolve(get());
+    if (!promise) promise = new Promise((resolve, reject) => {
+      const el = document.createElement("script");
+      el.src = src;
+      el.onload = () => get() ? resolve(get()) : reject(new Error("lib_load"));
+      el.onerror = () => { promise = null; reject(new Error("lib_load")); };
+      document.head.appendChild(el);
+    });
+    return promise;
+  };
+};
+const ensureShaka = lazyLib(() => window.shaka,
+  "https://cdn.jsdelivr.net/npm/shaka-player@4.10.9/dist/shaka-player.compiled.js");
+const ensureMpegts = lazyLib(() => window.mpegts,
+  "https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.js");
+// Formato real pela URL; type do servidor so decide quando a URL nao
+// diz (proxy assinado esconde a extensao: type hls/stream = playlist).
+function detectStreamFormat(url, type) {
+  const u = String(url || "");
+  if (/\.mpd($|\?)/i.test(u) || /[?&](format|type)=mpd/i.test(u)) return "dash";
+  if (/\.m3u8($|\?)/i.test(u) || /[?&](format|type)=m3u8/i.test(u)) return "hls";
+  if (/\.(ts|m2ts|flv)($|\?)/i.test(u)) return "mpegts";
+  if (/\.(mp4|webm|mov|m4v|ogv|ogg)($|\?)/i.test(u)) return "file";
+  if (type === "dash" || type === "mpegts" || type === "file") return type;
+  if (type === "hls") return "hls";
+  return "stream"; // sem extensao: tenta HLS, depois MPEG-TS, depois nativo
+}
+// Motores em ordem por formato. Safari/iOS toca HLS nativo melhor que
+// MSE: nativo primeiro so la (canPlayType + sem MediaSource util).
+function engineChain(format, video) {
+  const nativeHls = !!video?.canPlayType?.("application/vnd.apple.mpegurl");
+  const mse = typeof window !== "undefined" && !!window.MediaSource;
+  switch (format) {
+    case "dash": return ["shaka", "native"];
+    case "mpegts": return ["mpegts", "hls", "native"];
+    case "file": return ["native", "shaka"];
+    case "hls": return nativeHls && !mse
+      ? ["native", "shaka"] : ["hls", "shaka", "native"];
+    default: return ["hls", "mpegts", "shaka", "native"];
+  }
+}
+// Diagnostico separado: manifesto x segmento x codec x CORS x HTTPS
+// (mixed content) x autenticacao x rede. Serve p/ log e p/ decidir
+// recuperacao; a tela continua simples p/ o cliente.
+function diagnosePlaybackError(err, url) {
+  const u = String(url || "");
+  if (/^http:/i.test(u) && typeof location !== "undefined" &&
+      location.protocol === "https:")
+    return { kind: "https", detail: "mixed-content" };
+  const status = Number(err?.status || err?.code || err?.response?.code || 0);
+  const text = String(err?.details || err?.message || err?.type || err || "");
+  if (status === 401 || status === 403 || /unauthor|forbidden/i.test(text))
+    return { kind: "autenticacao", detail: String(status || text) };
+  if (/MANIFEST|manifest|playlist|levelLoad|MPD|DASH/i.test(text) &&
+      !/segment|frag/i.test(text))
+    return { kind: "manifesto", detail: text };
+  if (/FRAG|segment|chunk|initSegment/i.test(text))
+    return { kind: "segmento", detail: text };
+  if (/codec|BUFFER_APPEND|MEDIA_ERR_DECODE|decode|not supported|unsupported/i.test(text))
+    return { kind: "codec", detail: text };
+  if (/cors|cross-origin|Failed to fetch|NetworkError/i.test(text) && !status)
+    return { kind: "cors", detail: text };
+  if (status >= 400) return { kind: "rede", detail: "HTTP " + status };
+  return { kind: "rede", detail: text || "desconhecido" };
+}
+let universalEngine = null; // motor vivo (hls/shaka/mpegts) p/ controles
+function destroyUniversalEngine() {
+  try { universalEngine?.destroy?.(); } catch {}
+  universalEngine = null;
+  if (hls) { hls.destroy(); hls = null; }
+}
+/* Controles universais: qualidade / audio / legenda / tela cheia,
+   alimentados pelo motor que estiver tocando. So aparecem opcoes
+   que a fonte realmente tem (>1 qualidade/audio, legenda presente). */
+function mountUniversalControls(video, api) {
+  const wrap = video.closest(".player-wrap") || video.parentElement;
+  if (!wrap || !api) return;
+  wrap.querySelector(".universal-controls")?.remove();
+  const bar = document.createElement("div");
+  bar.className = "universal-controls";
+  const mk = (label, options, value, onPick) => {
+    if (!options || options.length < 2) return;
+    const sel = document.createElement("select");
+    sel.setAttribute("aria-label", label); sel.title = label;
+    sel.innerHTML = options.map(o =>
+      `<option value="${esc(String(o.value))}">${esc(o.label)}</option>`).join("");
+    sel.value = String(value);
+    sel.onchange = () => onPick(sel.value);
+    bar.appendChild(sel);
+  };
+  mk("Qualidade", api.qualities?.(), api.quality?.() ?? -1,
+    v => api.setQuality?.(Number(v)));
+  mk("Áudio", api.audios?.(), api.audio?.() ?? 0,
+    v => api.setAudio?.(v));
+  const subs = api.subtitles?.() || [];
+  if (subs.length) mk("Legenda",
+    [{ value: "", label: "Legenda: desligada" }, ...subs],
+    api.subtitle?.() ?? "", v => api.setSubtitle?.(v));
+  const fs = document.createElement("button");
+  fs.type = "button"; fs.textContent = "⛶"; fs.title = "Tela cheia";
+  fs.setAttribute("aria-label", "Tela cheia");
+  fs.onclick = () => {
+    const target = video.closest(".stream-player-box") || wrap;
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else (target.requestFullscreen?.() || video.webkitEnterFullscreen?.())
+      ?.catch?.(() => {});
+  };
+  bar.appendChild(fs);
+  if (bar.children.length > 1) wrap.appendChild(bar);
+}
 const FALLBACK_PLANS = [
   { id: "mensal", name: "Mensal", price_cents: 999, reseller_price_cents: 1899, duration_months: 1 },
   { id: "trimestral", name: "Trimestral", price_cents: 2690, reseller_price_cents: 4999, duration_months: 3 },
@@ -1050,138 +1175,302 @@ function mountSeekBar(video) {
   sync();
 }
 function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
-  if (hls) { hls.destroy(); hls = null; }
-  // Resolve quando começa a tocar; rejeita se a transmissão morrer de vez
-  // (quem chamou troca o "Carregando…" pelo painel de tentar de novo).
-  // HTTPS direto sem CORS é o erro mais comum: tenta recuperar, depois
-  // cai para a URL do proxy assinado (fallbackUrl) uma vez.
+  destroyUniversalEngine();
+  // Resolve quando começa a tocar; rejeita se TODOS os motores e as
+  // duas rotas falharem. Um motor nao conseguir NAO declara a fonte
+  // morta: tenta o proximo motor na mesma URL, depois a rota reserva
+  // (proxy assinado), e so entao quem chamou troca de fonte.
   return new Promise((resolve, reject) => {
-    let settled = false, netRetries = 0, mediaRetries = 0, usedFallback = false;
-    let nativeTried = false;
-    let currentSrc = url;
+    let settled = false, usedFallback = false, fatalNotified = false;
+    let currentSrc = url, stallTimer = null, stallRetries = 0;
     const ok = () => { if (!settled) { settled = true;
       opts.onRoute?.(/\/stream-proxy\?/.test(currentSrc || "")
         ? "proxy" : "direct"); resolve(); } };
-    let fatalNotified = false;
-    const fail = () => {
-      if (settled) { // já tocava e caiu: troca de fonte sozinho, sem toast
+    const fail = (err) => {
+      clearTimeout(stallTimer);
+      if (settled) { // já tocava e caiu de vez: troca de fonte sozinho
         if (opts.onFatal && !fatalNotified) { fatalNotified = true; opts.onFatal(); }
         else if (!opts.onFatal)
           toast("Transmissão indisponível agora. Tente outro canal.");
         return;
       }
       settled = true;
-      reject(new Error("transmissao_indisponivel"));
+      const diag = diagnosePlaybackError(err, currentSrc);
+      console.warn("MAXFLIX player:", diag.kind, diag.detail);
+      reject(Object.assign(new Error("transmissao_indisponivel"),
+        { diagnosis: diag }));
     };
     video.onplaying = ok;
     video.oncanplay = ok; // primeira imagem legível já tira o "Carregando…"
-    video.onerror = () => {
-      if (hls) return;
-      // Player nativo errou (ex.: arquivo sem CORS): ainda tenta a
-      // outra rota antes de declarar a fonte morta.
-      if (!settled && fallbackUrl && !usedFallback &&
-          currentSrc !== fallbackUrl) {
-        usedFallback = true; load(fallbackUrl);
-      } else fail();
-    };
     const tryPlay = () => video.play().then(ok).catch(err => {
-      if (err?.name === "NotAllowedError") ok(); // autoplay barrado: usuário aperta play
+      if (err?.name === "NotAllowedError") ok(); // autoplay barrado: play manual
+    });
+    // Recuperacao de falha temporaria depois de tocando: travou >8s
+    // sem avancar -> motor tenta recuperar (ate 3x) antes de trocar
+    // de fonte. Nao mexe em pausa do usuario.
+    const armStallWatch = (recover) => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        if (video.paused || video.ended) return;
+        if (stallRetries >= 3) return fail(new Error("stall"));
+        stallRetries++;
+        try { recover(); } catch {}
+        tryPlay(); armStallWatch(recover);
+      }, 8000);
+    };
+    video.addEventListener("waiting", () => {
+      if (settled && universalEngine?.recover)
+        armStallWatch(universalEngine.recover);
+    });
+    video.addEventListener("playing", () => {
+      clearTimeout(stallTimer); stallRetries = 0;
     });
     let deadline = null;
-    // Prazo estourado sem primeira imagem NAO declara a fonte morta se
-    // ainda existe a outra rota: troca para ela com prazo cheio. Antes
-    // o deadline chamava fail() direto e o canal vivo (History no PC,
-    // 30/12 18:52) caia em "indisponivel" sem tentar o outro caminho.
-    const armDeadline = (ms) => { clearTimeout(deadline);
+    const armDeadline = (ms, onExpire) => { clearTimeout(deadline);
       deadline = setTimeout(() => {
         if (settled || video.readyState >= 2) return;
-        if (fallbackUrl && !usedFallback && currentSrc !== fallbackUrl) {
-          usedFallback = true; netRetries = 0; mediaRetries = 0;
-          load(fallbackUrl);
-        } else fail();
+        onExpire();
       }, ms); };
-    const load = (src, forceNative = false) => { currentSrc = src;
-      // Primeira rota com reserva: teto menor p/ nao ficar preso nela;
-      // rota unica/reserva: prazo cheio (cabe a espera do proxy).
-      armDeadline(fallbackUrl && !usedFallback && src !== fallbackUrl
-        ? Math.min(opts.timeoutMs || 30000, 14000)
-        : (opts.timeoutMs || 30000));
-      // "stream" = .ts ou URL sem extensao: o proxy devolve playlist
-      // HLS e o Chrome nao toca isso nativo -- tem que ir de Hls.js.
-      const wantHls = !forceNative &&
-        (type === "hls" || type === "stream" || isHlsUrl(src));
-      if (wantHls && window.Hls?.isSupported()) {
-        if (hls) hls.destroy();
-        hls = new window.Hls({ capLevelToPlayerSize: true,
-          // Com a extensao, a primeira rota busca direto do PC (igual
-          // ao APK); se ela falhar, a reserva volta ao caminho comum.
+
+    const startHls = (src, nextEngine) => {
+      ensureHls().then(() => {
+        if (!window.Hls?.isSupported()) return nextEngine(
+          new Error("hls-unsupported"));
+        destroyUniversalEngine();
+        let netRetries = 0, mediaRetries = 0;
+        const inst = new window.Hls({ capLevelToPlayerSize: true,
           ...(opts.useExtension && extensionPlayer() &&
               src === opts.extensionUrl && !usedFallback
-            ? { loader: ExtensionLoader } : {}),
+            ? { loader: ExtensionLoader,
+                maxflixHeaders: opts.headers || {} } : {}),
           capLevelOnFPSDrop: true, enableWorker: true,
           lowLatencyMode: false, startFragPrefetch: true,
-          // Começa perto do ao vivo e com buffer enxuto: primeira imagem
-          // rápido, depois o ABR sobe a qualidade sozinho (liso).
           liveSyncDurationCount: 2, liveMaxLatencyDurationCount: 5,
           maxLiveSyncPlaybackRate: 1.5, maxBufferLength: 20,
           maxMaxBufferLength: 40, backBufferLength: 30,
           maxBufferHole: 0.5, abrEwmaDefaultEstimate: 2500000,
-          // Prazo maior que o do proxy (playlist ate 12s no servidor):
-          // com 6s o player desistia antes de a entrega responder.
           manifestLoadingTimeOut: 12000, manifestLoadingMaxRetry: 0,
           levelLoadingTimeOut: 12000, levelLoadingMaxRetry: 1,
           fragLoadingTimeOut: 15000, fragLoadingMaxRetry: 1,
           fragLoadingRetryDelay: 500 });
-        hls.loadSource(src); hls.attachMedia(video);
-        hls.on(window.Hls.Events.MANIFEST_PARSED, (e, d) => {
-          // Primeiro fragmento no máximo ~720p/3,5 Mbps: abre rápido e
-          // legível; os próximos já sobem pelo ABR conforme a fibra.
-          const levels = d?.levels || hls.levels || [];
+        hls = inst;
+        universalEngine = { kind: "hls", destroy: () => inst.destroy(),
+          recover: () => { inst.startLoad(); inst.recoverMediaError(); } };
+        inst.loadSource(src); inst.attachMedia(video);
+        inst.on(window.Hls.Events.MANIFEST_PARSED, (e, d) => {
+          const levels = d?.levels || inst.levels || [];
           let start = -1;
           levels.forEach((l, i) => {
             if ((l.height || 0) <= 720 && (l.bitrate || 0) <= 3500000 &&
                 (start < 0 || (l.bitrate || 0) > (levels[start].bitrate || 0)))
               start = i;
           });
-          if (start >= 0 && levels.length > 1) hls.nextLevel = start;
+          if (start >= 0 && levels.length > 1) inst.nextLevel = start;
+          mountUniversalControls(video, {
+            qualities: () => [{ value: -1, label: "Qualidade: Auto" },
+              ...levels.map((l, i) => ({ value: i,
+                label: (l.height ? l.height + "p" : Math.round((l.bitrate||0)/1000) + " kbps") }))],
+            quality: () => inst.autoLevelEnabled ? -1 : inst.currentLevel,
+            setQuality: (v) => { inst.currentLevel = v; },
+            audios: () => (inst.audioTracks || []).map((t, i) =>
+              ({ value: i, label: "Áudio: " + (t.name || t.lang || i + 1) })),
+            audio: () => inst.audioTrack,
+            setAudio: (v) => { inst.audioTrack = Number(v); },
+            subtitles: () => (inst.subtitleTracks || []).map((t, i) =>
+              ({ value: i, label: "Legenda: " + (t.name || t.lang || i + 1) })),
+            subtitle: () => inst.subtitleTrack >= 0 ? inst.subtitleTrack : "",
+            setSubtitle: (v) => { inst.subtitleTrack = v === "" ? -1 : Number(v);
+              inst.subtitleDisplay = v !== ""; },
+          });
           tryPlay();
         });
-        hls.on(window.Hls.Events.ERROR, (e, d) => {
+        inst.on(window.Hls.Events.ERROR, (e, d) => {
           if (!d.fatal) return;
           const H = window.Hls;
-          // Sem ficar insistindo na rota morta: erro de rede antes de
-          // tocar (CORS/host lento) cai já para o proxy/próxima fonte.
-          if (d.type === H.ErrorTypes.NETWORK_ERROR && !settled &&
-              fallbackUrl && !usedFallback && src !== fallbackUrl) {
-            usedFallback = true; netRetries = 0; mediaRetries = 0;
-            load(fallbackUrl);
-          } else if (d.type === H.ErrorTypes.NETWORK_ERROR && netRetries < 1) {
-            netRetries++; setTimeout(() => hls?.startLoad(), 500);
-          } else if (d.type === H.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+          const diag = diagnosePlaybackError(
+            { details: d.details, status: d.response?.code }, src);
+          console.warn("MAXFLIX hls:", diag.kind, d.details);
+          if (d.type === H.ErrorTypes.NETWORK_ERROR && netRetries < 1
+              && settled) {
+            netRetries++; setTimeout(() => inst.startLoad(), 500);
+          } else if (d.type === H.ErrorTypes.MEDIA_ERROR
+              && mediaRetries < 2) {
             mediaRetries++;
-            if (mediaRetries === 2) hls.swapAudioCodec();
-            hls.recoverMediaError();
-          } else if (fallbackUrl && !usedFallback && src !== fallbackUrl) {
-            usedFallback = true; netRetries = 0; mediaRetries = 0;
-            load(fallbackUrl);
-          } else if (type === "stream" && !nativeTried && !settled) {
-            // Nao era HLS de verdade (ex.: .ogg): ultima tentativa nativa.
-            nativeTried = true;
-            if (hls) { hls.destroy(); hls = null; }
-            load(src, true);
-          } else fail();
+            if (mediaRetries === 2) inst.swapAudioCodec();
+            inst.recoverMediaError();
+          } else if (!settled) nextEngine(
+            Object.assign(new Error(d.details || "hls"), { status: d.response?.code }));
+          else fail(new Error(d.details || "hls"));
         });
-      } else {
-        if (hls) { hls.destroy(); hls = null; }
-        video.src = src; tryPlay();
-      }
+      }, () => nextEngine(new Error("hls_load")));
     };
-    // Sem Hls.js ainda (lazy): baixa agora, só no play. Safari toca
-    // HLS nativo e nem baixa a biblioteca.
-    if ((type === "hls" || type === "stream" || isHlsUrl(url)) && !window.Hls &&
-        !video.canPlayType("application/vnd.apple.mpegurl"))
-      ensureHls().then(() => load(url), () => fail());
-    else load(url);
+
+    const startShaka = (src, nextEngine) => {
+      ensureShaka().then(async (shaka) => {
+        try {
+          shaka.polyfill?.installAll?.();
+          if (!shaka.Player.isBrowserSupported())
+            return nextEngine(new Error("shaka-unsupported"));
+          destroyUniversalEngine();
+          const player = new shaka.Player();
+          await player.attach(video);
+          universalEngine = { kind: "shaka",
+            destroy: () => player.destroy(),
+            recover: () => player.retryStreaming?.() };
+          player.configure({
+            streaming: { retryParameters: { maxAttempts: 3,
+              baseDelay: 500, backoffFactor: 2 },
+              bufferingGoal: 20, rebufferingGoal: 2 },
+            manifest: { retryParameters: { maxAttempts: 2,
+              baseDelay: 500, backoffFactor: 2 } },
+            abr: { enabled: true,
+              restrictions: { maxHeight: 1080 } },
+          });
+          if (opts.headers && (opts.headers.referer || opts.headers.userAgent)
+              && !opts.useExtension) {
+            // Referer/User-Agent sao proibidos de forjar no navegador;
+            // quem precisa disso vai pela extensao/proxy. Aqui so
+            // cabecalhos permitidos da fonte autorizada.
+          }
+          player.addEventListener("error", (e) => {
+            const detail = e?.detail || {};
+            const diag = diagnosePlaybackError(
+              { status: detail.data?.[1],
+                details: "shaka " + (detail.category || "") + " " +
+                  (detail.code || "") }, src);
+            console.warn("MAXFLIX shaka:", diag.kind, diag.detail);
+            if (!settled) nextEngine(new Error("shaka-" + (detail.code || "")));
+            else if (detail.severity === 2) fail(new Error("shaka"));
+          });
+          await player.load(src);
+          mountUniversalControls(video, {
+            qualities: () => {
+              const tracks = player.getVariantTracks?.() || [];
+              const heights = [...new Set(tracks.map(t => t.height)
+                .filter(Boolean))].sort((a, b) => b - a);
+              return [{ value: -1, label: "Qualidade: Auto" },
+                ...heights.map(h => ({ value: h, label: h + "p" }))];
+            },
+            quality: () => player.getConfiguration?.().abr?.enabled ? -1 : "",
+            setQuality: (v) => {
+              if (v < 0) { player.configure({ abr: { enabled: true } }); return; }
+              player.configure({ abr: { enabled: false } });
+              const track = (player.getVariantTracks?.() || [])
+                .filter(t => t.height === v)
+                .sort((a, b) => (b.bandwidth || 0) - (a.bandwidth || 0))[0];
+              if (track) player.selectVariantTrack(track, true);
+            },
+            audios: () => (player.getAudioLanguages?.() || [])
+              .map(l => ({ value: l, label: "Áudio: " + l })),
+            audio: () => player.getVariantTracks?.()
+              .find(t => t.active)?.language || "",
+            setAudio: (v) => player.selectAudioLanguage?.(v),
+            subtitles: () => (player.getTextLanguages?.() || [])
+              .map(l => ({ value: l, label: "Legenda: " + l })),
+            subtitle: () => player.isTextTrackVisible?.()
+              ? (player.getTextTracks?.().find(t => t.active)?.language || "") : "",
+            setSubtitle: (v) => {
+              if (!v) { player.setTextTrackVisibility?.(false); return; }
+              player.selectTextLanguage?.(v);
+              player.setTextTrackVisibility?.(true);
+            },
+          });
+          tryPlay();
+        } catch (err) {
+          if (!settled) nextEngine(err); else fail(err);
+        }
+      }, () => nextEngine(new Error("shaka_load")));
+    };
+
+    const startMpegts = (src, nextEngine) => {
+      ensureMpegts().then((mpegts) => {
+        if (!mpegts?.isSupported?.())
+          return nextEngine(new Error("mpegts-unsupported"));
+        destroyUniversalEngine();
+        const isFlv = /\.flv($|\?)/i.test(src);
+        const player = mpegts.createPlayer(
+          { type: isFlv ? "flv" : "mpegts", isLive: !!opts.live, url: src },
+          { enableWorker: true, enableStashBuffer: true,
+            stashInitialSize: 384 * 1024, lazyLoad: false,
+            liveBufferLatencyChasing: true,
+            liveBufferLatencyMaxLatency: 5,
+            liveBufferLatencyMinRemain: 1 });
+        universalEngine = { kind: "mpegts",
+          destroy: () => { try { player.pause(); player.unload();
+            player.detachMediaElement(); player.destroy(); } catch {} },
+          recover: () => { try { player.unload(); player.load(); } catch {} } };
+        player.on(mpegts.Events.ERROR, (kind, detail, info) => {
+          const diag = diagnosePlaybackError(
+            { status: info?.code, details: "segmento " + kind + " " + detail }, src);
+          console.warn("MAXFLIX mpegts:", diag.kind, diag.detail);
+          if (!settled) nextEngine(new Error("mpegts-" + detail));
+          else fail(new Error("mpegts"));
+        });
+        player.attachMediaElement(video);
+        player.load();
+        mountUniversalControls(video, {});
+        tryPlay();
+      }, () => nextEngine(new Error("mpegts_load")));
+    };
+
+    const startNative = (src, nextEngine) => {
+      destroyUniversalEngine();
+      universalEngine = { kind: "native", destroy: () => {},
+        recover: () => { const t = video.currentTime;
+          video.load(); video.currentTime = t; } };
+      video.onerror = () => {
+        const err = Object.assign(new Error(
+          "native-" + (video.error?.code || "?")),
+          { details: video.error?.code === 3 ? "codec decode"
+            : video.error?.code === 4 ? "codec unsupported" : "rede" });
+        if (!settled) nextEngine(err); else fail(err);
+      };
+      // Legendas nativas (arquivo com faixa embutida/track).
+      const subs = [...(video.textTracks || [])]
+        .filter(t => t.kind === "subtitles" || t.kind === "captions")
+        .map((t, i) => ({ value: i,
+          label: "Legenda: " + (t.label || t.language || i + 1) }));
+      if (subs.length) mountUniversalControls(video, {
+        subtitles: () => subs,
+        subtitle: () => [...video.textTracks]
+          .findIndex(t => t.mode === "showing"),
+        setSubtitle: (v) => [...video.textTracks].forEach((t, i) =>
+          t.mode = String(i) === String(v) ? "showing" : "disabled"),
+      });
+      video.src = src; tryPlay();
+    };
+
+    const starters = { hls: startHls, shaka: startShaka,
+      mpegts: startMpegts, native: startNative };
+    const loadRoute = (src) => {
+      currentSrc = src;
+      const format = detectStreamFormat(src, type);
+      let chain = engineChain(format, video);
+      // Rota da extensao: so o Hls.js busca por ela; os outros
+      // motores entrariam direto e cairiam em CORS/mixed content.
+      if (opts.useExtension && extensionPlayer() &&
+          src === opts.extensionUrl && !usedFallback)
+        chain = ["hls"];
+      let idx = 0;
+      const budget = fallbackUrl && !usedFallback && src !== fallbackUrl
+        ? Math.min(opts.timeoutMs || 30000, 14000)
+        : (opts.timeoutMs || 30000);
+      const nextEngine = (err) => {
+        if (settled) return fail(err);
+        idx++;
+        if (idx < chain.length) {
+          console.warn("MAXFLIX motor", chain[idx - 1], "falhou, tentando",
+            chain[idx], diagnosePlaybackError(err, src).kind);
+          armDeadline(budget, () => nextEngine(new Error("timeout")));
+          starters[chain[idx]](src, nextEngine);
+        } else if (fallbackUrl && !usedFallback && src !== fallbackUrl) {
+          usedFallback = true; loadRoute(fallbackUrl);
+        } else fail(err);
+      };
+      armDeadline(budget, () => nextEngine(new Error("timeout")));
+      starters[chain[0]](src, nextEngine);
+    };
+    loadRoute(url);
   });
 }
 // Rota que funcionou neste aparelho (direto x proxy) entra primeiro:
@@ -1450,6 +1739,7 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
       }
       if (!isCurrent()) return null;
       await attachPlayer(video, firstUrl, d.type, fallbackUrl, {
+        live: item?.kind === "channel",
         useExtension: !!extensionUrl, extensionUrl,
         // Com reserva esperando, não fica preso numa fonte morta, mas o
         // prazo tem que caber a entrega do proxy (playlist até 12s no
@@ -1795,7 +2085,7 @@ function mountCatalog(kind) {
   function stopPlayback() {
     stopDemo(); demoStartedFor = -1;
     $("#tv-demo-count").hidden = true;
-    if (hls) { hls.destroy(); hls = null; }
+    destroyUniversalEngine();
     video.pause(); video.removeAttribute("src"); video.load();
     $("#tv-play").textContent = "▶";
   }
@@ -3809,8 +4099,10 @@ function streamCandidates(streams) {
   const score = (st) => {
     const url = String(st.url || "");
     let s = 0;
-    if (/\.(mp4|webm|m4v)($|\?)/i.test(url) || /\.m3u8($|\?)/i.test(url)) s += 3;
-    if (/\.(mkv|avi|ts|flv|wmv|mpg|mpeg)($|\?)/i.test(url)) s -= 5;
+    if (/\.(mp4|webm|m4v)($|\?)/i.test(url) || /\.m3u8($|\?)/i.test(url)
+        || /\.mpd($|\?)/i.test(url)) s += 3; // HLS/DASH/arquivo: player universal
+    if (/\.(ts|flv)($|\?)/i.test(url)) s += 1; // MPEGTS.js toca, mas sem ABR
+    if (/\.(mkv|avi|wmv|mpg|mpeg)($|\?)/i.test(url)) s -= 5; // codec sem suporte web
     if (st.behaviorHints?.proxyHeaders?.request) s -= 4;
     if (st.behaviorHints?.notWebReady) s -= 2;
     return s;
@@ -3847,14 +4139,14 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
           streamAudioInfo(candidates[0]?.title || candidates[0]?.name)]
           .filter(Boolean).join(" · ") },
       sources: candidates.map((c) => ({ url: c.url,
-        type: isHlsUrl(c.url) ? "hls" : "file",
+        type: detectStreamFormat(c.url),
         referer: c.behaviorHints?.proxyHeaders?.request?.Referer || "",
         user_agent: c.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "" })) }));
     box.innerHTML = "<p class='muted'>Tocando no player do app… volte para escolher outro título.</p>";
     onPlaying?.();
     return;
   }
-  let idx = 0, hlsInst = null, timer = null, settled = false, fsTried = false;
+  let idx = 0, fsTried = false;
   box.classList.add("stream-player-box");
   // SEM tela cheia automática (pedido dele 30/12 21:20: "não deixe a tela
   // ficar enorme do nada retira essa opção"): o player abre por cima da
@@ -3871,12 +4163,11 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
     else if (v?.webkitEnterFullscreen) { try { v.webkitEnterFullscreen(); } catch { showBtn(); } }
     else showBtn();
   };
-  const cleanup = () => { clearTimeout(timer);
-    if (hlsInst) { hlsInst.destroy(); hlsInst = null; } };
   const failAll = () => {
-    cleanup();
+    destroyUniversalEngine();
     box.innerHTML = `<div class="panel"><h3>Não deu play 😕</h3>
-      <p class="muted">Tentamos ${candidates.length} fonte(s) autorizada(s) e nenhuma tocou
+      <p class="muted">Tentamos ${candidates.length} fonte(s) autorizada(s) em todos
+      os motores do player (HLS, DASH, MPEG-TS e nativo) e nenhuma tocou
       neste navegador. Pode ser fonte fora do ar, bloqueio do servidor da fonte
       ou formato incompatível. Tente de novo em alguns minutos ou escolha outro título.</p>
       <button class="btn" data-retry-stream>Tentar de novo</button></div>`;
@@ -3886,7 +4177,7 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
   const attempt = () => {
     if (idx >= candidates.length) return failAll();
     const stream = candidates[idx];
-    settled = false;
+    let done = false;
     box.innerHTML = `<div class="player-wrap"><video controlsList="nodownload" oncontextmenu="return false" controls playsinline preload="auto"></video></div>
       <p class="fine">${esc(cleanPlayerTitle(meta?.title || meta?.name
         || stream.title || stream.name, "Transmissão"))}${streamAudioInfo(stream.title || stream.name)
@@ -3905,41 +4196,27 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
       if (document.fullscreenElement) document.exitFullscreen?.();
       else { fsTried = false; tryFullscreen(v); } };
     const next = (why) => {
-      if (settled) return; settled = true; cleanup();
+      if (done) return; done = true; destroyUniversalEngine();
       console.warn("MAXFLIX fonte falhou", idx + 1, why);
       idx++; attempt();
     };
-    const ok = () => {
-      if (settled) return; settled = true; clearTimeout(timer);
+    // Player universal: detecta formato e tenta os motores em cadeia
+    // na mesma fonte antes de desistir dela. Com a extensao, busca
+    // direto do PC com Referer/User-Agent da fonte, igual ao APK.
+    const useExt = !!extensionPlayer();
+    attachPlayer(v, stream.url, detectStreamFormat(stream.url), null, {
+      useExtension: useExt, extensionUrl: stream.url,
+      headers: {
+        referer: stream.behaviorHints?.proxyHeaders?.request?.Referer || "",
+        userAgent: stream.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "",
+      },
+      timeoutMs: 20000,
+      onFatal: () => next("caiu-depois-de-tocar"),
+    }).then(() => {
+      if (done) return;
       status.remove(); onPlaying?.();
-    };
-    timer = setTimeout(() => { if (v.readyState < 2) next("timeout"); }, 15000);
-    v.addEventListener("canplay", ok, { once: true });
-    v.addEventListener("playing", ok, { once: true });
-    v.addEventListener("error", () => next("video-error-" + (v.error?.code || "?")), { once: true });
-    const startStream = () => {
-      if (isHlsUrl(stream.url) && window.Hls?.isSupported()) {
-        // Extensao instalada: busca direto do PC, com o Referer/
-        // User-Agent que a fonte pede (behaviorHints) — igual ao APK.
-        hlsInst = new window.Hls(extensionPlayer() ? {
-          loader: ExtensionLoader,
-          maxflixHeaders: {
-            referer: stream.behaviorHints?.proxyHeaders?.request?.Referer || "",
-            userAgent: stream.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "",
-          },
-        } : {});
-        hlsInst.on(window.Hls.Events.ERROR, (e, d) => { if (d.fatal) next("hls-" + d.type); });
-        hlsInst.loadSource(stream.url); hlsInst.attachMedia(v);
-      } else v.src = stream.url;
-      v.play().catch(err => {
-        // Autoplay barrado não é fonte quebrada: deixa o play na mão do usuário.
-        if (err?.name === "NotAllowedError") { status.textContent = "Toque no ▶ para assistir."; ok(); }
-      });
-    };
-    if (isHlsUrl(stream.url) && !window.Hls &&
-        !v.canPlayType("application/vnd.apple.mpegurl"))
-      ensureHls().then(startStream, () => next("hls-load"));
-    else startStream();
+    }).catch((err) => next("universal-" +
+      (err?.diagnosis?.kind || "erro")));
   };
   attempt();
 }

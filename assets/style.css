@@ -1067,3 +1067,8 @@ body{background:#07070f}
   background:radial-gradient(circle,#ef233c26 0%,#ef233c12 42%,transparent 68%);
   border:1px solid #ffffff14;box-shadow:0 0 0 56px #ffffff05,0 0 0 118px #ffffff03,0 0 120px #ef233c30}
 @media(max-width:820px){.home-hero:after{right:-24vw;width:78vw;opacity:.7}}
+/* Player universal: qualidade/audio/legenda/tela cheia sobre o video */
+.player-wrap{position:relative}
+.universal-controls{position:absolute;top:10px;right:10px;z-index:6;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:92%}
+.universal-controls select,.universal-controls button{background:rgba(10,10,14,.82);color:#fff;border:1px solid rgba(255,255,255,.28);border-radius:8px;padding:5px 8px;font-size:13px;cursor:pointer;backdrop-filter:blur(4px)}
+.universal-controls select:focus,.universal-controls button:focus{outline:2px solid #e50914;outline-offset:1px}
