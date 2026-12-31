@@ -4,7 +4,7 @@
 // as respostas. Nenhuma URL de canal fica guardada na extensão.
 "use strict";
 (() => {
-  const VERSION = "1.0.0";
+  const VERSION = "1.1.0";
   document.documentElement.dataset.maxflixExtension = VERSION;
   let port = null;
   const connect = () => {
@@ -26,7 +26,7 @@
     const msg = e.data;
     if (!msg || msg.__maxflixExt !== 1) return;
     if (msg.kind === "ping") { announce(); return; }
-    if (msg.kind === "fetch" || msg.kind === "abort") connect()?.postMessage(msg);
+    if (msg.kind === "fetch" || msg.kind === "abort" || msg.kind === "arm") connect()?.postMessage(msg);
   });
   announce();
 })();

@@ -1,4 +1,4 @@
-MAXFLIX TV — EXTENSÃO DO CHROME (PLAYER DO PC) v1.0.0
+MAXFLIX TV — EXTENSÃO DO CHROME (PLAYER DO PC) v1.1.0
 =====================================================
 
 Para que serve: no PC, o navegador bloqueia muitos canais (CORS e

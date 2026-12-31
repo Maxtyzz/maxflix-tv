@@ -96,4 +96,4 @@ test("erro real de cada tentativa registrado e devolvido", () => {
 });
 
 test("cache v110", () =>
-  assert.match(sw, /maxflix-v110-player-desktop/));
+  assert.match(sw, /maxflix-v(110-player-desktop|111-extensao-auto)/));

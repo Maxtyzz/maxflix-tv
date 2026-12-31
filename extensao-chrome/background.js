@@ -13,7 +13,7 @@
 // sozinha e só conversa com o site oficial da MaxFlix.
 "use strict";
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const SITE_ORIGINS = [
   "https://maxtyzz.github.io",
   "http://localhost",
@@ -41,7 +41,12 @@ async function ensureHeaderRule(url, headers) {
     const referer = String(headers?.referer || headers?.Referer || "");
     const key = host + "|" + ua + "|" + referer;
     if (ruleIds.has(key)) return;
-    const id = 1000 + (ruleIds.size % 9000);
+    // ID estavel por host+headers: reiniciar o service worker nao
+    // sobrescreve a regra de outro canal (colisao da v1.0.0).
+    let hash = 0;
+    for (let i = 0; i < key.length; i++)
+      hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0;
+    const id = 1000 + (Math.abs(hash) % 900000);
     const requestHeaders = [
       { header: "origin", operation: "remove" },
       referer
@@ -53,8 +58,23 @@ async function ensureHeaderRule(url, headers) {
       removeRuleIds: [id],
       addRules: [{
         id, priority: 1,
-        action: { type: "modifyHeaders", requestHeaders },
-        condition: { requestDomains: [host], resourceTypes: ["xmlhttprequest", "other"] },
+        action: { type: "modifyHeaders", requestHeaders,
+          // "Auto-extensao" (30/12 22:59): com CORS liberado na
+          // resposta, DASH/MPEG-TS/MP4 HTTPS tambem tocam direto do
+          // PC nos motores do site -- nao so HLS pelo loader.
+          responseHeaders: [
+            { header: "access-control-allow-origin", operation: "set",
+              value: "https://maxtyzz.github.io" },
+            { header: "access-control-allow-methods", operation: "set",
+              value: "GET, HEAD, OPTIONS" },
+            { header: "access-control-allow-headers", operation: "set",
+              value: "*" },
+            { header: "access-control-expose-headers", operation: "set",
+              value: "Content-Length, Content-Range, Accept-Ranges" },
+          ] },
+        condition: { requestDomains: [host],
+          initiatorDomains: ["maxtyzz.github.io", "localhost", "127.0.0.1"],
+          resourceTypes: ["xmlhttprequest", "media", "other"] },
       }],
     });
     ruleIds.set(key, id);
@@ -106,8 +126,11 @@ async function handleFetch(port, msg) {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        if (value && value.length)
-          port.postMessage({ __maxflixExt: 1, kind: "chunk", id, data: b64(value) });
+        // Fragmento grande vai em pedacos de 256 KB: postMessage
+        // gigante travava a ponte em canal HD.
+        for (let off = 0; value && off < value.length; off += 262144)
+          port.postMessage({ __maxflixExt: 1, kind: "chunk", id,
+            data: b64(value.subarray(off, off + 262144)) });
       }
     }
     port.postMessage({ __maxflixExt: 1, kind: "done", id });
@@ -133,6 +156,14 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((msg) => {
     if (!msg || msg.__maxflixExt !== 1) return;
     if (msg.kind === "fetch") handleFetch(port, msg);
+    else if (msg.kind === "arm") {
+      // Site pede p/ preparar o host ANTES do play (DASH/TS/MP4
+      // direto do PC com CORS/Referer/UA da fonte).
+      ensureHeaderRule(String(msg.url || ""), msg.headers || {})
+        .then(() => port.postMessage({ __maxflixExt: 1,
+          kind: "arm-ok", id: msg.id, version: VERSION }))
+        .catch(() => port.postMessage({ __maxflixExt: 1,
+          kind: "arm-error", id: msg.id })); }
     else if (msg.kind === "abort") controllers.get(msg.id)?.abort();
     else if (msg.kind === "ping")
       port.postMessage({ __maxflixExt: 1, kind: "pong", id: msg.id, version: VERSION });
