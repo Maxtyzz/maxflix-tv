@@ -989,7 +989,8 @@ function mountSeekBar(video) {
   });
   const bar = document.createElement("div");
   bar.className = "seekbar"; bar.hidden = true;
-  bar.innerHTML = `<button type="button" data-seek-back aria-label="Voltar 10 segundos">⏪ 10</button>
+  bar.innerHTML = `<button type="button" data-seek-play aria-label="Assistir ou pausar">⏸</button>
+    <button type="button" data-seek-back aria-label="Voltar 10 segundos">⏪ 10</button>
     <span class="seek-time">0:00</span>
     <input type="range" min="0" max="1000" step="1" value="0"
       aria-label="Selecionar a parte que quer assistir">
@@ -1031,6 +1032,13 @@ function mountSeekBar(video) {
   });
   range.addEventListener("change", () => { scrubbing = false; sync(); });
   range.addEventListener("pointerup", () => { scrubbing = false; sync(); });
+  const playBtn = bar.querySelector("[data-seek-play]");
+  const syncPlay = () => { playBtn.textContent = video.paused ? "▶" : "⏸"; };
+  playBtn.onclick = () => { if (video.paused) video.play().catch(() => {});
+    else video.pause(); };
+  ["play", "playing", "pause", "ended"].forEach(ev =>
+    video.addEventListener(ev, syncPlay));
+  syncPlay();
   bar.querySelector("[data-seek-back]").onclick =
     () => seekTo(video.currentTime - 10);
   bar.querySelector("[data-seek-fwd]").onclick =
@@ -3848,8 +3856,10 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
   }
   let idx = 0, hlsInst = null, timer = null, settled = false, fsTried = false;
   box.classList.add("stream-player-box");
-  // Tela cheia automática ao dar play: pede no contêiner (sobrevive à troca
-  // de fonte). Se o navegador bloquear (sem gesto válido), fica o botão.
+  // SEM tela cheia automática (pedido dele 30/12 21:20: "não deixe a tela
+  // ficar enorme do nada retira essa opção"): o player abre por cima da
+  // tela de informações, no mesmo tamanho dela. Tela cheia só se ele
+  // clicar no botão "⛶ Tela cheia" (tryFullscreen só é chamado daí).
   const tryFullscreen = (v) => {
     if (fsTried || document.fullscreenElement) return;
     fsTried = true;
@@ -3901,7 +3911,7 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
     };
     const ok = () => {
       if (settled) return; settled = true; clearTimeout(timer);
-      status.remove(); tryFullscreen(v); onPlaying?.();
+      status.remove(); onPlaying?.();
     };
     timer = setTimeout(() => { if (v.readyState < 2) next("timeout"); }, 15000);
     v.addEventListener("canplay", ok, { once: true });
@@ -3932,7 +3942,6 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
     else startStream();
   };
   attempt();
-  tryFullscreen(box.querySelector("video"));
 }
 /* Busca nos addons: catálogo com extra "search" no manifest é consultado
    no endpoint de busca do próprio addon (/catalog/tipo/id/search=...json);
@@ -4174,7 +4183,11 @@ function bindAddonMetaButtons(rails, addons) {
             })()}
           </aside>` : ""}
         </div>
-        <div id="addon-player" class="cine-player"></div>
+        <div id="addon-player" class="cine-player" hidden>
+          <button type="button" class="cine-player-back" data-cine-back
+            aria-label="Voltar para as informações">‹ Voltar</button>
+          <div id="addon-player-body" class="cine-player-body"></div>
+        </div>
       </div>`);
       const epSearch = document.querySelector("[data-ep-search]");
       if (epSearch) epSearch.oninput = () => {
@@ -4192,10 +4205,20 @@ function bindAddonMetaButtons(rails, addons) {
         if (opening) { panel.hidden = false;
           btn.setAttribute("aria-expanded", "true"); btn.classList.add("open"); }
       });
+      // Player por cima da tela de informações (pedido dele 30/12 21:20):
+      // abre cobrindo a ficha, no mesmo tamanho, sem rolar a página e sem
+      // tela cheia automática. "‹ Voltar" fecha o player e mostra a ficha.
+      const cinePlayer = $("#addon-player");
+      const closeCinePlayer = () => {
+        cinePlayer.querySelectorAll("video").forEach(v => {
+          try { v.pause(); v.removeAttribute("src"); v.load(); } catch {} });
+        $("#addon-player-body").innerHTML = "";
+        cinePlayer.hidden = true; };
+      cinePlayer.querySelector("[data-cine-back]").onclick = closeCinePlayer;
       document.querySelectorAll("[data-addon-stream]").forEach(btn => btn.onclick = async () => {
-        const box = $("#addon-player");
-        box.innerHTML = "<p class='muted'>Buscando transmissão autorizada…</p>";
-        box.scrollIntoView({ behavior: "smooth", block: "center" });
+        const box = $("#addon-player-body");
+        cinePlayer.hidden = false;
+        box.innerHTML = "<p class='muted cine-player-msg'>Buscando transmissão autorizada…</p>";
         try {
           if (a.searchOnly) {
             // Título achado na busca: transmissão só de addon autorizado
@@ -4206,12 +4229,12 @@ function bindAddonMetaButtons(rails, addons) {
                 .then(sd => sd.streams || []).catch(() => [])));
             const streams = achadas.flat();
             if (streams.length) playStreamCandidates(box, streams, { meta: { ...m, type: mtype } });
-            else box.innerHTML = `<p class="muted">Este título ainda não está nos addons autorizados da MAXFLIX TV.</p>`;
+            else box.innerHTML = `<p class="muted cine-player-msg">Este título ainda não está nos addons autorizados da MAXFLIX TV.</p>`;
           } else {
             const sd = await addonFetch(a, `/stream/${mtype}/${encodeURIComponent(btn.dataset.addonStream)}.json`);
             playStreamCandidates(box, sd.streams || [], { meta: { ...m, type: mtype } });
           }
-        } catch (e) { box.innerHTML = `<p class="muted">Falha: ${esc(e.message)}</p>`; }
+        } catch (e) { box.innerHTML = `<p class="muted cine-player-msg">Falha: ${esc(e.message)}</p>`; }
       });
     } catch (e) { openModal(`<div class="panel"><h3>Detalhes indisponíveis</h3>
       <p class="muted">Não consegui carregar os detalhes de “${esc(b.title || "este título")}”
