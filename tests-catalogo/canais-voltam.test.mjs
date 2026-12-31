@@ -25,7 +25,7 @@ test("grade vazia tenta de novo uma vez antes de só demo", () => {
 });
 
 test("guia avisa carregando e some quando canais chegam", () => {
-  assert.match(app, /Carregando seus canais…/);
+  assert.match(app, /Sincronizando canais…/);
   assert.match(app, /\} else note\.hidden = true;/);
   assert.match(sw, /maxflix-v(6[4-9]|7[0-9]|8[0-9]|9[0-9])-/);
 });

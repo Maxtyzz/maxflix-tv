@@ -49,7 +49,7 @@ test("capas lazy/async com srcset; SW revisita sem baixar de novo", () => {
   assert.match(app, /srcset="\$\{esc\(tmdbPoster\(item, "w185"\)\)\}/);
   assert.match(sw, /maxflix-v9[4-9]-/);
   assert.match(sw, /stale-while-revalidate/);
-  assert.match(html, /(otimizacao1|setinhas1|buscasite1|generos1|qualidade1)/);
+  assert.match(html, /(otimizacao1|setinhas1|buscasite1|generos1|qualidade1|sincronizando1)/);
   assert.match(html, /fonts\.gstatic\.com/);
 });
 

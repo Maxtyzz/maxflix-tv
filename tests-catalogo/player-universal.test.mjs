@@ -69,7 +69,7 @@ test("recuperacao automatica e controles", () => {
   assert.match(app, /Qualidade: Auto/);
   assert.match(app, /setSubtitle/); assert.match(app, /setAudio/);
   assert.match(css, /\.universal-controls\{/);
-  assert.match(sw, /maxflix-v89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio/);
+  assert.match(sw, /maxflix-v89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais/);
 });
 test("nao mexeu em pagamento/assinatura/planos", () => {
   assert.doesNotMatch(app, /player-universal[\s\S]{0,80}mercado/i);
