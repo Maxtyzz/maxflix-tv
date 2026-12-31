@@ -802,6 +802,10 @@ body{background:#07070f}
 .tv-guide-head h2{font-size:34px;letter-spacing:-.8px;margin:0}
 .tv-count{margin:0;font-family:Outfit,Inter,sans-serif;font-size:19px;color:#8b8b9c}
 .tv-count b{color:#2dd4bf;font-size:23px}
+.tv-sync{display:inline-flex;align-items:center;gap:6px;color:#2dd4bf;font-size:13px;font-weight:700;white-space:nowrap}
+.tv-spinner{flex:0 0 auto;width:15px;height:15px;border-radius:50%;border:2.5px solid #2dd4bf33;border-top-color:#2dd4bf;animation:tvspin .8s linear infinite}
+@keyframes tvspin{to{transform:rotate(360deg)}}
+html.low-end .tv-spinner{animation:tvspin .8s linear infinite!important}
 .tv-search{display:flex;align-items:center;gap:10px;margin:0;background:#ffffff12;
   border:1px solid #ffffff1f;border-radius:14px;padding:0 16px;backdrop-filter:blur(10px)}
 .tv-search span{color:#a7a7b8;font-size:20px}

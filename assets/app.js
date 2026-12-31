@@ -1957,7 +1957,7 @@ function catalogSection(kind) {
           aria-label="Fechar guia de canais" aria-controls="tv-guide" aria-expanded="true"
           title="Fechar guia">‹</button>
         <div class="tv-guide-head"><h2>TV</h2>
-          <p class="tv-count"><b id="tv-count">0</b> <span id="tv-total"></span></p></div>
+          <p class="tv-count" id="tv-count-wrap" role="status" aria-live="polite"><b id="tv-count"><span class="tv-sync"><span class="tv-spinner" aria-hidden="true"></span>Sincronizando canais…</span></b> <span id="tv-total"></span></p></div>
         <label class="tv-search"><span aria-hidden="true">⌕</span>
           <input id="cat-search" type="search" placeholder="Buscar canal..."
             aria-label="Buscar canal" autocomplete="off"></label>
@@ -2067,6 +2067,21 @@ function mountCatalog(kind) {
   const entryOf = (uid) => entries.find((e) => e.uid === uid);
   const isFav = (e) => favorites.has(e.uid);
 
+  // Antes da grade chegar a guia so tem os 2 demos: no lugar do
+  // numero "2" (que parecia o total) entra circulo girando +
+  // "Sincronizando canais..." ate a quantidade real (2222+) chegar.
+  function setTvCount(countText, totalText) {
+    const c = $("#tv-count"), t = $("#tv-total");
+    if (!c || !t) return;
+    if (!loaded) {
+      if (!c.querySelector(".tv-sync"))
+        c.innerHTML = '<span class="tv-sync"><span class="tv-spinner" aria-hidden="true"></span>Sincronizando canais…</span>';
+      t.textContent = "";
+      return;
+    }
+    c.textContent = countText;
+    t.textContent = totalText;
+  }
   function drawGuides() {
     const list = guides();
     if (!list.includes(guide)) guide = "Todos";
@@ -2097,8 +2112,7 @@ function mountCatalog(kind) {
     const base = visibleEntries();
     if (guide === ADULT_GUIDE && !adultToken) {
       filtered = [];
-      $("#tv-count").textContent = "🔒";
-      $("#tv-total").textContent = "";
+      setTvCount("🔒", "");
       grid.innerHTML = `<div class="tv-empty"><b>🔞 Canais adultos bloqueados</b>
         <p>Estes canais só aparecem depois de digitar sua senha (PIN de
         4 dígitos). Sem a senha, eles não aparecem na lista nem na busca.</p>
@@ -2118,8 +2132,8 @@ function mountCatalog(kind) {
         : guide === "Favoritos" ? isFav(e)
         : guide === "Demonstração" ? e.demo : e.category === guide) &&
       (!query || e._search.includes(query) || String(e.number) === query));
-    $("#tv-count").textContent = filtered.length;
-    $("#tv-total").textContent = filtered.length === base.length ? "" : "/ " + base.length;
+    setTvCount(filtered.length,
+      filtered.length === base.length ? "" : "/ " + base.length);
     const shown = filtered.slice(0, shownLimit);
     grid.innerHTML = shown.map((e) => `
       <div class="tv-row ${current?.uid === e.uid ? "on" : ""}" data-tv-row="${esc(e.uid)}">
@@ -2477,7 +2491,7 @@ function mountCatalog(kind) {
   // avisar que está carregando p/ não parecer que os canais sumiram.
   { const n = $("#tv-load-note");
     if (n && !channelCatalog?.length) { n.hidden = false;
-      n.textContent = "Carregando seus canais…"; } }
+      n.innerHTML = '<span class="tv-sync"><span class="tv-spinner" aria-hidden="true"></span>Sincronizando canais… a lista completa já aparece.</span>'; } }
   (async () => {
     try { catalogItems = await ensureChannels(); }
     catch { catalogItems = []; loadFailed = true; }
