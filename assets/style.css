@@ -1668,7 +1668,15 @@ html.remote-nav .game-card:focus-within{transform:scale(1.05)}
     margin:6px 0 4px;display:block;-webkit-line-clamp:unset;overflow:visible}
   .cine-credit{text-align:left;font-size:14px;line-height:1.5;margin:3px 0}
   .cine-content .muted,.cine-content .fine{text-align:left}
+  /* Serie/anime: elenco depois dos episodios, nunca por cima (dono
+     31/12 17:36, Mentalista). A altura fixa antiga da ficha com
+     episodios (min(92dvh,760px)) vencia a correcao do filme e os
+     episodios vazavam da caixa, com o elenco pintando por cima.
+     Altura livre, episodios no fluxo sem rolagem interna e elenco
+     por ultimo, rolando com a ficha. */
+  .cine-detail.has-episodes .cine-content{height:auto;min-height:0}
   .cine-detail.has-episodes .cine-episodes{grid-column:1/-1;width:100%;
-    max-height:52dvh;margin-top:6px}
+    max-height:none;overflow:visible;margin-top:6px}
+  #cine-cast-slot{position:static}
   .cine-cast{padding:16px 16px 22px}
 }
