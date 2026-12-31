@@ -321,6 +321,13 @@ dialog::backdrop{background:#000c;backdrop-filter:blur(4px)}
 /* vídeos incorporados (iframe/embed oficial) */
 .embed-wrap{aspect-ratio:16/9}
 .embed-frame{width:100%;height:100%;border:0;display:block;background:#000}
+/* Embed dentro do player universal (filme/serie/anime/canal): iframe
+   oficial ocupando o palco 16/9, responsivo e em tela cheia do
+   conteiner; controles sao os do fornecedor incorporado. */
+.embed-player-frame{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:16/9}
+.player-wrap:has(>.embed-player-frame){aspect-ratio:16/9}
+.player-wrap:fullscreen .embed-player-frame,.stream-player-box:fullscreen .embed-player-frame{width:100%;height:100vh;aspect-ratio:auto}
+@media(max-width:640px){.embed-player-frame{border-radius:12px}}
 .embed-wrap:fullscreen{border-radius:0}
 .embed-rail{flex-wrap:wrap}
 #embed-json-form textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}

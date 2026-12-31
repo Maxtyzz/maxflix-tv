@@ -194,6 +194,15 @@ const ensureMpegts = lazyLib(() => window.mpegts,
 // diz (proxy assinado esconde a extensao: type hls/stream = playlist).
 function detectStreamFormat(url, type) {
   const u = String(url || "");
+  // Embed oficial (iframe do fornecedor): type explicito ou URL de
+  // incorporacao conhecida/generica HTTPS sem extensao de stream.
+  // Pagina comum NAO vira embed: so /embed/, /player/ e hosts oficiais.
+  if (type === "embed" || type === "iframe") return "embed";
+  if (/^https:\/\//i.test(u)
+      && !/\.(m3u8|mpd|mp4|mkv|webm|mov|avi|ts|flv)($|\?)/i.test(u)
+      && (/^https:\/\/(www\.)?(youtube(-nocookie)?\.com\/embed\/|youtu\.be\/|player\.vimeo\.com\/video\/|vimeo\.com\/\d+|(geo\.)?dailymotion\.com\/(embed|video)\/|player\.twitch\.tv\/|open\.spotify\.com\/embed\/)/i.test(u)
+        || /\/(embed|player)(\/|$|\?)/i.test(u.split("?")[0])))
+    return "embed";
   if (/\.mpd($|\?)/i.test(u) || /[?&](format|type)=mpd/i.test(u)) return "dash";
   if (/\.m3u8($|\?)/i.test(u) || /[?&](format|type)=m3u8/i.test(u)) return "hls";
   if (/\.(ts|m2ts|flv)($|\?)/i.test(u)) return "mpegts";
@@ -208,6 +217,7 @@ function engineChain(format, video) {
   const nativeHls = !!video?.canPlayType?.("application/vnd.apple.mpegurl");
   const mse = typeof window !== "undefined" && !!window.MediaSource;
   switch (format) {
+    case "embed": return ["embed"]; // iframe oficial, sem motor MSE
     case "dash": return ["shaka", "native"];
     case "mpegts": return ["mpegts", "hls", "native"];
     case "file": return ["native", "shaka"];
@@ -241,9 +251,101 @@ function diagnosePlaybackError(err, url) {
   return { kind: "rede", detail: text || "desconhecido" };
 }
 let universalEngine = null; // motor vivo (hls/shaka/mpegts) p/ controles
+/* ===== Embed Player (30/12 22:37) =====
+   Player incorporavel AUTORIZADO do fornecedor em iframe, dentro da
+   interface MaxFlix (filme/serie/anime de addon e canal de TV com
+   incorporacao oficial). So carrega no clique em assistir, UM iframe
+   por vez (o anterior e destruido), tela cheia do conteiner e layout
+   16/9 responsivo. Respeita a permissao do fornecedor: sandbox +
+   referrerpolicy, sem extrair stream, sem contornar bloqueio de
+   incorporacao (X-Frame-Options/CSP dele continua valendo -- se ele
+   bloquear, a fonte falha e o player tenta a proxima). So HTTPS de
+   incorporacao oficial; pagina comum/stream/arquivo nao entra. */
+let activeEmbed = null; // { frame, video } -- nunca dois players juntos
+function validEmbedPlayerUrl(raw) {
+  let u; try { u = new URL(String(raw || "").trim()); } catch { return null; }
+  if (u.protocol !== "https:" || u.username || u.password) return null;
+  const host = u.hostname.toLowerCase();
+  if (!host.includes(".") || host === "localhost"
+      || host.endsWith(".local") || /^\d+\.\d+\.\d+\.\d+$/.test(host))
+    return null;
+  if (/\.(m3u8|mpd|mp4|mkv|webm|mov|avi|ts|flv)($|\?)/i
+      .test(u.pathname + u.search)) return null;
+  const bare = host.replace(/^www\./, "");
+  const yt = bare === "youtube.com" || bare === "youtube-nocookie.com"
+    ? (u.pathname.match(/^\/(?:embed|shorts|live)\/([\w-]{6,})/)?.[1]
+       || u.searchParams.get("v"))
+    : bare === "youtu.be" ? u.pathname.slice(1).split("/")[0] : null;
+  if (yt && /^[\w-]{6,}$/.test(yt))
+    return "https://www.youtube-nocookie.com/embed/" + yt;
+  if (bare === "vimeo.com") {
+    const id = u.pathname.match(/^\/(\d+)/)?.[1];
+    if (id) return "https://player.vimeo.com/video/" + id;
+  }
+  const hosts = ["youtube.com", "youtube-nocookie.com",
+    "player.vimeo.com", "dailymotion.com", "geo.dailymotion.com",
+    "player.twitch.tv", "open.spotify.com"];
+  if (!hosts.includes(host) && !/\/(embed|player)(\/|$|\?)/i.test(u.pathname))
+    return null;
+  for (const k of [...u.searchParams.keys()])
+    if (/^(utm_|si$|feature$|ref$|fbclid$|gclid$)/i.test(k))
+      u.searchParams.delete(k);
+  u.hash = "";
+  return u.toString();
+}
+function destroyEmbedPlayer() {
+  if (!activeEmbed) return;
+  const { frame, video } = activeEmbed; activeEmbed = null;
+  try { frame.src = "about:blank"; } catch {}
+  frame.remove();
+  if (video?.isConnected) video.style.display = "";
+}
+function mountEmbedPlayer(video, url, opts = {}) {
+  return new Promise((resolve, reject) => {
+    const src = validEmbedPlayerUrl(url);
+    if (!src || !video) return reject(Object.assign(
+      new Error("embed_invalido"), { diagnosis: { kind: "embed" } }));
+    destroyUniversalEngine(); // mata motor MSE e o embed anterior
+    try { video.pause(); video.removeAttribute("src"); } catch {}
+    const wrap = video.closest(".player-wrap") || video.parentElement;
+    if (!wrap) return reject(new Error("embed_sem_conteiner"));
+    wrap.querySelector(".universal-controls")?.remove();
+    const seek = wrap.querySelector(".seekbar"); if (seek) seek.hidden = true;
+    video.style.display = "none";
+    const frame = document.createElement("iframe");
+    frame.className = "embed-frame embed-player-frame";
+    frame.title = opts.title || "Player incorporado";
+    frame.loading = "eager"; // so nasce no clique em assistir
+    frame.referrerPolicy = "strict-origin-when-cross-origin";
+    frame.setAttribute("sandbox",
+      "allow-scripts allow-same-origin allow-presentation allow-forms allow-popups");
+    frame.setAttribute("allow",
+      "accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen");
+    frame.allowFullscreen = true;
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return; settled = true;
+      if (activeEmbed?.frame === frame) destroyEmbedPlayer();
+      reject(Object.assign(new Error("embed_timeout"),
+        { diagnosis: { kind: "embed", detail: "sem carregar" } }));
+    }, opts.timeoutMs || 15000);
+    frame.onload = () => { if (settled) return; settled = true;
+      clearTimeout(timer); opts.onRoute?.("embed"); resolve(); };
+    frame.onerror = () => { if (settled) return; settled = true;
+      clearTimeout(timer);
+      if (activeEmbed?.frame === frame) destroyEmbedPlayer();
+      reject(Object.assign(new Error("embed_erro"),
+        { diagnosis: { kind: "embed" } })); };
+    activeEmbed = { frame, video };
+    universalEngine = { kind: "embed", destroy: destroyEmbedPlayer };
+    wrap.appendChild(frame);
+    frame.src = src; // carrega so agora (clique), nunca na listagem
+  });
+}
 function destroyUniversalEngine() {
-  try { universalEngine?.destroy?.(); } catch {}
-  universalEngine = null;
+  const eng = universalEngine; universalEngine = null;
+  if (eng?.kind === "embed") destroyEmbedPlayer();
+  else { try { eng?.destroy?.(); } catch {} destroyEmbedPlayer(); }
   if (hls) { hls.destroy(); hls = null; }
 }
 /* Controles universais: qualidade / audio / legenda / tela cheia,
@@ -1156,8 +1258,7 @@ function deliverMaterial(id) {
       if (!isAdmin()) throw e;
       const { data } = await supa.rpc("admin_material_url", { p_id: id });
       if (!data) throw e;
-      return { url: data, type: /\.(m3u8|ts)(\?|$)/i.test(data) ? "hls"
-        : /\.(mp4|webm|mov|m4v)(\?|$)/i.test(data) ? "file" : "stream" };
+      return { url: data, type: detectStreamFormat(data) };
     }
   })();
   deliveryCache.set(key, { promise, exp: Date.now() + 180000 });
@@ -1309,6 +1410,11 @@ function mountSeekBar(video) {
   sync();
 }
 function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
+  // Embed oficial: iframe do fornecedor dentro da interface, sem
+  // motor MSE/proxy/extensao. Falhou/bloqueou -> quem chamou troca
+  // de fonte (a proxima pode ser HLS/DASH/MP4 normal).
+  if (detectStreamFormat(url, type) === "embed")
+    return mountEmbedPlayer(video, url, opts);
   destroyUniversalEngine();
   // Resolve quando começa a tocar; rejeita se TODOS os motores e as
   // duas rotas falharem. Um motor nao conseguir NAO declara a fonte
@@ -1792,10 +1898,15 @@ async function buildNativePayload(item, sources, order) {
   const deliveries = await Promise.all(order.map(async (idx) => {
     try { return await deliverMaterial(sources[idx].id); } catch { return null; }
   }));
-  const list = deliveries.filter(Boolean).map((d) => ({
+  // Embed nao toca no ExoPlayer: fica fora do payload nativo; se so
+  // houver embed, quem chamou cai para o iframe na WebView/site.
+  const list = deliveries.filter(Boolean)
+    .filter((d) => detectStreamFormat(d.embed_url || d.original_url || d.url,
+      d.type) !== "embed")
+    .map((d) => ({
     original_url: d.original_url || "", url: d.url || "",
     proxy_url: d.proxy_url || "", type: d.type || "", proxied: !!d.proxied }));
-  if (!list.length) throw new Error("sem_fonte");
+  if (!list.length) throw new Error("embed_only");
   const chans = item?.kind === "channel" ? nativeChannelWindow(item) : [];
   const cur = chans.find((c) => c.current) || {};
   const hm = (d) => { try { return new Date(d).toLocaleTimeString("pt-BR",
@@ -1868,8 +1979,11 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
     if (idx < sources.length) order.push(idx);
     else if (wrap) order.push(idx - sources.length);
   }
-  if (nativePlayer() && order.length)
-    return playNativeSources(item, sources, order);
+  if (nativePlayer() && order.length) {
+    try { return await playNativeSources(item, sources, order); }
+    catch (e) { if (!/embed_only/.test(e?.message || "")) throw e;
+      /* so embed oficial: toca em iframe aqui mesmo (WebView) */ }
+  }
   let lastErr = null;
   for (const idx of order) {
     const src = sources[idx];
@@ -1878,6 +1992,19 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
     try {
       const d = await deliverMaterial(src.id);
       if (!isCurrent()) return null;
+      // Canal com incorporacao oficial: iframe direto do fornecedor,
+      // sem proxy assinado nem extensao (nao e stream p/ buscar).
+      const embedUrl = d.type === "embed" || d.embed_url
+        ? (d.embed_url || d.original_url || d.url) : null;
+      if (embedUrl && detectStreamFormat(embedUrl, d.type) === "embed") {
+        await attachPlayer(video, embedUrl, "embed", null, {
+          live: item?.kind === "channel", timeoutMs: 15000,
+          title: item?.display_name || item?.name || d.name || "Canal" });
+        if (!isCurrent()) return null;
+        saveSourcePref(item, src.id);
+        return { index: idx, total: sources.length, source: src,
+          name: d.name, embed: true };
+      }
       let [firstUrl, fallbackUrl] = await routeOrder(d, src.id);
       // Extensao do Chrome instalada: busca a fonte ORIGINAL direto
       // do PC primeiro (HTTP e HTTPS sem CORS, igual ao APK); o
@@ -2252,6 +2379,7 @@ function mountCatalog(kind) {
     updateFavBtn();
   }
   function stopPlayback() {
+    destroyEmbedPlayer(); // trocar de canal mata o iframe anterior
     stopDemo(); demoStartedFor = -1;
     $("#tv-demo-count").hidden = true;
     destroyUniversalEngine();
@@ -2379,7 +2507,7 @@ function mountCatalog(kind) {
       }
       if (mySeq !== seq) return;
       showState("");
-      $("#tv-play").textContent = video.paused ? "▶" : "⏸";
+      $("#tv-play").textContent = activeEmbed || !video.paused ? "⏸" : "▶";
       if (e.demo && !demoUnlimited()) startDemoTimer(e, mySeq);
     } catch (err) {
       if (mySeq !== seq) return;
@@ -2439,6 +2567,7 @@ function mountCatalog(kind) {
   $("#tv-guide-close").onclick = () => setGuideHidden(true);
   $("#tv-guide-open").onclick = () => setGuideHidden(false);
   $("#tv-play").onclick = () => {
+    if (activeEmbed) return; // controles sao do player incorporado
     if (!video.src && !hls) return current && playEntry(current);
     video.paused ? video.play().catch(() => {}) : video.pause();
   };
@@ -4332,6 +4461,9 @@ function streamCandidates(streams) {
   const score = (st) => {
     const url = String(st.url || "");
     let s = 0;
+    // Embed oficial entra como ALTERNATIVA: HLS/DASH/MP4 direto segue
+    // primeiro (anime/filme que ja tocava nao muda de rota).
+    if (detectStreamFormat(url, st.type) === "embed") s += 1;
     if (/\.(mp4|webm|m4v)($|\?)/i.test(url) || /\.m3u8($|\?)/i.test(url)
         || /\.mpd($|\?)/i.test(url)) s += 3; // HLS/DASH/arquivo: player universal
     if (/\.(ts|flv)($|\?)/i.test(url)) s += 1; // MPEGTS.js toca, mas sem ABR
@@ -4343,6 +4475,20 @@ function streamCandidates(streams) {
   };
   const seen = new Set();
   return (streams || [])
+    // Fonte embed pode vir em url, embed_url ou externalUrl (Stremio:
+    // pagina oficial do fornecedor) -- so entra se for incorporacao
+    // oficial valida; pagina comum continua fora.
+    .flatMap(st => {
+      const embed = [st.embed_url, st.embedUrl, st.externalUrl, st.url]
+        .map(validEmbedPlayerUrl).find(Boolean);
+      if (!embed) return [st];
+      if (detectStreamFormat(st.url, st.type) === "embed"
+          || !/^https?:\/\//.test(st.url || ""))
+        return [{ ...st, url: embed, type: "embed" }];
+      // Direto continua primeiro; embed oficial vira fonte reserva
+      // (no PC, se CORS/hotlink matar o direto, o iframe salva).
+      return [st, { ...st, url: embed, type: "embed" }];
+    })
     // HTTP tambem entra: no PC toca pela extensao ou pelo proxy
     // assinado (mixed content nao barra mais), no APK direto.
     .filter(st => /^https?:\/\//.test(st.url || "")
@@ -4411,7 +4557,9 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
     return;
   }
   const native = nativePlayer();
-  if (native) {
+  const nativeCandidates = candidates.filter(c =>
+    detectStreamFormat(c.url, c.type) !== "embed");
+  if (native && nativeCandidates.length) {
     // Logo do filme no meio carregando: logo do titulo, senao capa,
     // senao fundo (o player tenta na ordem ate uma carregar).
     const logos = streamLoadingLogos(meta);
@@ -4423,7 +4571,7 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
         category: [meta?.type === "series" ? "Série" : "Filme",
           streamAudioInfo(candidates[0]?.title || candidates[0]?.name)]
           .filter(Boolean).join(" · ") },
-      sources: candidates.map((c) => ({ url: c.url,
+      sources: nativeCandidates.map((c) => ({ url: c.url,
         type: detectStreamFormat(c.url),
         referer: c.behaviorHints?.proxyHeaders?.request?.Referer || "",
         user_agent: c.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "" })) }));
@@ -4452,7 +4600,7 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
     destroyUniversalEngine();
     box.innerHTML = `<div class="panel"><h3>Não deu play 😕</h3>
       <p class="muted">Tentamos ${candidates.length} fonte(s) autorizada(s) em todos
-      os motores do player (HLS, DASH, MPEG-TS e nativo), direto e pelo
+      os motores do player (Embed, HLS, DASH, MPEG-TS e nativo), direto e pelo
       servidor, e nenhuma tocou neste navegador. Pode ser fonte fora do ar, bloqueio do servidor da fonte
       ou formato incompatível. Tente de novo em alguns minutos ou escolha outro título.</p>
       <button class="btn" data-retry-stream>Tentar de novo</button></div>`;
@@ -4470,7 +4618,8 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
       ${streamLoadingHTML(meta, stream.title || stream.name)}
       <button class="outline small fs-toggle" data-stream-fs aria-label="Tela cheia / diminuir tela">⛶ Tela cheia</button>`;
     const v = box.querySelector("video");
-    mountSeekBar(v);
+    const isEmbed = detectStreamFormat(stream.url, stream.type) === "embed";
+    if (!isEmbed) mountSeekBar(v); // embed: controles do fornecedor
     const status = box.querySelector("[data-stream-status]");
     bindStreamLoadingLogo(box, meta);
     const fsBtn = box.querySelector("[data-stream-fs]");
@@ -4492,6 +4641,17 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
     // HTTP ou que exige Referer/UA vai de proxy primeiro (direto
     // morre certo em mixed content/hotlink). Proxy busca em paralelo
     // p/ nao atrasar o play direto.
+    if (isEmbed) {
+      // Iframe oficial so agora, no clique; bloqueou/nao carregou,
+      // tenta a proxima fonte (HLS/DASH/MP4) sem travar no embed.
+      attachPlayer(v, stream.url, "embed", null, {
+        timeoutMs: 15000,
+        title: cleanPlayerTitle(meta?.title || meta?.name
+          || stream.title || stream.name, "Transmissão"),
+      }).then(() => { if (!done) { status.remove(); onPlaying?.(); } })
+        .catch(() => next("embed-bloqueado-ou-fora"));
+      return;
+    }
     const useExt = !!extensionPlayer();
     const needsProxyFirst = !useExt && (/^http:\/\//i.test(stream.url)
       || !!stream.behaviorHints?.proxyHeaders?.request);
@@ -6363,6 +6523,7 @@ async function mountAssistir() {
   }
   // Player original do fornecedor em iframe: respeita as restrições de
   // incorporação dele; tela cheia só quando ele suporta/permita.
+  destroyEmbedPlayer(); // nunca dois players incorporados juntos
   box.innerHTML = `<div class="section-head"><div class="eyebrow">${esc(r.category || "Vídeos")}${r.provider ? " · " + esc(r.provider) : ""}</div>
     <h2>${esc(r.title || "Vídeo")}</h2>
     ${r.description ? `<p>${esc(r.description)}</p>` : ""}</div>
