@@ -1,24 +1,24 @@
 {
   "atualizado_em": "2026-12-31",
   "apk": {
-    "version": "1.3.0",
-    "version_code": 15,
-    "file": "MaxFlix-TV-1.3.0.apk",
+    "version": "1.3.1",
+    "version_code": 16,
+    "file": "MaxFlix-TV-1.3.1.apk",
     "size": 3968853,
-    "sha256": "da4c22e284716b3b61e7fc9e7d6bcb42d4cfbced90702f124c0ba76f0b41c008",
-    "notes": "Agora o aplicativo avisa e atualiza por dentro, sem ir ao site baixar.",
+    "sha256": "0bb9d6b35ae8ec9c0780bcba01dcd4082ef1648bea5e00a815b36fe5b9615c2c",
+    "notes": "Relogio com hora e data no player e guia de canais mais leve e fluida.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.0.apk.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.1.apk.b64.part",
       "count": 16
     }
   },
   "windows": {
     "version": "1.0.8",
     "file": "MaxFlix-TV-Setup.exe",
-    "size": 132154108,
-    "sha256": "b63b4f818dea9583244d6ec545d4e8b521f656a4cfb5e63125095c3da5d76807",
-    "notes": "Filtro de categoria da guia de TV corrigido: agora lista todas as categorias e troca sem fechar o player.",
+    "size": 132155251,
+    "sha256": "6d644de8c17e9c87ee21ba12c160bc3d5f0c52c197586d56036478430c9ce808",
+    "notes": "Categorias completas na guia, busca sem fechar no L, relogio no player, quadrado central de atualizacao e mais fluidez.",
     "download": {
       "type": "url",
       "url": "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe"

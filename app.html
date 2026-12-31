@@ -3,27 +3,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#101014"><title>Baixar o app MaxFlix TV</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="assets/icon-192.png?v=logo1">
-<link rel="stylesheet" href="assets/style.css?v=20261231whatsapp134"><link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=tv1"></head>
+<link rel="stylesheet" href="assets/style.css?v=20261231whatsapp135"><link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=tv1"></head>
 <body><main class="wrap section">
 <div class="section-head"><div class="eyebrow">App MaxFlix TV</div>
 <h2>Baixe o app para Windows, o APK ou instale no celular.</h2>
 <p>Um APK só para celular e Smart TV Android: na primeira abertura você escolhe Celular (em pé, 9:16) ou TV (deitado, 16:9, com menu no topo), e o vídeo sempre abre deitado, com player nativo.
 O site dentro do APK atualiza sozinho — planos, pagamento Pix/cartão e catálogo são
 os mesmos daqui, sem baixar de novo. Sua conta e assinatura são as mesmas do site.</p></div>
-<p class="center"><button class="btn" id="apk">Baixar o APK v1.3.0 · 4,0 MB</button>
+<p class="center"><button class="btn" id="apk">Baixar o APK v1.3.1 · 4,0 MB</button>
 <button class="btn" id="install" hidden>Instalar o app</button>
 <a class="btn" href="https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe">Baixar para Windows 10/11 · v1.0.8 · 132,2 MB</a>
 <a class="outline" href="index.html">Abrir o site</a></p>
 <div class="faq">
 <details open><summary>Tem iPhone ou Smart TV? Assista direto no navegador, sem instalar</summary><p>Abra este site no navegador do iPhone ou da Smart TV, mesmo sem Android. Faça o teste grátis de 1 hora, sem cadastro e, depois de assinar, entre com a mesma conta no navegador do aparelho. Não precisa baixar aplicativo nenhum.</p></details>
-<details open><summary>Celular Android — APK v1.3.0 · 4,0 MB</summary><ol class="install-steps">
+<details open><summary>Celular Android — APK v1.3.1 · 4,0 MB</summary><ol class="install-steps">
 <li>Toque em <b>Baixar o APK</b> acima e espere baixar</li>
-<li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.0.apk</b>)</li>
+<li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.1.apk</b>)</li>
 <li>Se o Android pedir permissão de “instalar apps desconhecidos”, permita: é o aviso normal de aplicativo baixado fora da Play Store</li>
 <li>Abra o app e escolha <b>Celular</b> (tela em pé) na primeira abertura</li>
 <li>Entre com a mesma conta do site e assista</li></ol>
-<details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.0.apk · versão 1.3.0 · 4,0 MB · SHA-256: da4c22e284716b3b61e7fc9e7d6bcb42d4cfbced90702f124c0ba76f0b41c008</p></details></details>
-<details open><summary>TV Box / Smart TV Android — mesmo APK v1.3.0 · 4,0 MB</summary><ol class="install-steps">
+<details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.1.apk · versão 1.3.1 · 4,0 MB · SHA-256: 0bb9d6b35ae8ec9c0780bcba01dcd4082ef1648bea5e00a815b36fe5b9615c2c</p></details></details>
+<details open><summary>TV Box / Smart TV Android — mesmo APK v1.3.1 · 4,0 MB</summary><ol class="install-steps">
 <li>Na TV, abra o navegador e entre neste site</li>
 <li>Baixe o APK e toque no arquivo para instalar; permita “instalar apps desconhecidos” se a TV pedir</li>
 <li>Se o navegador da TV não baixar, baixe no celular e passe o arquivo pra TV por pendrive, depois abra o arquivo na TV</li>
@@ -35,7 +35,7 @@ os mesmos daqui, sem baixar de novo. Sua conta e assinatura são as mesmas do si
 <li>Se o Windows mostrar “aplicativo não reconhecido” (SmartScreen), não é vírus: é porque o programa ainda não tem assinatura digital. Toque em <b>Mais informações</b> e depois em <b>Executar assim mesmo</b></li>
 <li>Conclua a instalação (não pede administrador e não precisa do VLC: o player já vai embutido)</li>
 <li>Abra a MaxFlix TV e entre com a mesma conta do site</li></ol>
-<details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Instalador MaxFlix-TV-Setup.exe · versão 1.0.8 · 132,2 MB · SHA-256: b63b4f818dea9583244d6ec545d4e8b521f656a4cfb5e63125095c3da5d76807</p></details></details>
+<details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Instalador MaxFlix-TV-Setup.exe · versão 1.0.8 · 132,2 MB · SHA-256: 6d644de8c17e9c87ee21ba12c160bc3d5f0c52c197586d56036478430c9ce808</p></details></details>
 <details><summary>Android sem APK (Chrome)</summary><p>Toque em <b>Instalar o app</b> acima. Se o botão não aparecer, abra o menu ⋮ do Chrome e toque em <b>Instalar aplicativo</b> / <b>Adicionar à tela inicial</b>.</p></details>
 <details><summary>iPhone (Safari)</summary><p>Toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p></details>
 </div></main>
@@ -48,7 +48,7 @@ document.querySelector("#apk").onclick = async (ev) => {
   try {
     btn.disabled = true; btn.textContent = "Baixando o APK…";
     const parts = await Promise.all(Array.from({ length: 16 }, async (_, i) => {
-      const r = await fetch("downloads/MaxFlix-TV-1.3.0.apk.b64.part" + String(i + 1).padStart(2, "0"),
+      const r = await fetch("downloads/MaxFlix-TV-1.3.1.apk.b64.part" + String(i + 1).padStart(2, "0"),
         { cache: "no-cache" });
       if (!r.ok) throw new Error(r.status);
       return r.text();
@@ -59,7 +59,7 @@ document.querySelector("#apk").onclick = async (ev) => {
     const url = URL.createObjectURL(new Blob([bytes],
       { type: "application/vnd.android.package-archive" }));
     const a = document.createElement("a");
-    a.href = url; a.download = "MaxFlix-TV-1.3.0.apk";
+    a.href = url; a.download = "MaxFlix-TV-1.3.1.apk";
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     btn.textContent = "APK baixado — toque no arquivo para instalar";
