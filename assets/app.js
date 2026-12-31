@@ -3926,9 +3926,9 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.5";
+const WIN_VERSION = "1.0.6";
 const WIN_SIZE = "132,1 MB";
-const WIN_SHA256 = "e306093874e48d9dee1d2ae78b1809fdfb01b54f748f3da091d5f94a2387c1f2";
+const WIN_SHA256 = "e419349e4701d295b7df173564635d736aa300e21a7da9788f3dc7cc8efb5df3";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
