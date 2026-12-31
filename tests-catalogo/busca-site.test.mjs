@@ -27,5 +27,5 @@ test("re-render inicial preserva busca digitada", () => {
   assert.match(app, /if \(typed\) pendingSearch = typed;/);
 });
 test("cache v96 busca site", () => {
-  assert.match(sw, /maxflix-(?:v9[6-9]|v10[0-4])-/);
+  assert.match(sw, /maxflix-(?:v9[6-9]|v10[0-5])-/);
 });

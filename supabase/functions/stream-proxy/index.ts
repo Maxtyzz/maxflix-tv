@@ -1,5 +1,5 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { isPlaylist, proxyServiceKey, rewritePlaylist, signSegment, validProxyToken, validSegment } from "../_shared/stream-proxy.ts";
+import { isMpd, isPlaylist, isPrivateStreamHost, proxyServiceKey, rewriteMpd, rewritePlaylist, signSegment, templateMatches, validAddonProxyToken, validProxyToken, validSegment } from "../_shared/stream-proxy.ts";
 
 // Proxy HTTPS das transmissões HTTP importadas (Verify JWT OFF: quem chama é
 // a tag <video>/hls.js, que não manda JWT; a proteção é o token HMAC que
@@ -24,12 +24,27 @@ Deno.serve(async (req) => {
   const q = new URL(req.url).searchParams;
   const id = q.get("id") ?? "", exp = q.get("exp") ?? "",
     sig = q.get("sig") ?? "", u = q.get("u") ?? "",
-    usig = q.get("usig") ?? "";
-  if (!(await validProxyToken(id, exp, sig)))
+    usig = q.get("usig") ?? "", tpl = q.get("t") ?? "",
+    refererParam = q.get("r") ?? "", uaParam = q.get("a") ?? "";
+  // id=addon: filme/serie de addon autorizado (rota reserva do PC).
+  // Token amarra URL+Referer+UA; segmento da playlist/manifesto
+  // reescrito vem com usig proprio (ou padrao $Number$ assinado).
+  const isAddon = id === "addon";
+  const expOk = /^\d+$/.test(exp) && Number(exp) >= Date.now() / 1000;
+  const segmentOk = !!usig && expOk && (tpl
+    ? await validSegment(proxyServiceKey(), id, exp, tpl, usig) &&
+      templateMatches(tpl, u)
+    : await validSegment(proxyServiceKey(), id, exp, u, usig));
+  const tokenOk = isAddon
+    ? segmentOk || await validAddonProxyToken(exp, sig, u,
+        refererParam, uaParam)
+    : await validProxyToken(id, exp, sig);
+  if (!tokenOk)
     return new Response("token inválido ou expirado",
       { status: 403, headers: cors });
   const cached = materialCache.get(id);
-  let mat = cached && cached.exp > Date.now() ? cached : null;
+  let mat = isAddon ? { url: u, exp: Date.now() + 300000 }
+    : cached && cached.exp > Date.now() ? cached : null;
   if (!mat) {
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, proxyServiceKey(),
       { auth: { persistSession: false, autoRefreshToken: false } });
@@ -47,6 +62,8 @@ Deno.serve(async (req) => {
     return new Response("url inválida", { status: 400, headers: cors });
   }
   const channelHost = new URL(mat.url).host;
+  if (isAddon && isPrivateStreamHost(target.hostname))
+    return new Response("host não permitido", { status: 403, headers: cors });
   // Segmento de outro host (CDN) só com a assinatura que o próprio proxy
   // pôs ao reescrever a playlist; sem ela, só o host do canal.
   const signed = u
@@ -68,7 +85,10 @@ Deno.serve(async (req) => {
       "Accept": "*/*",
       "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
     };
-    try { headers.Referer = new URL(url).origin + "/"; } catch { /* sem referer */ }
+    // Referer da fonte (proxyHeaders do addon) quando veio assinado:
+    // e o que destrava hotlink que no APK toca e no navegador nao.
+    try { headers.Referer = refererParam || new URL(url).origin + "/"; }
+    catch { /* sem referer */ }
     if (range) headers.Range = range;
     // O prazo vale so ate os cabecalhos: AbortSignal.timeout matava o
     // corpo no meio (stream .ts ao vivo morria com 8s de transmissao).
@@ -82,12 +102,12 @@ Deno.serve(async (req) => {
     } catch { clearTimeout(timer); return null; }
   };
   const fetchUp = async (url: string) => {
-    let r = await fetchOnce(url, browserUA);
+    let r = await fetchOnce(url, uaParam || browserUA);
     // Bloqueio por UA/IP (403/429/5xx) ou rede: uma segunda chance com
     // UA de player antes de declarar o fornecedor fora do ar.
     if (!r || [401, 403, 429].includes(r.status) || r.status >= 500) {
       try { await r?.body?.cancel(); } catch { /* descarta */ }
-      const retry = await fetchOnce(url, playerUA);
+      const retry = await fetchOnce(url, uaParam ? browserUA : playerUA);
       if (retry && (!r || retry.ok || retry.status < r.status)) r = retry;
     }
     return r;
@@ -124,6 +144,8 @@ Deno.serve(async (req) => {
       const makeUrl = async (absolute: string) => {
         const p = new URLSearchParams({ id, exp, sig, u: absolute,
           usig: await signSegment(proxyServiceKey(), id, exp, absolute) });
+        if (refererParam) p.set("r", refererParam);
+        if (uaParam) p.set("a", uaParam);
         return self.origin + self.pathname + "?" + p.toString();
       };
       // Base = URL final após redirect do fornecedor (CDN), senão os
@@ -141,11 +163,37 @@ Deno.serve(async (req) => {
     return new Response("fornecedor nao entregou a playlist",
       { status: 502, headers: cors });
   }
+  if (upstream.ok && isMpd(target.href, type)) {
+    const text = await upstream.text();
+    if (text.includes("<MPD")) {
+      const self = new URL(req.url);
+      const base = upstream.url || target.href;
+      const makeUrl = async (absolute: string) => {
+        const hasTpl = /\$[^$]+\$/.test(absolute);
+        const p = new URLSearchParams({ id, exp, sig, u: absolute,
+          usig: await signSegment(proxyServiceKey(), id, exp, absolute) });
+        if (hasTpl) p.set("t", absolute);
+        if (refererParam) p.set("r", refererParam);
+        if (uaParam) p.set("a", uaParam);
+        // $ preservado p/ o Shaka substituir $Number$ etc. na URL.
+        return (self.origin + self.pathname + "?" + p.toString())
+          .replace(/%24/g, "$");
+      };
+      return new Response(await rewriteMpd(text, base, makeUrl), {
+        headers: { ...cors, "Content-Type": "application/dash+xml",
+          "Cache-Control": "no-store" },
+      });
+    }
+    return new Response("fornecedor nao entregou o manifesto",
+      { status: 502, headers: cors });
+  }
   const out = new Headers(cors);
   for (const h of ["content-type", "content-length", "content-range",
     "accept-ranges"])
     if (upstream.headers.get(h)) out.set(h, upstream.headers.get(h)!);
-  if (!out.has("content-type")) out.set("content-type", "video/mp2t");
+  if (!out.has("content-type"))
+    out.set("content-type", /\.mp4($|\?)/i.test(target.href) ? "video/mp4"
+      : /\.webm($|\?)/i.test(target.href) ? "video/webm" : "video/mp2t");
   out.set("Cache-Control", "private, max-age=60");
   return new Response(req.method === "HEAD" ? null : upstream.body,
     { status: upstream.status, headers: out });

@@ -57,9 +57,9 @@ test("motores integrados lazy, sem extensao obrigatoria", () => {
   assert.match(app, /ensureShaka/); assert.match(app, /ensureMpegts/);
   assert.match(app, /starters\[chain\[idx\]\]\(src, nextEngine\)/);
   // rota reserva (proxy) so depois de todos os motores da rota
-  assert.match(app, /idx < chain\.length[\s\S]{0,400}usedFallback = true; loadRoute\(fallbackUrl\)/);
+  assert.match(app, /idx < chain\.length[\s\S]{0,600}usedFallback = true;/);
   // filmes/series usam o mesmo player universal
-  assert.match(app, /attachPlayer\(v, stream\.url, detectStreamFormat\(stream\.url\)/);
+  assert.match(app, /attachPlayer\(v, firstUrl, detectStreamFormat\(stream\.url\)/);
 });
 test("recuperacao automatica e controles", () => {
   assert.match(app, /armStallWatch/);
@@ -69,7 +69,7 @@ test("recuperacao automatica e controles", () => {
   assert.match(app, /Qualidade: Auto/);
   assert.match(app, /setSubtitle/); assert.match(app, /setAudio/);
   assert.match(css, /\.universal-controls\{/);
-  assert.match(sw, /maxflix-v89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais|100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas/);
+  assert.match(sw, /maxflix-v89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais|100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc/);
 });
 test("nao mexeu em pagamento/assinatura/planos", () => {
   assert.doesNotMatch(app, /player-universal[\s\S]{0,80}mercado/i);

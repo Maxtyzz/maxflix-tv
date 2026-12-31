@@ -1,7 +1,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { cors, json } from "../_shared/plans.ts";
 import { streamType } from "../_shared/catalog.ts";
-import { signedProxyUrl } from "../_shared/stream-proxy.ts";
+import { signedAddonProxyUrl, signedProxyUrl, validAddonStreamUrl } from "../_shared/stream-proxy.ts";
 
 // URL só sai aqui, um item por vez, para quem can_access_material libera:
 // admin, canal grátis, permissão individual ou assinatura paga ativa
@@ -36,10 +36,27 @@ Deno.serve(async (req) => {
     return json({ error: "unauthorized" }, 401);
   }
   const body = await req.json().catch(() => ({}));
-  const material_id = body.material_id;
-  if (!material_id) return json({ error: "invalid_material" }, 400);
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(),
     { auth: { persistSession: false, autoRefreshToken: false } });
+  // Filme/serie de addon no PC: rota reserva pelo proxy assinado
+  // (CORS/hotlink/HTTP barram no navegador, no APK toca direto).
+  // So admin/assinante ativo recebe a URL assinada, igual ao play.
+  if (body.addon_url) {
+    const target = validAddonStreamUrl(String(body.addon_url));
+    if (!target) return json({ error: "invalid_stream_url" }, 400);
+    const [{ data: active }, { data: profile }] = await Promise.all([
+      admin.rpc("has_active_subscription", { p_user: user.id }),
+      admin.from("profiles").select("role").eq("id", user.id).maybeSingle(),
+    ]);
+    if (!active && profile?.role !== "admin")
+      return json({ error: "subscription_required" }, 403);
+    const referer = String(body.referer ?? "").slice(0, 500);
+    const userAgent = String(body.user_agent ?? "").slice(0, 300);
+    return json({ proxy_url: await signedAddonProxyUrl(
+      target.href, referer, userAgent) });
+  }
+  const material_id = body.material_id;
+  if (!material_id) return json({ error: "invalid_material" }, 400);
   const { data: allowed, error: rpcError } = await admin.rpc("can_access_material",
     { p_material: material_id, p_user: user.id });
   if (rpcError) { // banco ainda sem a migração: regra antiga (assinante ativo/admin)

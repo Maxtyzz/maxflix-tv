@@ -30,5 +30,5 @@ test("montada no player de filme/serie e no catalogo", () => {
   assert.match(app, /mountSeekBar\(v\)/);
   assert.match(app, /mountSeekBar\(\$\("#player"\)\)/);
   assert.match(css, /\.seekbar\{position:absolute/);
-  assert.match(sw, /maxflix-v(?:6[4-9]|7[0-9]|8[0-9]|9[0-9]|10[0-4])-/);
+  assert.match(sw, /maxflix-v(?:6[4-9]|7[0-9]|8[0-9]|9[0-9]|10[0-5])-/);
 });

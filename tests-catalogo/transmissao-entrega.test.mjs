@@ -24,7 +24,7 @@ test("sem sondagem: uma conexao por vez, proxy primeiro, direto reserva", () => 
 });
 test("prazo estourado troca de rota em vez de declarar morto", () => {
   assert.match(app, /armDeadline = \(ms, onExpire\)/);
-  assert.match(app, /usedFallback = true; loadRoute\(fallbackUrl\);/);
+  assert.match(app, /usedFallback = true;[\s\S]{0,600}loadRoute\(fb\)/);
   assert.match(app, /deliveryCache\.delete\(String\(src\.id\)\)/);
 });
 test("proxy pede .m3u8 antes de abrir o .ts", () => {
@@ -53,12 +53,12 @@ test("proxy pede como navegador/player e nao corta o corpo", () => {
   for (const src of [proxy, proxyBundle]) {
     assert.match(src, /Chrome\/131/);
     assert.match(src, /VLC\/3\.0\.20/);
-    assert.match(src, /headers\.Referer = new URL\(url\)\.origin/);
+    assert.match(src, /headers\.Referer = refererParam \|\| new URL\(url\)\.origin/);
     assert.match(src, /clearTimeout\(timer\);/);
     assert.doesNotMatch(src, /AbortSignal\.timeout\(u \? 30000 : 8000\)/);
     assert.match(src, /fornecedor nao entregou a playlist/);
   }
 });
 test("cache novo p/ entrega atualizar", () => {
-  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo|77-troca-canal-direto|79-imagens-nomes|80-inicio-site|81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais|100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas/);
+  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo|77-troca-canal-direto|79-imagens-nomes|80-inicio-site|81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais|100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc/);
 });

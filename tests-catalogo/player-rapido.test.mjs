@@ -30,4 +30,4 @@ test("fontes pre-buscadas ao abrir a ficha, clique usa cache", () => {
   assert.match(app, /const streams = await fetchStreams\(btn\.dataset\.addonStream\)/);
 });
 
-test("cache v103", () => assert.match(sw, /maxflix-v103-player-rapido|104-plataformas-centradas/));
+test("cache v103", () => assert.match(sw, /maxflix-v103-player-rapido|104-plataformas-centradas|105-player-pc/));
