@@ -8682,12 +8682,69 @@ function pageAdulto() {
     <div class="section-head"><div class="eyebrow">Área exclusiva · +18</div>
     <h2>Conteúdo adulto</h2>
     <p>Área separada, discreta e protegida por PIN. Nada aparece antes do desbloqueio.</p></div>
-    <div id="adult-box"><p class="muted">Conferindo seu acesso…</p></div>
+    <div id="adult-box"></div>
   </section>`;
 }
 const pinField = (name, label) =>
   `<label class="formfield">${label}<input name="${name}" type="password" inputmode="numeric"
     pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="••••"></label>`;
+// PIN rapido (dono 31/12 16:00: "a liberacao do pin na hora de clicar
+// demora muito"): o campo aparece NA HORA do clique, sem esperar o
+// status do servidor (que roda atras, so pra trocar pra criar-PIN/
+// assinatura se precisar); digitou o 4o numero, libera sozinho, sem
+// clicar em DESBLOQUEAR. Passar o mouse/tocar no +18 ja esquenta a
+// funcao (cold start) e guarda o status por 60s pro clique reusar.
+let adultStatusCache = null;
+function adultStatus(force = false) {
+  if (!force && adultStatusCache && Date.now() - adultStatusCache.at < 60000)
+    return adultStatusCache.promise;
+  const promise = fn("area-adulta", { action: "status" });
+  adultStatusCache = { at: Date.now(), promise };
+  promise.catch(() => {
+    if (adultStatusCache?.promise === promise) adultStatusCache = null; });
+  return promise;
+}
+function warmAdult() { if (user && !adultToken) adultStatus().catch(() => {}); }
+["pointerover", "focusin", "touchstart"].forEach(ev =>
+  addEventListener(ev, (e) => {
+    if (e.target.closest?.(".adult-chip,[data-adult-unlock]")) warmAdult();
+  }, { passive: true }));
+function bindPinAutoSubmit(form) {
+  const input = form?.querySelector('input[name="pin"]');
+  if (!input) return;
+  input.focus();
+  input.addEventListener("input", () => {
+    input.value = input.value.replace(/\D/g, "").slice(0, 4);
+    if (input.value.length === 4 && !form.dataset.busy) form.requestSubmit();
+  });
+}
+function pinBusy(form, busy) {
+  form.dataset.busy = busy ? "1" : "";
+  const btn = form.querySelector("button[type=submit],button.auth-submit");
+  if (btn) { btn.disabled = busy;
+    btn.textContent = busy ? "LIBERANDO…" : "DESBLOQUEAR"; }
+}
+// Unlock valida tudo no servidor (assinatura, PIN, bloqueio); sessao
+// velha (401 sem ser PIN errado) renova o login e tenta de novo sozinho.
+async function unlockAdult(pin, includeCatalog = false) {
+  const body = { action: "unlock", pin,
+    ...(includeCatalog ? { include_catalog: true } : {}) };
+  let r;
+  try { r = await fn("area-adulta", body); }
+  catch (e) {
+    if (e.httpStatus !== 401 || /wrong_pin|pin_locked/.test(e.message || ""))
+      throw e;
+    await supa.auth.refreshSession();
+    r = await fn("area-adulta", body);
+  }
+  adultToken = r.session_token; armAdultIdle();
+  return r;
+}
+const pinErrorToast = (err) => toast(/pin_locked/.test(err.message || "")
+  ? "PIN bloqueado por tentativas. Aguarde 15 minutos ou recupere."
+  : /subscription_required/.test(err.message || "")
+    ? "Assinatura ativa necessária para a área +18."
+    : "PIN incorreto.");
 // Senha dos canais adultos na guia de TV: mesmo PIN pessoal da area
 // +18 (hash no servidor). Primeira vez: confirma maioridade, cria o
 // PIN e ja desbloqueia. Bloqueia ao sair da TV ou apos 5 min parado.
@@ -8702,43 +8759,12 @@ async function openAdultPinModal(onUnlocked) {
     $("#adult-pin-login").onclick = () => openAccount("login");
     return;
   }
-  openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
-    <h3>🔒 Canais adultos</h3><p class="muted">Conferindo seu acesso…</p></div>`);
-  let st;
-  try { st = await fn("area-adulta", { action: "status" }); }
-  catch (e1) {
-    // Sessao velha no aparelho (APK aberto ha horas) devolve 401: renova
-    // o login uma vez e tenta de novo antes de declarar indisponivel.
-    try {
-      await supa.auth.refreshSession();
-      st = await fn("area-adulta", { action: "status" });
-    } catch (e2) {
-      openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
-        <h3>Senha +18 indisponível agora</h3>
-        <p class="muted">Não consegui falar com o servidor da senha. Os canais
-        adultos continuam bloqueados.</p>
-        <p class="muted">Motivo: ${esc(e2?.message || e1?.message || "sem resposta")}</p>
-        <button class="btn" id="adult-pin-retry">Tentar de novo</button></div>`);
-      $("#adult-pin-retry").onclick = () => openAdultPinModal(onUnlocked);
-      return;
-    }
-  }
-  if (!st.entitled) {
-    openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
-      <h3>Assinatura necessária</h3>
-      <p class="muted">Os canais adultos são só para assinante ativo maior
-      de idade, com senha pessoal.</p>
-      <p><a class="btn" href="#/planos" onclick="document.querySelector('#modal').close()">Ver planos</a></p></div>`);
-    return;
-  }
-  const unlockWith = async (pin) => {
-    const r = await fn("area-adulta", { action: "unlock", pin });
-    adultToken = r.session_token; armAdultIdle();
+  const done = () => {
     $("#modal").close();
     toast("🔞 Canais adultos desbloqueados. Bloqueia ao sair da TV ou após 5 min parado.");
     onUnlocked?.();
   };
-  if (!st.has_pin) {
+  const showSetup = () => {
     openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
       <h3>Crie sua senha dos canais adultos</h3>
       <p class="muted">Confirme sua maioridade e crie um PIN pessoal de
@@ -8755,27 +8781,51 @@ async function openAdultPinModal(onUnlocked) {
       try {
         await fn("area-adulta", { action: "setup", age_confirmed: true,
           pin: f.get("pin"), pin_confirm: f.get("pin2") });
-        await unlockWith(f.get("pin"));
+        adultStatusCache = null;
+        await unlockAdult(f.get("pin")); done();
       } catch (err) { toast("Não foi possível criar a senha: " + err.message); } };
-    return;
-  }
+  };
+  // Campo do PIN na hora, sem esperar o servidor: o status roda atras
+  // e so troca a tela (criar PIN/assinatura) se ele ainda nao digitou.
   openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
     <h3>Digite sua senha</h3>
     <p class="muted">PIN de 4 dígitos dos canais adultos. Bloqueia sozinho
-    ao sair da TV ou após 5 minutos sem uso.${st.locked
-      ? " Muitas tentativas: aguarde o desbloqueio ou recupere o PIN na área +18." : ""}</p>
+    ao sair da TV ou após 5 minutos sem uso.</p>
     <form id="adult-pin-unlock">${pinField("pin", "PIN de 4 dígitos")}
     <button class="btn auth-submit">DESBLOQUEAR</button></form>
     <button class="text-btn" id="adult-pin-recover">Esqueci meu PIN</button></div>`);
-  $("#adult-pin-unlock").onsubmit = async (e) => { e.preventDefault();
-    const f = new FormData(e.target);
-    try { await unlockWith(f.get("pin")); }
+  const form = $("#adult-pin-unlock");
+  let touched = false;
+  form.addEventListener("input", () => { touched = true; });
+  form.onsubmit = async (e) => { e.preventDefault();
+    if (form.dataset.busy) return;
+    pinBusy(form, true);
+    try { await unlockAdult(new FormData(form).get("pin")); done(); }
     catch (err) {
-      toast(/pin_locked/.test(err.message)
-        ? "PIN bloqueado por tentativas. Aguarde 15 minutos ou recupere."
-        : "PIN incorreto."); } };
+      pinBusy(form, false);
+      if (/pin_not_set/.test(err.message || "")) return showSetup();
+      pinErrorToast(err);
+      const input = form.querySelector('input[name="pin"]');
+      input.value = ""; input.focus();
+    } };
+  bindPinAutoSubmit(form);
   $("#adult-pin-recover").onclick = () => {
     $("#modal").close(); location.hash = "#/adulto"; };
+  adultStatus().then((st) => {
+    if (touched || !document.contains(form)) return;
+    if (!st.entitled) {
+      openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
+        <h3>Assinatura necessária</h3>
+        <p class="muted">Os canais adultos são só para assinante ativo maior
+        de idade, com senha pessoal.</p>
+        <p><a class="btn" href="#/planos" onclick="document.querySelector('#modal').close()">Ver planos</a></p></div>`);
+    } else if (!st.has_pin) showSetup();
+    else if (st.locked) toast("Muitas tentativas: aguarde o desbloqueio ou recupere o PIN na área +18.");
+  }).catch(async () => {
+    // Sessao velha: renova e recheca uma vez, sem travar o campo.
+    try { await supa.auth.refreshSession(); await adultStatus(true); }
+    catch { /* unlock tenta de novo e avisa se falhar */ }
+  });
 }
 async function mountAdulto() {
   const box = $("#adult-box"); if (!box) return;
@@ -8783,45 +8833,49 @@ async function mountAdulto() {
       <h3>Entre para continuar</h3><p class="muted">A área +18 exige conta, assinatura ativa e PIN pessoal.</p>
       <button class="btn" id="adult-login">Entrar</button></div>`;
     $("#adult-login").onclick = () => openAccount("login"); return; }
-  let st;
-  try { st = await fn("area-adulta", { action: "status" }); }
-  catch { box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
-      <h3>Área +18 em ativação</h3><p class="muted">Publique a Edge Function area-adulta e rode a migração da área adulta para liberar.</p></div>`; return; }
-  if (!st.entitled) { box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
-      <h3>Assinatura ativa necessária</h3>
-      <p class="muted">A área +18 é exclusiva para assinantes ativos maiores de 18 anos.</p>
-      <a class="btn" href="#/planos">Ver planos</a></div>`; return; }
   if (adultToken) return mountAdultCatalog(box);
-  if (!st.has_pin) {
+  const showSetup = () => {
     box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
       <h3>Primeiro acesso</h3>
       <p class="muted">Confirme sua maioridade e crie um PIN pessoal de 4 dígitos. Ele fica salvo com hash no servidor, nunca em texto puro.</p>
       <form id="adult-setup">
       <label class="check"><input type="checkbox" name="age" required> Declaro que sou maior de 18 anos e titular desta conta</label>
       ${pinField("pin", "Crie seu PIN (4 dígitos)")}${pinField("pin2", "Confirme o PIN")}
-      <button class="btn auth-submit">CRIAR PIN E CONTINUAR</button></form></div>`;
+      <button class="btn auth-submit">CRIAR PIN E ENTRAR</button></form></div>`;
     $("#adult-setup").onsubmit = async (e) => { e.preventDefault();
       const f = new FormData(e.target);
       if (f.get("pin") !== f.get("pin2")) return toast("Os PINs não conferem.");
       try { await fn("area-adulta", { action: "setup", age_confirmed: true,
           pin: f.get("pin"), pin_confirm: f.get("pin2") });
-        toast("PIN criado. Digite ele para desbloquear."); render();
+        adultStatusCache = null;
+        const r = await unlockAdult(f.get("pin"), true);
+        mountAdultCatalog(box, r.rails || null);
       } catch (err) { toast("Não foi possível criar o PIN: " + err.message); } };
-    return;
-  }
+  };
+  // Campo do PIN na hora (status roda atras, so troca a tela se ele
+  // ainda nao digitou); 4o numero libera sozinho ja com o catalogo.
   box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
     <h3>Digite seu PIN</h3>
-    <p class="muted">Bloqueia sozinho ao sair desta guia ou após 5 minutos sem uso. ${st.locked ? "Muitas tentativas: aguarde o desbloqueio ou recupere o PIN." : ""}</p>
+    <p class="muted">Bloqueia sozinho ao sair desta guia ou após 5 minutos sem uso.</p>
     <form id="adult-unlock">${pinField("pin", "PIN de 4 dígitos")}
     <button class="btn auth-submit">DESBLOQUEAR</button></form>
     <button class="text-btn" id="adult-recover">Esqueci meu PIN</button></div>`;
-  $("#adult-unlock").onsubmit = async (e) => { e.preventDefault();
-    const f = new FormData(e.target);
-    try { const r = await fn("area-adulta", { action: "unlock", pin: f.get("pin") });
-      adultToken = r.session_token; armAdultIdle(); mountAdultCatalog(box);
-    } catch (err) { const m = String(err.message || "");
-      toast(m.includes("pin_locked") ? "PIN bloqueado por tentativas. Aguarde 15 minutos ou recupere."
-        : "PIN incorreto."); } };
+  const form = $("#adult-unlock");
+  let touched = false;
+  form.addEventListener("input", () => { touched = true; });
+  form.onsubmit = async (e) => { e.preventDefault();
+    if (form.dataset.busy) return;
+    pinBusy(form, true);
+    try { const r = await unlockAdult(new FormData(form).get("pin"), true);
+      mountAdultCatalog(box, r.rails || null);
+    } catch (err) {
+      pinBusy(form, false);
+      if (/pin_not_set/.test(err.message || "")) return showSetup();
+      pinErrorToast(err);
+      const input = form.querySelector('input[name="pin"]');
+      input.value = ""; input.focus();
+    } };
+  bindPinAutoSubmit(form);
   $("#adult-recover").onclick = () => {
     box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
       <h3>Recuperar PIN</h3>
@@ -8837,11 +8891,25 @@ async function mountAdulto() {
       if (f.get("pin") !== f.get("pin2")) return toast("Os PINs não conferem.");
       try { await fn("area-adulta", { action: "recover", password: f.get("password"),
           pin: f.get("pin"), pin_confirm: f.get("pin2") });
-        toast("PIN trocado. Digite o novo PIN para entrar."); render();
+        adultStatusCache = null;
+        const r = await unlockAdult(f.get("pin"), true);
+        mountAdultCatalog(box, r.rails || null);
       } catch { toast("Senha incorreta ou PIN inválido."); } };
   };
+  adultStatus().then((st) => {
+    if (touched || !document.contains(form)) return;
+    if (!st.entitled) { box.innerHTML = `<div class="panel adult-gate"><div class="adult-badge">+18</div>
+        <h3>Assinatura ativa necessária</h3>
+        <p class="muted">A área +18 é exclusiva para assinantes ativos maiores de 18 anos.</p>
+        <a class="btn" href="#/planos">Ver planos</a></div>`; }
+    else if (!st.has_pin) showSetup();
+    else if (st.locked) toast("Muitas tentativas: aguarde o desbloqueio ou recupere o PIN.");
+  }).catch(async () => {
+    try { await supa.auth.refreshSession(); await adultStatus(true); }
+    catch { /* unlock tenta de novo e avisa se falhar */ }
+  });
 }
-async function mountAdultCatalog(box) {
+async function mountAdultCatalog(box, prefetchedRails = null) {
   box.innerHTML = `<div class="adult-bar"><span class="adult-badge small">+18</span>
       <span class="muted">Área desbloqueada · bloqueia ao sair ou em 5 min sem uso</span>
       <button class="outline small" id="adult-lock">Bloquear agora</button></div>
@@ -8850,8 +8918,11 @@ async function mountAdultCatalog(box) {
     <div id="adult-rails"><p class="muted">Carregando catálogo autorizado…</p></div>`;
   $("#adult-lock").onclick = () => lockAdult();
   try {
-    const r = await fn("area-adulta", { action: "catalog", session_token: adultToken });
-    adultRails = r.rails || [];
+    if (prefetchedRails) adultRails = prefetchedRails;
+    else {
+      const r = await fn("area-adulta", { action: "catalog", session_token: adultToken });
+      adultRails = r.rails || [];
+    }
   } catch { lockAdult(true); toast("Sessão +18 expirada. Digite o PIN de novo."); render(); return; }
   const cats = ["Todas", ...new Set(adultRails.map(x => x.category))];
   // Separado (dono 31/12 15:58): porno normal de um lado, hentai/
