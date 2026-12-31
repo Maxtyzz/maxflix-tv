@@ -1468,3 +1468,19 @@ dialog:has(.cine-modal){max-height:calc(100dvh - 20px);overflow:hidden}
 .top-nav{position:relative;z-index:3;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
 .top-nav a{position:relative;z-index:3;cursor:pointer;flex:none}
 .top-search{position:relative;z-index:1}
+
+/* Controle da TV 100% (31/12 14:53): com setas, o foco fica bem
+   visivel em tudo -- guias, canais, capas, banners e player. */
+html.remote-nav a:focus,html.remote-nav button:focus,
+html.remote-nav input:focus,html.remote-nav select:focus,
+html.remote-nav textarea:focus,html.remote-nav [tabindex]:focus{
+  outline:4px solid #fff!important;outline-offset:3px;
+  box-shadow:0 0 0 7px #ef233c,0 0 30px #ef233c88!important;
+  position:relative;z-index:5}
+html.remote-nav .poster:focus,html.remote-nav .show-card:focus,
+html.remote-nav .game-banner:focus-within{
+  transform:scale(1.05);border-color:#fff}
+html.remote-nav .top-nav a:focus,html.remote-nav .mobile-nav a:focus,
+html.remote-nav #main-nav a:focus{background:#ef233c;color:#fff}
+html.remote-nav .tv-row-main:focus,html.remote-nav [data-tv-uid]:focus{
+  background:linear-gradient(120deg,#ef233c55,#ef233c22)}
