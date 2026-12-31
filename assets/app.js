@@ -3044,7 +3044,56 @@ window.MaxFlixNativeProgress = (r) => {
     saveWatchProgress(currentNativeWatch, r.position_ms / 1000,
       (r.duration_ms || 0) / 1000);
 };
+async function handleNativeSlate(pending) {
+  // A fonte que tocou era propaganda de segundos e acabou sozinha:
+  // descarta ela (e as anteriores, que falharam antes dela) e reabre
+  // o player na proxima fonte valida, sem o cliente tocar em nada.
+  pending.retries++;
+  let remaining = pending.candidates.slice(1);
+  if (pending.moreStreams) {
+    try {
+      const extra = await Promise.resolve(pending.moreStreams);
+      const seen = new Set(pending.candidates.map(c => c.url));
+      const fresh = streamCandidates(extra || [], pending.langOpts)
+        .filter(c => detectStreamFormat(c.url, c.type) !== "embed"
+          && !seen.has(c.url));
+      if (fresh.length)
+        remaining = streamCandidates([...remaining, ...fresh],
+          pending.langOpts)
+          .filter(c => detectStreamFormat(c.url, c.type) !== "embed");
+    } catch {}
+    pending.moreStreams = null;
+  }
+  const box = pending.box;
+  if (!remaining.length || pending.retries > 8) {
+    pendingNativePlay = null;
+    if (box?.isConnected) {
+      box.innerHTML = `<div class="panel"><h3>Só veio propaganda 😕</h3>
+        <p class="muted">As fontes deste título tocaram só a tela premium de poucos segundos, então pulamos todas e não fechamos o filme. Tente de novo em alguns minutos ou escolha outro título.</p></div>`;
+      const cine = box.closest("#addon-player");
+      if (cine) cine.hidden = false;
+    }
+    return;
+  }
+  pending.candidates = remaining;
+  if (box?.isConnected)
+    box.innerHTML = "<p class='muted'>Aquela fonte era propaganda. Abrindo a próxima fonte…</p>";
+  nativePlayer()?.play(JSON.stringify(buildAddonNativePayload(
+    remaining, pending.meta, pending.episode, pending.watch)));
+}
 window.MaxFlixNativeResult = (r) => {
+  if (r?.channel_id) pendingNativePlay = null;
+  else if (pendingNativePlay) {
+    const dur = (r?.duration_ms || 0) / 1000;
+    const pos = (r?.position_ms || 0) / 1000;
+    if (isSlateDuration(dur, pendingNativePlay.meta,
+          pendingNativePlay.episode, pendingNativePlay.adult)
+        && pos >= dur - 2.5) {
+      handleNativeSlate(pendingNativePlay);
+      return; // nao fecha a ficha nem marca assistido
+    }
+    pendingNativePlay = null;
+  }
   if (currentNativeWatch && r?.position_ms > 0)
     saveWatchProgress(currentNativeWatch, r.position_ms / 1000,
       (r.duration_ms || 0) / 1000);
@@ -6128,6 +6177,58 @@ function streamWatermarked(st) {
   } catch {}
   return false;
 }
+/* Propaganda/slate no lugar do filme (dono 31/12 17:21: Homem-Aranha
+   tocou "PREMIUM MEMBERS ONLY / Subscribe today", 8s, e fechou sem
+   iniciar). Causa conferida: o addon JAV (adulto, na lista geral)
+   devolve essa propaganda pra QUALQUER id de filme -- name
+   "Premium / Notice", description "Premium members only / Subscribe
+   today", url premium-only.mp4. Fonte assim NUNCA toca: nem no filme
+   comum, nem na area +18. Idem trailer oficial e arquivo minusculo
+   (sample/propaganda) em filme/episodio. */
+const SLATE_RE = /premium\s*members?\s*only|members?\s*only|premium\s*only|premium[-_ ]?notice|subscribe\s*(today|now)|assine\s*(hoje|agora|ja|já)|somente\s*(para\s*)?(membros|assinantes)\s*premium/i;
+function streamSlate(st, adult = false) {
+  const txt = [st.name, st.title, st.description].filter(Boolean).join(" \n ");
+  if (SLATE_RE.test(txt)) return true;
+  try {
+    const path = new URL(st.url || "").pathname;
+    if (/premium[-_]?only|members?[-_]?only|subscribe[-_]?today/i.test(path))
+      return true;
+  } catch {}
+  if (adult) return false; // video curto adulto legitimo nao e propaganda
+  if (/\bofficial\s+trailer\b|\btrailer\s+oficial\b/i.test(txt)) return true;
+  const size = txt.match(/([\d.,]+)\s*(GB|MB|KB)\b/i);
+  if (size) {
+    const mb = parseFloat(size[1].replace(",", "."))
+      * (/gb/i.test(size[2]) ? 1024 : /kb/i.test(size[2]) ? 1 / 1024 : 1);
+    if (mb > 0 && mb < 15) return true; // filme/episodio nao cabe em <15MB
+  }
+  return false;
+}
+/* Addon adulto da lista geral (Midnight, Porn Tube, OnlyPorn, Hanime,
+   JAV): fora da area +18 ele nao busca fonte de filme/serie comum --
+   era ele que injetava a propaganda premium no Homem-Aranha. */
+const ADULT_ADDON_RE = /(hentai|porn|xxx|onlyfans|pornhub|xvideos|redtube|brazzers|hanime|\bjav\b|midnight|onlyporn|\+18|18\+)/i;
+const isAdultAddonConfig = (a) =>
+  ADULT_ADDON_RE.test([a?.name, a?.manifestUrl].filter(Boolean).join(" "));
+/* Duracao minima pra ser o filme/episodio de verdade: propaganda tem
+   segundos; trailer, 2-3 min. Com runtime conhecido, exige pelo menos
+   1/4 dele; sem runtime, 3 min. Adulto: sem minimo (curto legitimo). */
+function expectedRuntimeSec(meta) {
+  const raw = meta?.runtimeMinutes ?? meta?.runtime ?? "";
+  if (typeof raw === "number" && raw > 0) return raw * 60;
+  const t = String(raw).toLowerCase();
+  const h = t.match(/(\d+)\s*h/), m = t.match(/(\d+)\s*(min|m\b)/);
+  if (h || m) return (h ? +h[1] * 3600 : 0) + (m ? +m[1] * 60 : 0);
+  const n = parseFloat(t);
+  return Number.isFinite(n) && n > 0 ? n * 60 : 0;
+}
+function minPlayableSec(meta, episode = null, adult = false) {
+  if (adult) return 0;
+  const exp = expectedRuntimeSec(meta);
+  return exp >= 600 ? Math.max(180, exp * 0.25) : 180;
+}
+const isSlateDuration = (durSec, meta, episode = null, adult = false) =>
+  durSec > 0 && durSec < minPlayableSec(meta, episode, adult);
 function streamLangTier(st, anime = false) {
   const txt = [st.name, st.title, st.description].filter(Boolean).join(" \n ");
   const addon = String(st._addon || "");
@@ -6221,6 +6322,10 @@ function streamCandidates(streams, opts = {}) {
         && !st.drm && !st.infoHash)
     // Nunca fonte com marca d'agua/propaganda de outro site.
     .filter(st => !streamWatermarked(st))
+    // Nunca propaganda premium/trailer/sample no lugar do filme
+    // (31/12 17:21), e addon adulto nao injeta fonte fora do +18.
+    .filter(st => !streamSlate(st, opts.adult))
+    .filter(st => opts.adult || !ADULT_ADDON_RE.test(String(st._addon || "")))
     // Portugues primeiro; ingles/espanhol so de reserva quando nao
     // tem PT (tier menor nunca passa na frente). Outro idioma
     // declarado (turco/hindi/japones cru) fica fora.
@@ -6365,6 +6470,7 @@ function addonProxyUrl(stream) {
    assistido, proximo episodio comeca do inicio. */
 const WATCH_KEY = "maxflix_watch_progress";
 let currentNativeWatch = null;
+let pendingNativePlay = null; // contexto p/ pular propaganda no nativo
 let pendingResumeStream = null;
 function watchStore() {
   try { return JSON.parse(localStorage.getItem(WATCH_KEY) || "{}"); }
@@ -6506,6 +6612,7 @@ function buildAddonNativePayload(candidates, meta, episode, watch = null) {
     title: cleanPlayerTitle((meta?.title || meta?.name
       || candidates[0]?.title || candidates[0]?.name) + epTxt),
     live: false,
+    min_duration_ms: Math.round(minPlayableSec(meta, episode) * 1000),
     start_position_ms: Math.round(resumeSeconds(watchEntry(watch)) * 1000),
     episode: episode || null,
     info: { logo_url: logos[0] || "", logo_urls: logos,
@@ -6564,6 +6671,15 @@ window.MaxFlixNativeEpisodeRequest = async (direction) => {
       altIds: target.altIds || [String(target.id)],
       manifestUrl: ctx.manifestUrl || "" };
     currentNativeWatch = watch;
+    pendingNativePlay = {
+      box: document.querySelector("#addon-player-body"),
+      candidates, meta: { ...ctx.meta, type: "series" }, episode, watch,
+      adult: false, moreStreams: null, retries: 0,
+      langOpts: { anime: isAnimeMeta(ctx.meta),
+        episode: target.season ? { season: target.season,
+          episode: target.episode,
+          absolute: absoluteEpisodes(target.altIds || [target.id], target) }
+          : null } };
     const payload = buildAddonNativePayload(candidates, ctx.meta, episode, watch);
     if (bridge?.deliverEpisode) bridge.deliverEpisode(JSON.stringify(payload));
     else bridge?.play(JSON.stringify(payload));
@@ -6599,8 +6715,10 @@ function playStreamCandidates(box, streams,
     candidates.push(...merged);
   }).catch(() => {}).then(() => { morePending = false; });
   if (!candidates.length) {
-    box.innerHTML =
-      "<p class='muted cine-player-msg'>Nenhuma transmissão direta autorizada para este título agora. Tente de novo em alguns minutos ou escolha outro título.</p>";
+    const soPropaganda = (streams || []).some(st => streamSlate(st, adult));
+    box.innerHTML = soPropaganda
+      ? "<p class='muted cine-player-msg'>As fontes deste título vieram só com propaganda (tela premium de poucos segundos), então não abrimos o player. Tente de novo em alguns minutos ou escolha outro título.</p>"
+      : "<p class='muted cine-player-msg'>Nenhuma transmissão direta autorizada para este título agora. Tente de novo em alguns minutos ou escolha outro título.</p>";
     return;
   }
   const native = nativePlayer();
@@ -6608,6 +6726,8 @@ function playStreamCandidates(box, streams,
     detectStreamFormat(c.url, c.type) !== "embed");
   if (native && nativeCandidates.length) {
     currentNativeWatch = watch;
+    pendingNativePlay = { box, candidates: nativeCandidates, meta,
+      episode, watch, adult, moreStreams, langOpts, retries: 0 };
     native.play(JSON.stringify(
       buildAddonNativePayload(nativeCandidates, meta, episode, watch)));
     box.innerHTML = "<p class='muted'>Tocando no player do app… volte para escolher outro título.</p>";
@@ -6714,6 +6834,19 @@ function playStreamCandidates(box, streams,
       console.warn("MAXFLIX fonte falhou", idx + 1, why);
       idx++; playIdx = idx; attempt();
     };
+    // Propaganda de segundos no lugar do filme (31/12 17:21): duracao
+    // curta demais nao toca nem fecha -- pula pra proxima fonte. Se
+    // todas forem assim, cai no aviso do failAll sem fechar a ficha.
+    if (!isEmbed) {
+      const checkDur = () => {
+        if (done || !Number.isFinite(v.duration)) return;
+        if (isSlateDuration(v.duration, meta, episode, adult))
+          next("propaganda-curta-" + Math.round(v.duration) + "s");
+      };
+      v.addEventListener("loadedmetadata", checkDur);
+      v.addEventListener("durationchange", checkDur);
+      v.addEventListener("ended", checkDur);
+    }
     // Player universal: detecta formato e tenta os motores em cadeia
     // na mesma fonte antes de desistir dela. Rotas no PC, igual ao
     // APK: extensao (direto do PC) > direto > proxy assinado; fonte
@@ -7366,7 +7499,8 @@ function bindAddonMetaButtons(rails, addons) {
           // (bug 31/12 13:54, desktop 1.0.9). Trava igual: so addon
           // ativado, autorizado, plano e assinatura liberados.
           const liberados = addons.filter(x =>
-            !x.searchOnly && !addonBlockReason(x));
+            !x.searchOnly && !addonBlockReason(x)
+            && !isAdultAddonConfig(x));
           const donos = [...new Map(
             [a, ...liberados].filter(x => liberados.includes(x))
               .map(x => [x.manifestUrl, x])).values()];
