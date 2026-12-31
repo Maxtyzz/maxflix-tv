@@ -2,20 +2,20 @@ import test from "node:test"; import assert from "node:assert"; import fs from "
 const app=fs.readFileSync(new URL("../maxflix-publish/assets/app.js",import.meta.url),"utf8");
 const appHtml=fs.readFileSync(new URL("../maxflix-publish/app.html",import.meta.url),"utf8");
 const sw=fs.readFileSync(new URL("../maxflix-publish/sw.js",import.meta.url),"utf8");
-const b64=Array.from({length:16},(_,i)=>fs.readFileSync(new URL(`../maxflix-publish/downloads/MaxFlix-TV-1.2.3.apk.b64.part${String(i+1).padStart(2,"0")}`,import.meta.url),"utf8")).join("");
+const b64=Array.from({length:16},(_,i)=>fs.readFileSync(new URL(`../maxflix-publish/downloads/MaxFlix-TV-1.2.4.apk.b64.part${String(i+1).padStart(2,"0")}`,import.meta.url),"utf8")).join("");
 test("download do APK vinculado no site",()=>{
  assert.match(app,/id="apk-btn"/);
  assert.match(app,/downloads\/" \+ APK_FILE \+ "\.b64\.part/);
  assert.match(app,/application\/vnd\.android\.package-archive/);
  assert.match(appHtml,/id="apk"/);
- assert.match(appHtml,/downloads\/MaxFlix-TV-1\.2\.3\.apk\.b64\.part/);
- assert.match(sw,/maxflix-v(81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes)|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos/);
+ assert.match(appHtml,/downloads\/MaxFlix-TV-1\.2\.4\.apk\.b64\.part/);
+ assert.match(sw,/maxflix-v(81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes)|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk/);
  assert.match(sw,/\/downloads\//);
  assert.doesNotMatch(app,/um APK assinado com chave própria entra aqui quando estiver pronto/);
 });
-test("APK publicado decodifica para o 1.2.3 assinado (hash confere)",()=>{
+test("APK publicado decodifica para o 1.2.4 assinado (hash confere)",()=>{
  const bytes=Buffer.from(b64.replace(/\s+/g,""),"base64");
  assert.equal(bytes.subarray(0,2).toString(),"PK"); // APK é zip
  assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"),
-  "c78f60321cc47ecc613a2b31949f2869d360da09b533a98226583c205d78a2ca");
+  "67b86e16969858a5bcd7613eb5493713fc1784347cff81cfba2ffba9e90501a5");
 });

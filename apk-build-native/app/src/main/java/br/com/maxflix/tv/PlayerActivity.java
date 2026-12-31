@@ -343,7 +343,7 @@ public class PlayerActivity extends Activity {
 
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(route.userAgent.isEmpty()
-                        ? "MaxFlixTV/1.2.3 (Android) ExoPlayer" : route.userAgent)
+                        ? "MaxFlixTV/1.2.4 (Android) ExoPlayer" : route.userAgent)
                 .setConnectTimeoutMs(12000)
                 .setReadTimeoutMs(20000)
                 .setAllowCrossProtocolRedirects(true);
@@ -530,7 +530,7 @@ public class PlayerActivity extends Activity {
                     conn.setConnectTimeout(6000);
                     conn.setReadTimeout(6000);
                     conn.setInstanceFollowRedirects(true);
-                    conn.setRequestProperty("User-Agent", "MaxFlixTV/1.2.3 (Android)");
+                    conn.setRequestProperty("User-Agent", "MaxFlixTV/1.2.4 (Android)");
                     java.io.InputStream in = conn.getInputStream();
                     android.graphics.Bitmap bmp =
                             android.graphics.BitmapFactory.decodeStream(in);

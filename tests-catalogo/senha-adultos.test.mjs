@@ -60,5 +60,5 @@ test("servidor: entregar-material exige sessao +18 p/ adulto", () => {
 });
 
 test("cache novo p/ site e APK atualizarem", () => {
-  assert.match(sw, /maxflix-v85-senha-adultos/);
+  assert.match(sw, /maxflix-v87-logo-apk/);
 });

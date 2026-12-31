@@ -35,7 +35,7 @@ test("player: logo com fallback e letra some quando carrega", () => {
 });
 test("fechar lista com seta, versao/cache novos", () => {
   assert.match(player, /close\.setText\("\\u2039"\)/);
-  assert.match(manifest, /versionName="1\.2\.3"/);
-  assert.match(manifest, /versionCode="8"/);
-  assert.match(sw, /maxflix-v(84-logo-filme-nomes|85-senha-adultos)/);
+  assert.match(manifest, /versionName="1\.2\.4"/);
+  assert.match(manifest, /versionCode="9"/);
+  assert.match(sw, /maxflix-v(84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk)/);
 });
