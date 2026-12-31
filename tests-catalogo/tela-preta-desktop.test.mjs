@@ -7,7 +7,7 @@ const sw = readFileSync(new URL("../maxflix-publish/sw.js", import.meta.url), "u
 const xaml = readFileSync(new URL("../windows-app/MaxFlixTV.Windows/MainWindow.xaml", import.meta.url), "utf8");
 const cs = readFileSync(new URL("../windows-app/MaxFlixTV.Windows/MainWindow.xaml.cs", import.meta.url), "utf8");
 
-test("cache v115 tela preta", () => assert.match(sw, /maxflix-v115-tela-preta|maxflix-v116-layout-sem-rolagem|maxflix-v117-desktop-inicio/));
+test("cache v115 tela preta", () => assert.match(sw, /maxflix-v115-tela-preta|maxflix-v116-layout-sem-rolagem|maxflix-v117-desktop-inicio|118-versoes-atuais/));
 
 // Print dele 30/12 23:47: guia + player preto pausado, Fonte 1/8, sem
 // erro. Causa 1 (app Windows): WebView2 e HWND (airspace) e renderiza
@@ -19,13 +19,19 @@ test("windows: site escondido enquanto o player nativo esta aberto", () => {
 });
 
 // Causa 2 (mesma familia): controles/loading irmaos do VideoView
-// tambem renderizam atras do HWND do LibVLC. Tem que ir no
-// Foreground do VideoView, camada feita p/ overlay.
-test("windows: controles no Foreground do VideoView", () => {
-  assert.match(xaml, /<vlc:VideoView\.Foreground>/);
-  const fg = xaml.indexOf("<vlc:VideoView.Foreground>");
-  for (const name of ["LoadingBox", "TopTitle", "ChannelPanel", "ErrorBox", "ControlsBar"])
-    assert.ok(xaml.indexOf(`x:Name="${name}"`) > fg, name + " dentro do Foreground");
+// tambem renderizam atras do HWND do LibVLC. Tem que ir no Content
+// do VideoView (overlay). Foreground NAO: e Brush de texto herdado
+// de Control e atribuir Grid a ele lanca excecao (erro real dele
+// em 31/12/2026 na v1.0.2, corrigido na v1.0.3).
+test("windows: controles no Content do VideoView, nunca Foreground", () => {
+  assert.doesNotMatch(xaml, /<vlc:VideoView\.Foreground>/);
+  const vv = xaml.indexOf("<vlc:VideoView");
+  const fim = xaml.indexOf("</vlc:VideoView>");
+  assert.ok(vv >= 0 && fim > vv, "VideoView com Content");
+  for (const name of ["LoadingBox", "TopTitle", "ChannelPanel", "ErrorBox", "ControlsBar"]) {
+    const i = xaml.indexOf(`x:Name="${name}"`);
+    assert.ok(i > vv && i < fim, name + " dentro do Content do VideoView");
+  }
 });
 
 // Causa 3 (navegador desktop): canplay/play resolvido com video

@@ -30,4 +30,4 @@ test("fontes pre-buscadas ao abrir a ficha, clique usa cache", () => {
   assert.match(app, /const streams = await fetchStreams\(btn\.dataset\.addonStream\)/);
 });
 
-test("cache v103", () => assert.match(sw, /maxflix-v103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site|113-history-pc|114-windows-libvlc|115-tela-preta|116-layout-sem-rolagem|117-desktop-inicio/));
+test("cache v103", () => assert.match(sw, /maxflix-v103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site|113-history-pc|114-windows-libvlc|115-tela-preta|116-layout-sem-rolagem|117-desktop-inicio|118-versoes-atuais/));

@@ -13,7 +13,10 @@ test("celular 9:16 em pe, Smart TV 16:9 menu no topo, player deitado",()=>{
  assert.match(css,/@media\(orientation:portrait\) and \(max-width:900px\)/);
  assert.match(css,/@media\(min-width:1024px\)\{[\s\S]*\.top-nav\{display:flex/);
  assert.match(main,/SCREEN_ORIENTATION_SENSOR_PORTRAIT/);
- assert.match(main,/isTelevision\(\)[\s\S]*SCREEN_ORIENTATION_SENSOR_LANDSCAPE/);
+ // 1.2.6: quem manda na orientacao e a escolha do cliente (Celular
+ // vertical / TV horizontal); isTelevision so escolhe o foco inicial.
+ assert.match(main,/MODE_TV\.equals\(deviceMode\)[\s\S]*SCREEN_ORIENTATION_SENSOR_LANDSCAPE/);
+ assert.match(main,/\(isTelevision\(\) \? tv : celular\)\.requestFocus\(\)/);
  assert.match(manifest,/PlayerActivity[\s\S]*screenOrientation="sensorLandscape"/);
 });
 test("rotas novas e configuracoes com pagamento",()=>{
@@ -27,7 +30,7 @@ test("pagina inicial so no site; APK abre direto na TV",()=>{
  // do APK e planos/pagamento em destaque logo abaixo do hero.
  assert.match(html,/#\/inicio/); assert.match(html,/data-route="inicio"/);
  assert.match(app,/function pageInicio/); assert.match(app,/function mountHome/);
- assert.match(app,/home-quick/); assert.match(app,/Baixar o APK v1\.2\.5/);
+ assert.match(app,/home-quick/); assert.match(app,/Baixar o APK v1\.2\.6/);
  assert.match(app,/Ver planos e pagar/); assert.match(app,/Planos e pagamento/);
  assert.match(css,/\.home-quick\{display:grid/);
  // APK (ponte nativa): sem home -- rota inicio cai na TV, menu

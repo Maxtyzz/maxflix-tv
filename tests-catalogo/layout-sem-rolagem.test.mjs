@@ -12,7 +12,7 @@ const index = readFileSync(new URL("../maxflix-publish/index.html", import.meta.
 // pagina nao rola, conteudo rola so por dentro do #app e a TV cabe
 // numa tela so (lista rola por dentro, player preenche, sem nota/rodape).
 test("cache v116 layout sem rolagem", () =>
-  assert.match(sw, /maxflix-v116-layout-sem-rolagem|maxflix-v117-desktop-inicio/));
+  assert.match(sw, /maxflix-v116-layout-sem-rolagem|maxflix-v117-desktop-inicio|118-versoes-atuais/));
 
 test("desktop: pagina travada, rolagem so dentro do #app", () => {
   const bloco = css.slice(css.indexOf("v116: layout de aplicativo"));
@@ -48,4 +48,4 @@ test("trocar de guia volta pro topo do #app, nao da pagina", () => {
 });
 
 test("versao dos assets subiu junto", () =>
-  assert.match(index, /style\.css\?v=20261230semrolagem1|style\.css\?v=20261231desktopinicio1/));
+  assert.match(index, /style\.css\?v=20261230semrolagem1|style\.css\?v=20261231desktopinicio1|20261231versoes1/));
