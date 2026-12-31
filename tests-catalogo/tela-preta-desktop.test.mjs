@@ -7,7 +7,7 @@ const sw = readFileSync(new URL("../maxflix-publish/sw.js", import.meta.url), "u
 const xaml = readFileSync(new URL("../windows-app/MaxFlixTV.Windows/MainWindow.xaml", import.meta.url), "utf8");
 const cs = readFileSync(new URL("../windows-app/MaxFlixTV.Windows/MainWindow.xaml.cs", import.meta.url), "utf8");
 
-test("cache v115 tela preta", () => assert.match(sw, /maxflix-v115-tela-preta|maxflix-v116-layout-sem-rolagem/));
+test("cache v115 tela preta", () => assert.match(sw, /maxflix-v115-tela-preta|maxflix-v116-layout-sem-rolagem|maxflix-v117-desktop-inicio/));
 
 // Print dele 30/12 23:47: guia + player preto pausado, Fonte 1/8, sem
 // erro. Causa 1 (app Windows): WebView2 e HWND (airspace) e renderiza

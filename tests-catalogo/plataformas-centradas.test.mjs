@@ -24,5 +24,5 @@ test("card mantem tamanho da fileira de cima, sem esticar", () => {
 });
 
 test("cache v104 plataformas centradas", () => {
-  assert.match(sw, /maxflix-v1(0[456789]|1[012345])-(plataformas-centradas|player-pc|embed-player|overlay-apk|fontes-rapidas|tv-rapido|player-desktop|extensao-auto|auto-site|history-pc|windows-libvlc|tela-preta)/);
+  assert.match(sw, /maxflix-v1(0[456789]|1[01234567])-(plataformas-centradas|player-pc|embed-player|overlay-apk|fontes-rapidas|tv-rapido|player-desktop|extensao-auto|auto-site|history-pc|windows-libvlc|tela-preta|layout-sem-rolagem|desktop-inicio)/);
 });

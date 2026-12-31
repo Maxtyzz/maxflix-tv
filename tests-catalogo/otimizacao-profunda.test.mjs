@@ -49,7 +49,7 @@ test("capas lazy/async com srcset; SW revisita sem baixar de novo", () => {
   assert.match(app, /srcset="\$\{esc\(tmdbPoster\(item, "w185"\)\)\}/);
   assert.match(sw, /maxflix-(?:v9[4-9]|v10[0-9]|v11[0-9])-/);
   assert.match(sw, /stale-while-revalidate/);
-  assert.match(html, /(otimizacao1|setinhas1|buscasite1|generos1|qualidade1|sincronizando1|plataformas1|logopc1|semglobo1|playerrapido1|platcentro1|playerpc1|embed1|overlay1|fontes1|tvrapido1|playerdesktop1|extensaoauto1|autosite1|historypc1|windows1|telapreta1|semrolagem1)/);
+  assert.match(html, /(otimizacao1|setinhas1|buscasite1|generos1|qualidade1|sincronizando1|plataformas1|logopc1|semglobo1|playerrapido1|platcentro1|playerpc1|embed1|overlay1|fontes1|tvrapido1|playerdesktop1|extensaoauto1|autosite1|historypc1|windows1|telapreta1|semrolagem1|desktopinicio1)/);
   assert.match(html, /fonts\.gstatic\.com/);
 });
 

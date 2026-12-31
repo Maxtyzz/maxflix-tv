@@ -6,7 +6,7 @@ const app = readFileSync(new URL("../maxflix-publish/assets/app.js", import.meta
 const appHtml = readFileSync(new URL("../maxflix-publish/app.html", import.meta.url), "utf8");
 const sw = readFileSync(new URL("../maxflix-publish/sw.js", import.meta.url), "utf8");
 
-test("cache v114+", () => assert.match(sw, /maxflix-v114-windows-libvlc|115-tela-preta|maxflix-v115-tela-preta|maxflix-v116-layout-sem-rolagem/));
+test("cache v114+", () => assert.match(sw, /maxflix-v114-windows-libvlc|115-tela-preta|maxflix-v115-tela-preta|maxflix-v116-layout-sem-rolagem|maxflix-v117-desktop-inicio/));
 
 test("card Windows na guia Download com versao, tamanho e SHA", () => {
   assert.match(app, /Windows 10\/11 \(PC\)/);
@@ -29,4 +29,14 @@ test("app.html tem botao Windows e SHA", () => {
 test("payload nativo leva Referer e User-Agent da fonte", () => {
   assert.match(app, /referer: d\.referer \|\| src\?\.referer/);
   assert.match(app, /user_agent: d\.user_agent \|\| src\?\.user_agent/);
+});
+
+test("home (inicio) tem card e botoes de download Windows ao lado do APK", () => {
+  const inicio = app.slice(app.indexOf("function pageInicio"), app.indexOf("let homeHeroTimer"));
+  assert.match(inicio, /home-quick-windows/);
+  assert.match(inicio, /Baixe a MaxFlix para PC/);
+  assert.match(inicio, /Baixar para Windows · \$\{WIN_SIZE\}/);
+  assert.match(inicio, /href="\$\{WIN_URL\}">↓ Baixar para Windows/);
+  assert.match(inicio, /Baixar o APK v1\.2\.5/);
+  assert.match(inicio, /Assine a partir de/);
 });
