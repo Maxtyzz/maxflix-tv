@@ -1110,3 +1110,25 @@ html.low-end [class]{backdrop-filter:none!important;-webkit-backdrop-filter:none
 html.low-end .show-card,html.low-end .poster,html.low-end .panel,html.low-end .hero-img{box-shadow:0 2px 10px #0009!important}
 .show-card,.poster{content-visibility:auto;contain-intrinsic-size:auto 300px}
 img{content-visibility:auto}
+/* Logo do titulo carregando no PC (30/12 22:22), igual ao APK: logo
+   larga no meio, brilhando/pulsando, nome embaixo uma vez so. Some
+   quando o video toca (status removido). */
+.stream-player-box{position:relative}
+.stream-loading{position:absolute;inset:0;z-index:5;display:grid;
+  place-content:center;justify-items:center;gap:12px;padding:24px;
+  text-align:center;color:#fff;background:radial-gradient(circle at 50% 42%,#ffffff14,transparent 46%)}
+.stream-loading-logo{width:min(420px,78vw);max-height:170px;object-fit:contain;
+  animation:logoGlow .7s ease-in-out infinite alternate}
+.stream-loading-letter{width:104px;height:104px;display:grid;place-items:center;
+  border-radius:24px;border:1px solid rgba(229,9,20,.45);color:#fff;
+  background:radial-gradient(circle at 50% 42%,#3f3f46,#16161f 74%);
+  font-size:52px;font-weight:900;animation:logoGlow .7s ease-in-out infinite alternate}
+.stream-loading-letter[hidden],.stream-loading-logo[hidden]{display:none}
+.stream-loading b{font-size:clamp(18px,2.4vw,28px);line-height:1.15;
+  max-width:min(720px,90vw);text-shadow:0 2px 16px #000}
+.stream-loading p{margin:0;color:#d7dbe4}
+.cine-player .stream-loading{position:absolute;inset:0}
+.cine-player:has([data-stream-status]) .fine{opacity:0}
+#adult-player{position:relative;min-height:320px}
+@media(max-width:560px){.stream-loading-logo{width:min(300px,82vw);max-height:120px}}
+

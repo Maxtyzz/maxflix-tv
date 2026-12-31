@@ -4318,6 +4318,39 @@ function streamCandidates(streams) {
     .sort((a, b) => score(b) - score(a));
 }
 const isHlsUrl = (url) => /\.m3u8($|\?)/i.test(url) || /[?&](format|type)=m3u8/i.test(url);
+// Logo do titulo no meio do player web enquanto carrega (pedido dele
+// 30/12 22:22: "no pc tambem quero a logo do que vai passar"), igual ao
+// APK: logo larga brilhando/pulsando, sem caixa; se nao carregar tenta
+// capa, depois fundo, e so entao a letra inicial. Nome uma vez so, embaixo
+// da logo; o titulo do canto volta quando o video toca.
+const streamLoadingLogos = (meta) =>
+  [...new Set([meta?.logo, meta?.poster, meta?.background]
+    .map(cleanLogoUrl).filter(Boolean))];
+function streamLoadingHTML(meta, fallbackTitle, text = "Carregando transmissão…") {
+  const title = cleanPlayerTitle(meta?.title || meta?.name || fallbackTitle,
+    "Transmissão");
+  const letter = esc((title.match(/[\p{L}\p{N}]/u) || ["M"])[0].toUpperCase());
+  const hasLogo = streamLoadingLogos(meta).length > 0;
+  return `<div class="stream-loading" data-stream-status role="status"
+      aria-label="${esc(text)} ${esc(title)}">
+    <img class="stream-loading-logo" data-stream-loading-logo alt="" hidden>
+    <div class="stream-loading-letter" data-stream-loading-letter${hasLogo ? " hidden" : ""}>${letter}</div>
+    <b>${esc(title)}</b><p class="muted">${esc(text)}</p></div>`;
+}
+function bindStreamLoadingLogo(root, meta) {
+  const img = root?.querySelector?.("[data-stream-loading-logo]");
+  const letter = root?.querySelector?.("[data-stream-loading-letter]");
+  const logos = streamLoadingLogos(meta);
+  if (!img || !logos.length) return;
+  let i = 0;
+  img.onload = () => { img.hidden = false; if (letter) letter.hidden = true; };
+  img.onerror = () => {
+    i++;
+    if (i < logos.length) img.src = logos[i];
+    else { img.hidden = true; if (letter) letter.hidden = false; }
+  };
+  img.src = logos[0];
+}
 function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
   const candidates = streamCandidates(streams);
   if (!candidates.length) {
@@ -4328,8 +4361,7 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
   if (native) {
     // Logo do filme no meio carregando: logo do titulo, senao capa,
     // senao fundo (o player tenta na ordem ate uma carregar).
-    const logos = [meta?.logo, meta?.poster, meta?.background]
-      .map(cleanLogoUrl).filter(Boolean);
+    const logos = streamLoadingLogos(meta);
     native.play(JSON.stringify({
       title: cleanPlayerTitle(meta?.title || meta?.name
         || candidates[0]?.title || candidates[0]?.name),
@@ -4382,11 +4414,12 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
       <p class="fine">${esc(cleanPlayerTitle(meta?.title || meta?.name
         || stream.title || stream.name, "Transmissão"))}${streamAudioInfo(stream.title || stream.name)
         ? " · " + streamAudioInfo(stream.title || stream.name) : ""}</p>
-      <p class="muted" data-stream-status>Carregando transmissão…</p>
+      ${streamLoadingHTML(meta, stream.title || stream.name)}
       <button class="outline small fs-toggle" data-stream-fs aria-label="Tela cheia / diminuir tela">⛶ Tela cheia</button>`;
     const v = box.querySelector("video");
     mountSeekBar(v);
     const status = box.querySelector("[data-stream-status]");
+    bindStreamLoadingLogo(box, meta);
     const fsBtn = box.querySelector("[data-stream-fs]");
     const syncFsBtn = () => { if (!fsBtn.isConnected) return; const on = document.fullscreenElement === box;
       fsBtn.textContent = on ? "⤢ Diminuir tela" : "⛶ Tela cheia";
@@ -4752,7 +4785,9 @@ function bindAddonMetaButtons(rails, addons) {
       document.querySelectorAll("[data-addon-stream]").forEach(btn => btn.onclick = async () => {
         const box = $("#addon-player-body");
         cinePlayer.hidden = false;
-        box.innerHTML = "<p class='muted cine-player-msg'>Buscando transmissão autorizada…</p>";
+        box.innerHTML = streamLoadingHTML(m, m.name,
+          "Buscando transmissão autorizada…");
+        bindStreamLoadingLogo(box, m);
         try {
           if (a.searchOnly) {
             // Título achado na busca: transmissão só de addon autorizado
@@ -6068,7 +6103,9 @@ async function mountAdultCatalog(box) {
         <div class="show-detail-extra"><div id="adult-player"></div></div></div>`);
       $("#adult-play").onclick = async () => {
         const slot = $("#adult-player");
-        slot.innerHTML = "<p class='muted'>Buscando transmissão autorizada…</p>";
+        slot.innerHTML = streamLoadingHTML(meta, meta.name,
+          "Buscando transmissão autorizada…");
+        bindStreamLoadingLogo(slot, meta);
         try {
           const s = await fn("area-adulta", { action: "stream", session_token: adultToken,
             addon_id: addonId, type, meta_id: id });
