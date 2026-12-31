@@ -1254,3 +1254,14 @@ html.low-end .tv-controls{backdrop-filter:none}
 @media(prefers-reduced-motion:reduce){
   .poster,.show-card,.cat-card,.catalog-item,.tv-row{transition:none}
   .poster:focus-visible,.show-card:focus-visible{transform:none}}
+
+/* v123: Download de aplicativo so no site (pedido 31/12 01:49).
+   Dentro do desktop/APK somem guia, botoes e cards de baixar app;
+   menu de baixo do celular fecha a grade em 5 itens. */
+.native-app [data-app-download]{display:none!important}
+@media(max-width:1023px){
+  .native-app .mobile-nav{grid-template-columns:repeat(5,1fr)}
+}
+@media(orientation:landscape) and (max-height:540px) and (max-width:1023px){
+  .native-app .mobile-nav{grid-template-columns:1fr}
+}

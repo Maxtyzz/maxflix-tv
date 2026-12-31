@@ -3733,8 +3733,8 @@ function pageInicio() {
              <a class="outline glass-btn" href="#/filmes">Explorar catálogo</a>`
           : `<button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
              <a class="outline glass-btn" id="home-hero-secondary" href="#/planos">Planos e pagamento</a>`}
-        <a class="outline glass-btn" href="#/download">↓ Baixar o APK</a>
-        <a class="outline glass-btn" href="${WIN_URL}">↓ Baixar para Windows</a>
+        <a class="outline glass-btn" href="#/download" data-app-download>↓ Baixar o APK</a>
+        <a class="outline glass-btn" href="${WIN_URL}" data-app-download>↓ Baixar para Windows</a>
       </div>
       ${member ? "" : `<div class="home-price-pill">A partir de <strong>${money(chargePrice(FALLBACK_PLANS[0]))}</strong>/mês
         <span>· Pix e cartão · renovação manual, sem cobrança surpresa</span></div>`}
@@ -3743,14 +3743,14 @@ function pageInicio() {
   </div>
   <div class="home-body">
     <div class="wrap home-quick" aria-label="Download e pagamento">
-      <article class="home-quick-card home-quick-apk">
+      <article class="home-quick-card home-quick-apk" data-app-download>
         <span class="home-quick-ico" aria-hidden="true">↓</span>
         <div><div class="eyebrow">Aplicativo</div><h2>Baixe o APK da MaxFlix</h2>
         <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p></div>
         <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.2.8</button>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
-      <article class="home-quick-card home-quick-windows">
+      <article class="home-quick-card home-quick-windows" data-app-download>
         <span class="home-quick-ico" aria-hidden="true">▣</span>
         <div><div class="eyebrow">Aplicativo Windows</div><h2>Baixe a MaxFlix para PC</h2>
         <p>Windows 10/11 v${WIN_VERSION} com player nativo: toca canal, filme e série direto do
@@ -3793,8 +3793,8 @@ function pageInicio() {
       <div class="hero-actions" style="justify-content:center">
         <button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
         <a class="outline glass-btn" href="#/planos">Planos e pagamento</a>
-        <a class="outline glass-btn" href="#/download">↓ Baixar o APK</a>
-        <a class="outline glass-btn" href="${WIN_URL}">↓ Baixar para Windows</a></div>
+        <a class="outline glass-btn" href="#/download" data-app-download>↓ Baixar o APK</a>
+        <a class="outline glass-btn" href="${WIN_URL}" data-app-download>↓ Baixar para Windows</a></div>
     </div></div>`}
     <div class="wrap">${tmdbAttribution()}</div>
   </div></section>`;
@@ -3991,8 +3991,8 @@ const SUPPORT_LOCAL = [
   [["paguei","nao liberou","nao ativou"], "A liberação é automática após a confirmação do Mercado Pago (segundos no Pix). Atualize a Área do cliente. Passou de 10 minutos? Me diga e-mail da conta e horário do pagamento que registro para conferência. Não pague de novo."],
   [["teste","gratis","demonstracao","demo"], "Tem demonstração grátis nos canais demonstrativos, sem cadastro, e teste de 1 hora com cadastro (1 por conta)."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
-  [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador, instale a extensão do Chrome na aba Download: ela faz o PC tocar igual ao APK, sem o bloqueio do navegador. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.2.8) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador pelo navegador, a guia Download do site tem os aplicativos; dentro do app desktop/APK não precisa baixar nada. Persistindo, me diga canal e aparelho."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.2.8) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço acima da base (mensal acima de R$ 9,99) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -5910,7 +5910,7 @@ async function pageCliente() {
       <div class="stat"><small>Vencimento</small><b>${isAdmin() ? "Nunca" : dateBR(subscription?.expires_at)}</b></div>
     </div>
     <p><a class="btn" href="#/planos">${activeSub() ? "Renovar assinatura" : "Assinar agora"}</a>
-    <a class="outline" href="#/download">Download</a>
+    <a class="outline" href="#/download" data-app-download>Download</a>
     <a class="outline" href="#/favoritos">★ Favoritos</a>
     <button class="outline" id="btn-reseller">Revendedor</button>
     <a class="outline" href="#/adulto">Área +18</a>
@@ -7192,7 +7192,9 @@ function route() {
   // Site (navegador): pagina inicial de volta, abre no Inicio.
   // APK (ponte nativa): sem tela inicial, abre direto na TV --
   // mesmo se o hash vier #/inicio.
-  if (nativePlayer()) return (ROUTES.includes(h) && h !== "inicio") ? h : "tv";
+  // Download de aplicativo so no site (pedido 31/12 01:49): dentro
+  // do desktop/APK a guia some e a rota cai na TV.
+  if (nativePlayer()) return (ROUTES.includes(h) && !["inicio","download","aplicativos"].includes(h)) ? h : "tv";
   return ROUTES.includes(h) ? h : "inicio";
 }
 function routeParams() {

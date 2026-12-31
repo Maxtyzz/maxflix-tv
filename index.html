@@ -5,12 +5,12 @@
 <meta name="theme-color" content="#0B0D12"><title>MAXFLIX TV — Seu entretenimento começa aqui</title>
 <meta name="description" content="MAXFLIX TV: explore, experimente 1 hora grátis e assine a partir de R$ 9,99/mês.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://rampcaaoeaadhvgrmqbm.supabase.co" crossorigin><link rel="dns-prefetch" href="https://media.themoviedb.org"><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Outfit:wght@600;800;900&display=swap" rel="stylesheet">
-<link rel="manifest" href="manifest.webmanifest?v=20261231interface1"><link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=tv1"><link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=logo1"><link rel="apple-touch-icon" href="assets/icon-192.png?v=logo1">
-<link rel="stylesheet" href="assets/style.css?v=20261231interface1">
+<link rel="manifest" href="manifest.webmanifest?v=20261231semdownloadapp1"><link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=tv1"><link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=logo1"><link rel="apple-touch-icon" href="assets/icon-192.png?v=logo1">
+<link rel="stylesheet" href="assets/style.css?v=20261231semdownloadapp1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-<script src="assets/config.js?v=20261231interface1" defer></script>
-<script src="assets/tmdb-cache.js?v=20261231interface1" defer></script>
-<script src="assets/app.js?v=20261231interface1" defer></script>
+<script src="assets/config.js?v=20261231semdownloadapp1" defer></script>
+<script src="assets/tmdb-cache.js?v=20261231semdownloadapp1" defer></script>
+<script src="assets/app.js?v=20261231semdownloadapp1" defer></script>
 </head>
 <body>
 <aside class="sidebar">
@@ -20,7 +20,7 @@
 <a href="#/tv" data-route="tv"><span class="side-ico">▣</span>TV</a>
 <a href="#/filmes" data-route="filmes"><span class="side-ico">▦</span>Filmes</a>
 <a href="#/series" data-route="series"><span class="side-ico">▤</span>Séries</a>
-<a href="#/download" data-route="download"><span class="side-ico">↓</span>Download</a>
+<a href="#/download" data-route="download" data-app-download><span class="side-ico">↓</span>Download</a>
 <a href="#/favoritos" data-route="favoritos"><span class="side-ico">★</span>Favoritos</a>
 <a href="#/configuracoes" data-route="configuracoes"><span class="side-ico">⚙</span>Configurações</a>
 <p class="side-label">Explorar</p>
@@ -42,12 +42,12 @@
 <header class="top"><div class="nav">
 <a href="#/inicio" class="logo top-logo" data-home-link><span class="logo-icon" aria-hidden="true"><svg viewBox="0 0 64 64" focusable="false"><path d="M22 8l10 10L42 8" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="10" y="20" width="44" height="32" rx="7" fill="#09090B" stroke="currentColor" stroke-width="5"/><path d="M27 28v16l14-8z" fill="#FF4055"/><path d="M22 59h20" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg></span>MAX<span>FLIX</span><small>TV</small></a>
 <nav class="top-nav" aria-label="Navegação principal">
-<a href="#/inicio" data-route="inicio">Início</a><a href="#/tv" data-route="tv">TV</a><a href="#/filmes" data-route="filmes">Filmes</a><a href="#/series" data-route="series">Séries</a><a href="#/download" data-route="download">Download</a><a href="#/favoritos" data-route="favoritos">★ Favoritos</a><a href="#/configuracoes" data-route="configuracoes">⚙ Configurações</a></nav>
+<a href="#/inicio" data-route="inicio">Início</a><a href="#/tv" data-route="tv">TV</a><a href="#/filmes" data-route="filmes">Filmes</a><a href="#/series" data-route="series">Séries</a><a href="#/download" data-route="download" data-app-download>Download</a><a href="#/favoritos" data-route="favoritos">★ Favoritos</a><a href="#/configuracoes" data-route="configuracoes">⚙ Configurações</a></nav>
 <form class="top-search" id="top-search" role="search">
 <input type="search" id="top-search-input" placeholder="Buscar filmes, séries, canais..." aria-label="Buscar filmes, séries e canais" autocomplete="off">
 </form>
 <div class="top-actions">
-<a class="outline small top-hide" href="#/planos">Planos e pagamento</a><a class="outline small top-hide" href="#/download">↓ APK</a>
+<a class="outline small top-hide" href="#/planos">Planos e pagamento</a><a class="outline small top-hide" href="#/download" data-app-download>↓ APK</a>
 <a class="btn small" href="#/canais">▶ Teste grátis</a>
 </div>
 </div></header>
@@ -61,7 +61,7 @@
 <a href="#/tv" data-route="tv"><span>▣</span>TV</a>
 <a href="#/filmes" data-route="filmes"><span>▦</span>Filmes</a>
 <a href="#/series" data-route="series"><span>▤</span>Séries</a>
-<a href="#/download" data-route="download"><span>↓</span>Download</a>
+<a href="#/download" data-route="download" data-app-download><span>↓</span>Download</a>
 <a href="#/favoritos" data-route="favoritos"><span>★</span>Favoritos</a>
 <a href="#/configuracoes" data-route="configuracoes" aria-label="Configurações"><span>⚙</span>Configurações</a></nav>
 <dialog id="modal"><div class="modal-head"><div class="modal-brand">MAX<span>FLIX</span> TV</div><button class="close" aria-label="Fechar">×</button></div><div id="modal-body"></div></dialog>
