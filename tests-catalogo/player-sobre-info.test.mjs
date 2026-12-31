@@ -23,5 +23,5 @@ test("sem tela cheia automatica ao dar play", () => {
 test("barra de rolar bem embaixo, com play/pausa", () => {
   assert.match(css, /\.seekbar\{position:absolute;left:12px;right:12px;bottom:10px;/);
   assert.match(app, /data-seek-play/);
-  assert.match(sw, /maxflix-v90-volume-player/);
+  assert.match(sw, /maxflix-v(90-volume-player|91-busca-apk)/);
 });
