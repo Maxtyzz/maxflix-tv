@@ -4013,7 +4013,7 @@ function trustFaqSection() {
     <h2>Dúvidas de quem está chegando</h2></div></div>
     <div class="faq">${q.map(([a, b]) =>
       `<details><summary>${a}</summary><p>${b}</p></details>`).join("")}</div>
-    <p class="fine center" style="margin-top:16px">Outra dúvida? <a href="#/suporte">Fale com o suporte</a> · <a href="#/termos">Termos</a> · <a href="#/cancelamento">Cancelamento e reembolso</a></p>
+    <p class="fine center" style="margin-top:16px">Outra dúvida? <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">Fale no WhatsApp</a> ou <a href="#/suporte">com o suporte do site</a> · <a href="#/termos">Termos</a> · <a href="#/cancelamento">Cancelamento e reembolso</a></p>
   </div>`;
 }
 
@@ -4215,8 +4215,9 @@ function trustSection() {
         <p>APK v1.3.0 para celular/TV e programa Windows v1.0.8, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
-        <p>Dúvida ou problema de acesso? Fale no <a href="#/suporte">suporte do site</a>
-        ou acompanhe o canal <a href="https://t.me/maxtyzz_ofertas" target="_blank" rel="noopener">@maxtyzz_ofertas no Telegram</a>.</p></article>
+        <p>Dúvida ou problema de acesso? Fale com uma pessoa no <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a>,
+        pergunte ao Muse no <a href="#/suporte">suporte do site</a> ou acompanhe o canal
+        <a href="https://t.me/maxtyzz_ofertas" target="_blank" rel="noopener">@maxtyzz_ofertas no Telegram</a>.</p></article>
       <article><span class="benefit-ico">§</span><b>Regras claras</b>
         <p>Leia antes de assinar: <a href="#/termos">Termos de uso</a>,
         <a href="#/privacidade">Privacidade</a> e
@@ -4235,7 +4236,7 @@ const LEGAL_PAGES = {
       ["Pagamento e renovação", "O pagamento é processado pelo Mercado Pago (Pix e cartão). Pagou no Pix, o acesso libera sozinho em instantes. A renovação é manual: nada é cobrado automaticamente quando o período vence — você renova se quiser continuar."],
       ["Sua conta", "A assinatura é pessoal, ligada à conta criada na compra. Guarde sua senha e não compartilhe o acesso. A mesma conta funciona no site, no APK e no programa Windows."],
       ["Área +18", "Conteúdo adulto, quando disponível na sua lista, fica em área separada, só para maiores de 18 anos e protegida por PIN. Ao ativar, você confirma que é maior de idade."],
-      ["Suporte", "Problema de acesso, pagamento ou canal que não toca: fale com o suporte pelo site, na aba Suporte. Respondemos por lá mesmo."],
+      ["Suporte", "Problema de acesso, pagamento ou canal que não toca: fale com uma pessoa pelo WhatsApp (botão na aba Suporte e no rodapé) ou pergunte ao Muse na aba Suporte do site."],
     ],
   },
   privacidade: {
@@ -4246,7 +4247,7 @@ const LEGAL_PAGES = {
       ["Pagamento", "Pix e cartão são processados pelo Mercado Pago. Os dados do cartão são digitados no ambiente seguro do Mercado Pago — a MaxFlix TV não guarda o número do seu cartão."],
       ["Teste grátis", "Para controlar a 1 hora de teste e evitar abuso, guardamos um identificador do aparelho. Ele não serve para te identificar pelo nome."],
       ["Uso do serviço", "Guardamos o necessário para o serviço funcionar: sua assinatura, favoritos e histórico de reprodução na sua conta. Não vendemos seus dados pessoais."],
-      ["Seus direitos", "Quer ver, corrigir ou apagar os dados da sua conta? Peça pelo suporte do site, na aba Suporte, informando o e-mail da conta."],
+      ["Seus direitos", "Quer ver, corrigir ou apagar os dados da sua conta? Peça pelo WhatsApp de suporte (botão na aba Suporte e no rodapé) ou pela aba Suporte do site, informando o e-mail da conta."],
     ],
   },
   cancelamento: {
@@ -4255,7 +4256,7 @@ const LEGAL_PAGES = {
     sections: [
       ["Cancelar é só não renovar", "A renovação é manual e nada cobra sozinho. Se não quiser continuar, é só não renovar: o acesso vale até o fim do período já pago e depois para, sem multa e sem cobrança nova."],
       ["Teste antes de decidir", "Antes de pagar, use a 1 hora grátis sem cadastro para conhecer o serviço no seu aparelho. Assim você só assina se funcionar bem para você."],
-      ["Problema de acesso ou pagamento", "Pagou e não liberou, liberou errado ou o acesso caiu? Fale com o suporte pelo site, na aba Suporte, informando o e-mail da conta, a data e o valor do pagamento. A gente confere o seu caso e resolve o acesso ou o pagamento conforme a situação."],
+      ["Problema de acesso ou pagamento", "Pagou e não liberou, liberou errado ou o acesso caiu? Fale pelo WhatsApp de suporte (botão na aba Suporte e no rodapé) ou pela aba Suporte do site, informando o e-mail da conta, a data e o valor do pagamento. A gente confere o seu caso e resolve o acesso ou o pagamento conforme a situação."],
       ["Reembolso", "Não prometemos devolução automática: cada caso de problema de acesso ou pagamento é analisado pelo suporte. Por isso o teste grátis existe — para você confirmar que funciona antes de pagar."],
     ],
   },
@@ -4269,7 +4270,7 @@ function pageLegal(kind) {
       `<article><h3>${h}</h3><p>${t}</p></article>`).join("")}</div>
     <p class="fine center" style="margin-top:24px">
       <a href="#/termos">Termos de uso</a> · <a href="#/privacidade">Privacidade</a> ·
-      <a href="#/cancelamento">Cancelamento e reembolso</a> · <a href="#/suporte">Suporte</a></p>
+      <a href="#/cancelamento">Cancelamento e reembolso</a> · <a href="#/suporte">Suporte</a> · <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a></p>
   </section>`;
 }
 
@@ -4284,7 +4285,7 @@ function pagePlanos() {
       <td>${money(chargePrice(p))}</td><td>${money(Math.round(chargePrice(p) / p.duration_months))}</td>
       <td>${(viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - chargePrice(p) > 0 ? money((viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - chargePrice(p)) : "—"}</td>
       <td>Manual, você confirma</td></tr>`).join("")}</table></div>
-    <p class="fine center" style="margin-top:16px">🔒 Pagamento via Mercado Pago (Pix e cartão). Pagou no Pix, libera sozinho em instantes. Renovação manual, sem cobrança automática. Antes de pagar, teste 1 hora grátis, sem cadastro. Dúvida? <a href="#/suporte">Fale com o suporte</a> · <a href="#/termos">Termos</a> · <a href="#/cancelamento">Cancelamento e reembolso</a></p>
+    <p class="fine center" style="margin-top:16px">🔒 Pagamento via Mercado Pago (Pix e cartão). Pagou no Pix, libera sozinho em instantes. Renovação manual, sem cobrança automática. Antes de pagar, teste 1 hora grátis, sem cadastro. Dúvida? <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">Fale no WhatsApp</a> ou <a href="#/suporte">com o suporte do site</a> · <a href="#/termos">Termos</a> · <a href="#/cancelamento">Cancelamento e reembolso</a></p>
   </section>`;
 }
 function pageComo() {
@@ -4454,6 +4455,7 @@ const SUPPORT_LOCAL = [
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço a partir do preço mínimo de cada plano (mensal a partir de R$ 16,65) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
+  [["whatsapp","humano","atendente","pessoa","telefone","falar com alguem"], "Para falar com uma pessoa, toque no botão verde Falar no WhatsApp aqui em cima desta página. A mensagem já vai pronta; é só enviar e contar o problema."],
   [["ola","oi","bom dia","boa tarde","boa noite"], "Olá! Sou o Muse, do suporte da MAXFLIX TV. Ajudo com planos, Pix, cartão, teste grátis, login e canal que não toca. Qual a dúvida?"],
   [["obrigado","obrigada","valeu"], "Por nada! Travou em algo, volta aqui. Bom filme!"],
 ];
@@ -4468,8 +4470,14 @@ function supportLocalAnswer(q) {
 }
 function pageSuporte() {
   return `<section class="page wrap section"><div class="section-head">
-    <div class="eyebrow">Suporte</div><h2>Fala com o Muse</h2>
-    <p>Sou o Muse, atendente virtual da MAXFLIX TV. Pergunte aqui que eu respondo na hora — planos, Pix, cartão, teste grátis, login, canal travando. O que eu não resolver fica registrado para o responsável.</p></div>
+    <div class="eyebrow">Suporte</div><h2>Como podemos ajudar?</h2>
+    <p>Precisa falar com uma pessoa? Chame no WhatsApp. Para dúvida rápida, o Muse responde aqui na hora — planos, Pix, cartão, teste grátis, login e canal travando.</p></div>
+    <div class="support-whatsapp">
+      <div><b>Suporte humano no WhatsApp</b>
+      <p>Toque no botão: a mensagem já vai pronta. Conte o problema e, se for sobre sua conta, informe o e-mail cadastrado.</p></div>
+      <a class="btn whatsapp-btn" href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">Falar no WhatsApp</a>
+    </div>
+    <h3 class="support-chat-title">Ou pergunte ao Muse</h3>
     <div class="support-box" id="support-box">
       <div class="support-msgs" id="support-msgs" aria-live="polite">
         <div class="support-msg bot"><b>Muse</b><p>Olá! Qual é a sua dúvida?</p></div>
@@ -4507,7 +4515,7 @@ function mountSuporte() {
       answer = r?.answer || null;
     } catch { /* função ainda não publicada: responde local */ }
     if (!answer) answer = supportLocalAnswer(question) ||
-      "Essa eu não consegui resolver sozinho. Deixe seu e-mail junto da pergunta que fica registrado para o responsável responder.";
+      "Essa eu não consegui resolver sozinho. Toque no botão Falar no WhatsApp aqui em cima para falar com uma pessoa, ou deixe seu e-mail junto da pergunta que fica registrado para o responsável responder.";
     typing.querySelector("p").textContent = answer;
     msgs.scrollTop = msgs.scrollHeight;
   };
@@ -4562,7 +4570,7 @@ function pageCheckout(params) {
   const save = (viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - price;
   return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Checkout</div><h2>Finalizar assinatura</h2>
-    <p>🔒 Pagamento pelo Mercado Pago. Pagou no Pix, libera sozinho em instantes, sem mandar comprovante. Renovação manual, sem cobrança automática. Quer ver antes? Teste 1 hora grátis, sem cadastro. Se travar, <a href="#/suporte">fale com o suporte</a> · <a href="#/termos">Termos de uso</a> · <a href="#/cancelamento">Cancelamento e reembolso</a></p></div>
+    <p>🔒 Pagamento pelo Mercado Pago. Pagou no Pix, libera sozinho em instantes, sem mandar comprovante. Renovação manual, sem cobrança automática. Quer ver antes? Teste 1 hora grátis, sem cadastro. Se travar, <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">fale no WhatsApp</a> ou <a href="#/suporte">com o suporte do site</a> · <a href="#/termos">Termos de uso</a> · <a href="#/cancelamento">Cancelamento e reembolso</a></p></div>
     <div class="checkout-grid">
     <div class="panel"><h3>Como você quer pagar?</h3>
       ${user ? `<p>Conta: <b>${esc(profile?.name || user.email)}</b><br><span class="muted">${esc(user.email)}</span></p>
@@ -6394,7 +6402,7 @@ async function pageCliente() {
     : `<div class="panel settings-panel" style="margin-top:14px"><h3>Assine para liberar o catálogo</h3>
        <p class="muted">Planos a partir de R$ 9,99/mês. Enquanto isso, experimente 1 hora grátis.</p>
        <a class="btn" href="#/planos">Ver planos</a> <a class="outline" href="#/canais">Teste grátis</a></div>`}
-    <p class="fine" style="margin-top:14px">Suporte: <a href="#/suporte">fale com o Muse na aba Suporte</a> — responde na hora.</p>
+    <p class="fine" style="margin-top:14px">Suporte: <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">fale com uma pessoa no WhatsApp</a> ou <a href="#/suporte">pergunte ao Muse na aba Suporte</a>.</p>
   </section>`;
 }
 async function mountCliente() {
