@@ -3067,9 +3067,16 @@ async function handleNativeSlate(pending) {
   const box = pending.box;
   if (!remaining.length || pending.retries > 8) {
     pendingNativePlay = null;
+    // Todas as fontes eram propaganda: titulo sai do catalogo
+    // neste aparelho (dono 31/12 18:55), igual a deteccao do web.
+    if (!remaining.length)
+      markSlateHiddenTitle({ ...pending.meta,
+        id: pending.meta?.id || pending.watch?.metaId,
+        name: pending.meta?.name || pending.meta?.title
+          || pending.watch?.title }, !!pending.adult);
     if (box?.isConnected) {
       box.innerHTML = `<div class="panel"><h3>Só veio propaganda 😕</h3>
-        <p class="muted">As fontes deste título tocaram só a tela premium de poucos segundos, então pulamos todas e não fechamos o filme. Tente de novo em alguns minutos ou escolha outro título.</p></div>`;
+        <p class="muted">As fontes deste título tocaram só a tela premium de poucos segundos, então pulamos todas e não fechamos o filme. Removemos este título do catálogo por enquanto — escolha outro título.</p></div>`;
       const cine = box.closest("#addon-player");
       if (cine) cine.hidden = false;
     }
@@ -4056,7 +4063,9 @@ async function mountShowcase(kind) {
       if (query) body.innerHTML = `<div class="panel"><h3>Pesquisando “${esc(query)}”…</h3>
         <p class="muted">Resultados dos catálogos logo acima; a vitrine entra em seguida.</p></div>`;
       return; }
-    const base = (searchResults || items).filter(i => titleKidsOk(i.genres));
+    const base = (searchResults || items).filter(i => titleKidsOk(i.genres)
+      && !isSlateHiddenTitle({ id: i.id, name: i.title,
+        type: i.type === "movie" ? "movie" : "series" }));
     const filtered = sortItems(base.filter(i =>
       (genre === "Todos" || (anime ? i.genres.includes("Animação") : i.genres.includes(genre))) &&
       (!query || normTitle(i.title + " " + i.originalTitle).includes(normTitle(query)))));
@@ -4084,7 +4093,7 @@ async function mountShowcase(kind) {
     const topRated = [...base].filter(i => i.rating).sort((a, b) => b.rating - a.rating).slice(0, 14);
     const recent = [...base].filter(i => i.year).sort((a, b) => b.year - a.year).slice(0, 14);
     const genreRails = genres.slice(1, 5).map(g =>
-      rail(g, items.filter(i => i.genres.includes(g)).slice(0, 14))).join("");
+      rail(g, base.filter(i => i.genres.includes(g)).slice(0, 14))).join("");
     body.innerHTML = rail("Em alta agora", sortItems(base).slice(0, 14))
       + rail("Mais bem avaliados", topRated) + rail("Lançamentos e recentes", recent)
       + genreRails
@@ -4470,7 +4479,9 @@ async function platformTitles(platform) {
   const items = parts.flatMap(x => x.items);
   const usedAddons = parts.flatMap(x => x.usedAddons);
   // Título TMDB que também está na lista autorizada ganha o selo.
-  const merged = mergePlatformItems(items);
+  const merged = mergePlatformItems(items)
+    .filter(i => !isSlateHiddenTitle({ name: i.title,
+      type: i.type === "movie" ? "movie" : "series" }));
   merged.forEach(i => { if (!i.authorized && authorizedItem(i)) i.authorized = true; });
   return { items: merged, usedAddons };
 }
@@ -4699,6 +4710,10 @@ async function mountHome() {
   let movies = [], series = [];
   try { [movies, series] = await Promise.all([tmdbItems("movie"), tmdbItems("tv")]); }
   catch { /* home segue com hero da marca, plataformas e planos */ }
+  // So-propaganda fora dos destaques/hero da home tambem.
+  const notSlate = (i) => !isSlateHiddenTitle({ id: i.id, name: i.title,
+    type: i.type === "movie" ? "movie" : "series" });
+  movies = movies.filter(notSlate); series = series.filter(notSlate);
   if (route() !== "inicio" || !railsEl || !document.body.contains(railsEl)) return;
   if ((activeSub() || isAdmin()) && !catalog.length) {
     try { await ensureCatalog(); } catch { /* vitrine segue informativa */ } }
@@ -6229,6 +6244,81 @@ function minPlayableSec(meta, episode = null, adult = false) {
 }
 const isSlateDuration = (durSec, meta, episode = null, adult = false) =>
   durSec > 0 && durSec < minPlayableSec(meta, episode, adult);
+/* Titulo so-propaganda fora do catalogo (dono 31/12 18:55: "os que
+   tiver isso remova", print da tela "fontes vieram so com
+   propaganda"): a fonte so e conhecida ao abrir o titulo, entao ao
+   detectar que TODAS as fontes (inclusive addon lento) sao slate,
+   o titulo e escondido neste aparelho -- some das grades, busca,
+   destaques, vitrine, continuar assistindo e do +18 -- e sai da
+   tela na hora. Nao apaga nada no servidor: vale 7 dias e volta
+   sozinho pra retestar; se fonte boa aparecer antes, o play limpa
+   a marca. Adulto tem chave propria e nunca vaza pra fora do +18. */
+const SLATE_HIDDEN_KEY = "maxflix_slate_hidden_v1";
+const SLATE_HIDDEN_TTL = 7 * 24 * 60 * 60 * 1000;
+function slateHiddenMap() {
+  let map = {};
+  try { map = JSON.parse(localStorage.getItem(SLATE_HIDDEN_KEY) || "{}"); }
+  catch { map = {}; }
+  const now = Date.now();
+  let changed = false;
+  for (const k of Object.keys(map))
+    if (!(map[k] > now)) { delete map[k]; changed = true; }
+  if (changed) safeSetLocal(SLATE_HIDDEN_KEY, JSON.stringify(map));
+  return map;
+}
+function slateTitleKeys(meta, adult = false) {
+  const pre = adult ? "adulto:" : "";
+  const keys = [];
+  const type = String(meta?.type || "").toLowerCase();
+  const ids = [meta?.id, meta?.metaId, meta?.imdb_id, meta?.imdbId]
+    .filter(Boolean).map(String);
+  for (const id of ids) {
+    if (type) keys.push(`${pre}${type}:${id}`);
+    keys.push(`${pre}id:${id}`);
+  }
+  const name = normTitle(meta?.name || meta?.title || "");
+  if (name) keys.push(`${pre}nome:${name}`);
+  return keys;
+}
+function isSlateHiddenTitle(meta, type = "", adult = false) {
+  const m = type && !meta?.type ? { ...meta, type } : meta;
+  const map = slateHiddenMap();
+  return slateTitleKeys(m, adult).some(k => map[k] > Date.now());
+}
+function markSlateHiddenTitle(meta, adult = false) {
+  const keys = slateTitleKeys(meta, adult);
+  if (!keys.length) return false;
+  const map = slateHiddenMap();
+  const until = Date.now() + SLATE_HIDDEN_TTL;
+  keys.forEach(k => { map[k] = until; });
+  // Teto de tamanho: mantem os 500 mais recentes.
+  const entries = Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 500);
+  safeSetLocal(SLATE_HIDDEN_KEY, JSON.stringify(Object.fromEntries(entries)));
+  removeSlateCardsFromDom(meta, adult);
+  return true;
+}
+function unmarkSlateHiddenTitle(meta, adult = false) {
+  const map = slateHiddenMap();
+  let changed = false;
+  slateTitleKeys(meta, adult).forEach(k => {
+    if (k in map) { delete map[k]; changed = true; } });
+  if (changed) safeSetLocal(SLATE_HIDDEN_KEY, JSON.stringify(map));
+}
+/* Tira o card da tela na hora (grade/busca/destaque atras da ficha):
+   casa pelo id no data-addon-meta/data-adult-meta e pelo nome. */
+function removeSlateCardsFromDom(meta, adult = false) {
+  if (typeof document === "undefined") return;
+  const ids = [meta?.id, meta?.metaId].filter(Boolean).map(String);
+  const name = normTitle(meta?.name || meta?.title || "");
+  document.querySelectorAll("[data-addon-meta],[data-adult-meta],.show-card")
+    .forEach(el => {
+      const ref = el.dataset.addonMeta || el.dataset.adultMeta || "";
+      const refId = ref.split("|").pop();
+      const elName = normTitle(el.title || el.getAttribute("aria-label") || "");
+      if ((ids.length && ids.includes(refId)) || (name && elName === name))
+        el.remove();
+    });
+}
 function streamLangTier(st, anime = false) {
   const txt = [st.name, st.title, st.description].filter(Boolean).join(" \n ");
   const addon = String(st._addon || "");
@@ -6543,7 +6633,8 @@ function continueWatchingRail() {
   if (kidsActive()) return "";
   const items = Object.values(watchStore())
     .filter(e => resumeSeconds(e) > 0 && e.manifestUrl && e.metaId
-      && !e.adult && !isAdultText(e.title))
+      && !e.adult && !isAdultText(e.title)
+      && !isSlateHiddenTitle({ id: e.metaId, name: e.title, type: e.type }))
     .sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 14);
   if (!items.length) return "";
   const left = (e) => {
@@ -6730,10 +6821,34 @@ function playStreamCandidates(box, streams,
   if (!candidates.length) {
     const soPropaganda = (streams || []).some(st => streamSlate(st, adult));
     box.innerHTML = soPropaganda
-      ? "<p class='muted cine-player-msg'>As fontes deste título vieram só com propaganda (tela premium de poucos segundos), então não abrimos o player. Tente de novo em alguns minutos ou escolha outro título.</p>"
+      ? "<p class='muted cine-player-msg'>As fontes deste título vieram só com propaganda (tela premium de poucos segundos), então não abrimos o player. Removemos este título do catálogo por enquanto — escolha outro título.</p>"
       : "<p class='muted cine-player-msg'>Nenhuma transmissão direta autorizada para este título agora. Tente de novo em alguns minutos ou escolha outro título.</p>";
+    if (soPropaganda) {
+      // So esconde depois que o addon lento tambem respondeu e
+      // nenhuma fonte boa apareceu (dono 31/12 18:55: remover os
+      // so-propaganda do catalogo). Fonte boa tardia limpa a marca
+      // e toca, em vez de esconder titulo que tinha fonte.
+      const hideMeta = { ...meta, id: meta?.id || watch?.metaId,
+        name: meta?.name || meta?.title || watch?.title };
+      const confirm = (all) => {
+        if (streamCandidates(all || [], langOpts).length) {
+          unmarkSlateHiddenTitle(hideMeta, adult);
+          playStreamCandidates(box, all, { onPlaying, meta,
+            episode, watch, adult });
+          return;
+        }
+        if ((all || []).some(st => streamSlate(st, adult)))
+          markSlateHiddenTitle(hideMeta, adult);
+      };
+      if (moreStreams)
+        Promise.resolve(moreStreams).then(confirm).catch(() => confirm(streams));
+      else confirm(streams);
+    }
     return;
   }
+  // Fonte boa existe: titulo nao fica escondido por deteccao velha.
+  unmarkSlateHiddenTitle({ ...meta, id: meta?.id || watch?.metaId,
+    name: meta?.name || meta?.title || watch?.title }, adult);
   const native = nativePlayer();
   const nativeCandidates = candidates.filter(c =>
     detectStreamFormat(c.url, c.type) !== "embed");
@@ -7165,6 +7280,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
         try { metas = await addonMetas(a, c, q, genreExtra, signal); } catch { return; }
         metas = metas.filter(m => m.name && String(m.name).trim()
           && !isAdultMeta(m, adultAddonContext(a, manifest, c))
+          && !isSlateHiddenTitle(m, c.type)
           && titleKidsOk(m.genres)).filter(m => {
           const k = String(m.id || m.name || "").toLowerCase();
           if (!k || seenMeta.has(k)) return false; seenMeta.add(k); return true;
@@ -9067,6 +9183,7 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
       .flatMap(x => ["porno", "hentai"].map(kind => ({ ...x, kind,
         metas: x.metas.filter(m =>
           adultKindOf(x.addon, x.category, m.name, m.genres) === kind &&
+          !isSlateHiddenTitle(m, x.type, true) &&
           (!query || String(m.name || "").toLowerCase().includes(query))) })))
       .filter(x => x.metas.length &&
         (activeKind === "todos" || x.kind === activeKind));
