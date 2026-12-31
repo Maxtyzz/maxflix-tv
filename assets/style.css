@@ -620,8 +620,11 @@ body{background:#07070f}
    Cards horizontais com a identidade de cada plataforma (igual foto de
    referência), hover suave, página exclusiva premium e responsiva. */
 .platforms-section{padding-top:34px}
-.platform-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
-.platform-card{position:relative;display:flex;align-items:center;justify-content:center;
+/* v104: flex centralizado — a ultima fileira (3 de baixo) fica no
+   meio, com o mesmo tamanho dos cards de cima, sem esticar. */
+.platform-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:16px}
+.platform-card{flex:1 1 300px;max-width:calc((100% - 48px)/4);
+  position:relative;display:flex;align-items:center;justify-content:center;
   min-height:118px;border-radius:18px;border:1px solid #ffffff1a;overflow:hidden;
   text-decoration:none;transition:transform .28s ease,box-shadow .28s ease,border-color .28s ease}
 .platform-card:before{content:"";position:absolute;inset:0;
@@ -654,13 +657,17 @@ body{background:#07070f}
 .plat-overview{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
   overflow:hidden;white-space:normal!important;color:#a7a7b8;line-height:1.45;margin-top:5px}
 .discovery-badge{background:#ffffff22;color:#fff;backdrop-filter:blur(8px)}
+@media(max-width:1250px){
+  .platform-card{max-width:calc((100% - 32px)/3)}
+}
 @media(max-width:900px){
-  .platform-grid{grid-template-columns:1fr 1fr;gap:12px}
-  .platform-card{min-height:92px;border-radius:15px}
+  .platform-grid{gap:12px}
+  .platform-card{flex-basis:calc((100% - 12px)/2);
+    max-width:calc((100% - 12px)/2);min-height:92px;border-radius:15px}
   .platform-name{font-size:21px}
   .platform-go{display:none}
 }
-@media(max-width:480px){.platform-grid{grid-template-columns:1fr}}
+@media(max-width:480px){.platform-card{flex-basis:100%;max-width:100%}}
 @media(hover:none){.platform-card:hover{transform:none}}
 
 /* ===== Plataformas no layout moderno v44 (igual Filmes/Séries) =====
