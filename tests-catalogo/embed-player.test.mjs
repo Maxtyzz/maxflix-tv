@@ -92,7 +92,7 @@ test("canal TV embed sem proxy; APK embed-only cai p/ iframe", () => {
 test("tela cheia e responsivo; cache v106; pagamento intocado", () => {
   assert.match(css, /\.embed-player-frame\{position:absolute;inset:0/);
   assert.match(css, /:fullscreen \.embed-player-frame/);
-  assert.match(sw, /maxflix-v106-embed-player/);
+  assert.match(sw, /maxflix-v106-embed-player|107-overlay-apk|108-fontes-rapidas/);
   assert.match(app, /price_cents: 999/);
   assert.doesNotMatch(app, /mountEmbedPlayer[\s\S]{0,300}mercado/i);
 });

@@ -61,5 +61,5 @@ test("logo larga brilhando no centro; titulo do canto espera tocar", () => {
   assert.match(css, /\.stream-loading-logo\{width:min\(420px,78vw\)/);
   assert.match(css, /animation:logoGlow/);
   assert.match(css, /\.cine-player:has\(\[data-stream-status\]\) \.fine\{opacity:0\}/);
-  assert.match(sw, /maxflix-v101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player/);
+  assert.match(sw, /maxflix-v101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas/);
 });

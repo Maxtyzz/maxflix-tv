@@ -55,5 +55,5 @@ test("mapa pt-BR -> ingles dos addons (Animacao = Animation)", () => {
 });
 
 test("cache v97 generos filmes", () => {
-  assert.match(sw, /maxflix-(?:v9[7-9]|v10[0-6])-/);
+  assert.match(sw, /maxflix-(?:v9[7-9]|v10[0-8])-/);
 });

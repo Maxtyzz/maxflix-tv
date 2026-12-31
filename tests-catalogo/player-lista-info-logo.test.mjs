@@ -48,13 +48,16 @@ test("aba esquerda no player: abre junto, busca, CH+/CH-, voltar fecha a aba", (
   assert.match(player, /KEYCODE_DPAD_LEFT/);
   assert.match(player, /pickChannel/);
 });
-test("info canto esquerdo inferior: logo/numero/nome/programa + AO VIVO", () => {
-  assert.match(player, /buildInfoBox/);
-  assert.match(player, /Gravity\.BOTTOM \| Gravity\.START/);
-  assert.match(player, /Sem programa/);
-  assert.match(player, /AO VIVO/);
-  assert.match(player, /onVideoSizeChanged/);
-  assert.match(player, /showInfoTemporarily/);
+test("sem overlay transparente do canal sobre o video (22:40)", () => {
+  // Pedido dele: sumir a faixa enorme com logo/numero/nome/programa
+  // e o selo de qualidade/AO VIVO; fica so o video (titulo pequeno
+  // no topo por alguns segundos + lista de canais quando chamada).
+  assert.doesNotMatch(player, /buildInfoBox/);
+  assert.doesNotMatch(player, /showInfoTemporarily/);
+  assert.doesNotMatch(player, /AO VIVO/);
+  assert.doesNotMatch(player, /Sem programa/);
+  assert.match(player, /buildChannelPanel/);
+  assert.match(player, /buildLoadingBox/);
 });
 test("logo no meio brilhando enquanto carrega (nativo + web)", () => {
   assert.match(player, /buildLoadingBox/);
@@ -65,7 +68,7 @@ test("logo no meio brilhando enquanto carrega (nativo + web)", () => {
   assert.match(css, /@keyframes logoGlow/);
 });
 test("versao/cache novos", () => {
-  assert.match(manifest, /versionName="1\.2\.4"/);
-  assert.match(manifest, /versionCode="9"/);
-  assert.match(sw, /maxflix-v(81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes)|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais|100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player/);
+  assert.match(manifest, /versionName="1\.2\.5"/);
+  assert.match(manifest, /versionCode="10"/);
+  assert.match(sw, /maxflix-v(81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes)|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais|100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas/);
 });

@@ -1,8 +1,8 @@
 import test from "node:test"; import assert from "node:assert"; import fs from "node:fs";
 const read=(p)=>fs.readFileSync(new URL(p,import.meta.url),"utf8");
-test("APK 1.2.4 com a logo oficial (TV com antena), nao play estilo YouTube",()=>{
+test("APK 1.2.5 com a logo oficial (TV com antena), nao play estilo YouTube",()=>{
   const manifest=read("../apk-build-native/app/src/main/AndroidManifest.xml");
-  assert.match(manifest,/versionCode="9"/); assert.match(manifest,/versionName="1\.2\.4"/);
+  assert.match(manifest,/versionCode="10"/); assert.match(manifest,/versionName="1\.2\.5"/);
   assert.match(manifest,/android:icon="@mipmap\/ic_launcher"/);
   const adaptive=read("../apk-build-native/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml");
   assert.match(adaptive,/adaptive-icon/); assert.match(adaptive,/ic_launcher_foreground/);
@@ -14,6 +14,6 @@ test("APK 1.2.4 com a logo oficial (TV com antena), nao play estilo YouTube",()=
     assert.equal(png.readUInt32BE(16),size,dir); assert.equal(png.readUInt32BE(20),size,dir);
   }
   const app=read("../maxflix-publish/assets/app.js");
-  assert.match(app,/MaxFlix-TV-1\.2\.4\.apk/);
-  assert.match(read("../maxflix-publish/sw.js"),/maxflix-v87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais|100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player/);
+  assert.match(app,/MaxFlix-TV-1\.2\.5\.apk/);
+  assert.match(read("../maxflix-publish/sw.js"),/maxflix-v87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais|100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas/);
 });

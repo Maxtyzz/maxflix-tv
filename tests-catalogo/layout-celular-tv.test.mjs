@@ -27,7 +27,7 @@ test("pagina inicial so no site; APK abre direto na TV",()=>{
  // do APK e planos/pagamento em destaque logo abaixo do hero.
  assert.match(html,/#\/inicio/); assert.match(html,/data-route="inicio"/);
  assert.match(app,/function pageInicio/); assert.match(app,/function mountHome/);
- assert.match(app,/home-quick/); assert.match(app,/Baixar o APK v1\.2\.4/);
+ assert.match(app,/home-quick/); assert.match(app,/Baixar o APK v1\.2\.5/);
  assert.match(app,/Ver planos e pagar/); assert.match(app,/Planos e pagamento/);
  assert.match(css,/\.home-quick\{display:grid/);
  // APK (ponte nativa): sem home -- rota inicio cai na TV, menu
