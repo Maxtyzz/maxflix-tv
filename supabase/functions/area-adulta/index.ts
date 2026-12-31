@@ -38,7 +38,8 @@ function safeEq(a: string, b: string) {
 }
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method === "OPTIONS") return new Response("ok", {
+    headers: { ...cors, "x-maxflix-version": "area-adulta-20261230-2" } });
   if (req.method !== "POST") return json({ error: "method" }, 405);
   const auth = req.headers.get("Authorization") ?? "";
   const jwt = auth.replace(/^Bearer\s+/i, "").trim();
