@@ -2581,7 +2581,15 @@ function catalogSection(kind) {
 }
 // Volta do player nativo: se ele escolheu outro canal na aba esquerda,
 // toca esse canal (a entrega da fonte e pedida de novo ao servidor).
+window.MaxFlixNativeProgress = (r) => {
+  if (currentNativeWatch && r?.position_ms > 0)
+    saveWatchProgress(currentNativeWatch, r.position_ms / 1000,
+      (r.duration_ms || 0) / 1000);
+};
 window.MaxFlixNativeResult = (r) => {
+  if (currentNativeWatch && r?.position_ms > 0)
+    saveWatchProgress(currentNativeWatch, r.position_ms / 1000,
+      (r.duration_ms || 0) / 1000);
   if (r?.channel_id) { playChannelInline(r.channel_id); return; }
   // Voltou do player nativo (filme/serie/TV): fecha a caixa preta
   // "Tocando no player do app" e retorna limpo para a ficha, sem
@@ -3814,6 +3822,7 @@ function pageInicio() {
     ${member ? "" : realScreenSection()}
     ${member ? "" : howItWorksSection()}
     ${member ? "" : titleSearchSection()}
+    <div id="home-continue">${continueWatchingRail()}</div>
     <div id="home-rails"></div>
     ${platformsSection()}
     <div class="wrap home-benefits">
@@ -3842,12 +3851,12 @@ function pageInicio() {
         <div><div class="eyebrow">Aplicativo</div><h2>Baixe o APK da MaxFlix</h2>
         <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p>
         <ol class="install-steps">
-          <li>Baixe o APK aqui do site (v1.3.1 · 4,0 MB)</li>
+          <li>Baixe o APK aqui do site (v1.3.2 · 4,0 MB)</li>
           <li>Toque no arquivo e permita instalar, se o Android pedir</li>
           <li>Abra o app e escolha <b>Celular</b> ou <b>TV</b></li>
         </ol>
         <p class="fine">Não quer instalar? Assista no navegador, sem baixar nada.</p></div>
-        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.1</button>
+        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.2</button>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
       <article class="home-quick-card home-quick-windows" data-app-download>
@@ -3904,6 +3913,11 @@ async function mountHome() {
       <a class="rail-more" href="${href}">Ver tudo →</a></div>
       <div class="rail show-rail">${list.map(showcaseCard).join("")}</div>
     </div>` : "";
+  const contEl = $("#home-continue");
+  if (contEl && contEl.querySelector("[data-addon-meta]")) {
+    loadAddons().then(list => bindAddonMetaButtons(contEl, list))
+      .catch(() => {});
+  }
   railsEl.innerHTML =
     rail("Filmes em alta", "#/filmes", [...movies].sort(byPop).slice(0, 14)) +
     rail("Séries em alta", "#/series", [...series].sort(byPop).slice(0, 14));
@@ -4212,7 +4226,7 @@ function trustSection() {
         <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
         simplesmente para — sem multa e sem pegadinha.</p></article>
       <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
-        <p>APK v1.3.1 para celular/TV e programa Windows v1.0.8, os dois com
+        <p>APK v1.3.2 para celular/TV e programa Windows v1.0.9, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
         <p>Dúvida ou problema de acesso? Fale com uma pessoa no <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a>,
@@ -4297,8 +4311,8 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.3.1.apk";
-const APK_SHA256 = "0bb9d6b35ae8ec9c0780bcba01dcd4082ef1648bea5e00a815b36fe5b9615c2c";
+const APK_FILE = "MaxFlix-TV-1.3.2.apk";
+const APK_SHA256 = "9eeee797d6015bee70f078539e8e8a5fa93b8ff12ecb1a7482166d19295311b7";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -4326,9 +4340,9 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.8";
+const WIN_VERSION = "1.0.9";
 const WIN_SIZE = "132,2 MB";
-const WIN_SHA256 = "6d644de8c17e9c87ee21ba12c160bc3d5f0c52c197586d56036478430c9ce808";
+const WIN_SHA256 = "d8276913c375a5ea4ba56cefd672db2d8e7cf77bbd9d8dcd8ff6274578258077";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
@@ -4365,10 +4379,10 @@ function pageApps() {
     instalar é opcional, só pra quem prefere o app na tela inicial.</p>
     <a class="outline" href="#/cliente">Entrar na minha conta</a></div>
     <div class="steps install-grid">
-    <article><h3>Celular Android — APK v1.3.1 · 4,0 MB</h3>
+    <article><h3>Celular Android — APK v1.3.2 · 4,0 MB</h3>
     <ol class="install-steps">
       <li>Toque em <b>Baixar o APK</b> aqui do site e espere baixar</li>
-      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.1.apk</b>)</li>
+      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.2.apk</b>)</li>
       <li>Se o Android pedir permissão de “instalar apps desconhecidos”, permita:
       é o aviso normal de aplicativo baixado fora da Play Store</li>
       <li>Abra o app e escolha <b>Celular</b> (tela em pé) na primeira abertura</li>
@@ -4377,8 +4391,8 @@ function pageApps() {
     <p>Quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro,
     sem voltar ao site baixar.</p>
     <button class="btn" id="apk-btn">Baixar o APK · 4,0 MB</button>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.1.apk · versão 1.3.1 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
-    <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.1 · 4,0 MB</h3>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.2.apk · versão 1.3.2 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.2 · 4,0 MB</h3>
     <ol class="install-steps">
       <li>Na TV, abra o navegador e entre neste site, na guia <b>Download</b></li>
       <li>Baixe o APK e toque no arquivo para instalar; permita “instalar apps
@@ -4390,7 +4404,7 @@ function pageApps() {
     </ol>
     <p>Um APK só serve pro celular e pra TV: quem decide é a escolha
     <b>Celular</b> ou <b>TV</b> na primeira abertura.</p>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.1.apk · versão 1.3.1 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.2.apk · versão 1.3.2 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
     <article><h3>Windows 10/11 (PC) — v${WIN_VERSION} · ${WIN_SIZE}</h3>
     <ol class="install-steps">
       <li>Toque em <b>Baixar para Windows</b> e espere o instalador baixar</li>
@@ -4451,7 +4465,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem teste grátis de 1 hora sem cadastro: toque em Teste grátis e assista na hora. Cadastro só na hora de assinar."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador pelo navegador, a guia Download do site tem os aplicativos; dentro do app desktop/APK não precisa baixar nada. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.1) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.2) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço a partir do preço mínimo de cada plano (mensal a partir de R$ 16,65) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -5440,6 +5454,89 @@ function addonProxyUrl(stream) {
 // por MaxFlixNativeEpisodeRequest; a fonte volta por deliverEpisode,
 // sem fechar o player nem voltar pra ficha. Payload antigo (sem
 // "episode") continua tocando igual nas versoes velhas.
+/* Continuar de onde parou (31/12 13:36, pedido do dono: "sempre
+   volta do inicio" era o bug). Posicao salva por titulo/episodio
+   neste aparelho (site, APK e desktop usam a mesma pagina/ponte,
+   entao vale nos tres); periodico + pausa/fechar/trocar. Margem:
+   <30s ou faltando <60s/5% pro fim = comeca do inicio; terminou =
+   assistido, proximo episodio comeca do inicio. */
+const WATCH_KEY = "maxflix_watch_progress";
+let currentNativeWatch = null;
+let pendingResumeStream = null;
+function watchStore() {
+  try { return JSON.parse(localStorage.getItem(WATCH_KEY) || "{}"); }
+  catch { return {}; }
+}
+function watchSaveAll(store) {
+  const entries = Object.entries(store)
+    .sort((a, b) => (b[1].updated || 0) - (a[1].updated || 0)).slice(0, 60);
+  try { localStorage.setItem(WATCH_KEY, JSON.stringify(Object.fromEntries(entries))); }
+  catch {}
+}
+function resumeSeconds(entry) {
+  const pos = Number(entry?.pos) || 0, dur = Number(entry?.dur) || 0;
+  if (entry?.finished || pos < 30) return 0;
+  if (dur > 0 && (dur - pos < 60 || pos / dur > 0.95)) return 0;
+  return Math.max(0, pos - 5); // volta 5s p/ relembrar a cena
+}
+function watchEntry(watch) {
+  return watch?.key ? watchStore()[watch.key] : null;
+}
+function saveWatchProgress(watch, pos, dur) {
+  if (!watch?.key || !(pos > 0)) return;
+  const store = watchStore();
+  const finished = dur > 0 && (dur - pos < 60 || pos / dur > 0.95);
+  store[watch.key] = { ...watch, pos: Math.floor(pos),
+    dur: Math.floor(dur || store[watch.key]?.dur || 0),
+    finished, updated: Date.now() };
+  watchSaveAll(store);
+}
+function bindVideoProgress(video, watch) {
+  if (!video || !watch?.key) return;
+  const target = resumeSeconds(watchEntry(watch));
+  let sought = target <= 0, lastSave = 0;
+  const seek = () => {
+    if (sought || !video.duration || !isFinite(video.duration)) return;
+    sought = true;
+    try { video.currentTime = Math.min(target, video.duration - 10); } catch {}
+  };
+  video.addEventListener("loadedmetadata", seek);
+  video.addEventListener("canplay", seek);
+  const save = () => saveWatchProgress(watch, video.currentTime, video.duration);
+  video.addEventListener("timeupdate", () => {
+    if (Date.now() - lastSave > 5000) { lastSave = Date.now(); save(); }
+  });
+  video.addEventListener("pause", save);
+  video.addEventListener("ended", () => {
+    saveWatchProgress(watch, video.duration || video.currentTime,
+      video.duration);
+  });
+  const onHide = () => { if (document.hidden) save(); };
+  document.addEventListener("visibilitychange", onHide);
+  window.addEventListener("pagehide", save);
+}
+function continueWatchingRail() {
+  const items = Object.values(watchStore())
+    .filter(e => resumeSeconds(e) > 0 && e.manifestUrl && e.metaId)
+    .sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 14);
+  if (!items.length) return "";
+  const left = (e) => {
+    const m = Math.max(1, Math.round(((e.dur || 0) - e.pos) / 60));
+    return e.dur ? `Faltam ${m} min` : "Continuar";
+  };
+  return `<div class="wrap home-rail"><div class="rail-head">
+    <h2>Continuar assistindo</h2></div><div class="rail show-rail">
+    ${items.map(e => `<button class="poster" title="${esc(e.title || "")}"
+      data-addon-meta="${esc(e.manifestUrl)}|${esc(e.type || "movie")}|${esc(e.metaId)}"
+      data-resume-stream="${esc(e.streamId || e.metaId)}">
+      <div class="poster-art">${e.poster
+        ? `<img src="${esc(e.poster)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
+        : `<span>${esc(e.title || "")}</span>`}</div>
+      <div class="poster-meta"><b>${esc(e.title || "Sem título")}</b>
+      <small>${esc(e.label || "")} ${left(e)}</small></div>
+      <span class="watch-bar"><i style="width:${e.dur ? Math.min(100, e.pos / e.dur * 100) : 0}%"></i></span>
+    </button>`).join("")}</div></div>`;
+}
 let nativeEpisodeContext = null;
 let nativeEpisodeSeq = 0;
 const epLabel = (v) => v
@@ -5468,13 +5565,14 @@ function episodePayloadInfo(ctx, currentId) {
     has_next: !!next, has_prev: !!prev,
     next_label: epLabel(next), prev_label: epLabel(prev) };
 }
-function buildAddonNativePayload(candidates, meta, episode) {
+function buildAddonNativePayload(candidates, meta, episode, watch = null) {
   const logos = streamLoadingLogos(meta);
   const epTxt = episode?.label ? " · " + episode.label : "";
   return {
     title: cleanPlayerTitle((meta?.title || meta?.name
       || candidates[0]?.title || candidates[0]?.name) + epTxt),
     live: false,
+    start_position_ms: Math.round(resumeSeconds(watchEntry(watch)) * 1000),
     episode: episode || null,
     info: { logo_url: logos[0] || "", logo_urls: logos,
       category: [meta?.type === "series" ? "Série" : "Filme",
@@ -5512,7 +5610,13 @@ window.MaxFlixNativeEpisodeRequest = async (direction) => {
     if (!candidates.length) throw new Error("sem_fonte_episodio");
     ctx.currentId = target.id;
     const episode = episodePayloadInfo(ctx, target.id);
-    const payload = buildAddonNativePayload(candidates, ctx.meta, episode);
+    const watch = { key: `${ctx.meta?.type || "series"}:${ctx.meta?.id || ""}:${target.id}`,
+      title: ctx.meta?.name || "", label: episode?.label || "",
+      poster: ctx.meta?.poster || "", type: ctx.meta?.type || "series",
+      metaId: ctx.meta?.id || "", streamId: String(target.id),
+      manifestUrl: ctx.manifestUrl || "" };
+    currentNativeWatch = watch;
+    const payload = buildAddonNativePayload(candidates, ctx.meta, episode, watch);
     if (bridge?.deliverEpisode) bridge.deliverEpisode(JSON.stringify(payload));
     else bridge?.play(JSON.stringify(payload));
     // Pre-busca o seguinte: avancar de novo nao espera o addon.
@@ -5525,7 +5629,7 @@ window.MaxFlixNativeEpisodeRequest = async (direction) => {
   }
 };
 function playStreamCandidates(box, streams,
-    { onPlaying, meta = null, moreStreams = null, episode = null } = {}) {
+    { onPlaying, meta = null, moreStreams = null, episode = null, watch = null } = {}) {
   const candidates = streamCandidates(streams);
   // Addon lento que responde depois do play ja ter comecado: fonte dele
   // entra no fim da fila de reserva, sem reiniciar o que esta tocando.
@@ -5543,8 +5647,9 @@ function playStreamCandidates(box, streams,
   const nativeCandidates = candidates.filter(c =>
     detectStreamFormat(c.url, c.type) !== "embed");
   if (native && nativeCandidates.length) {
+    currentNativeWatch = watch;
     native.play(JSON.stringify(
-      buildAddonNativePayload(nativeCandidates, meta, episode)));
+      buildAddonNativePayload(nativeCandidates, meta, episode, watch)));
     box.innerHTML = "<p class='muted'>Tocando no player do app… volte para escolher outro título.</p>";
     onPlaying?.();
     return;
@@ -5587,7 +5692,7 @@ function playStreamCandidates(box, streams,
         ? await Promise.resolve(moreStreams).catch(() => streams)
         : streams;
       playStreamCandidates(box, todas.length ? todas : streams,
-        { onPlaying, meta });
+        { onPlaying, meta, episode, watch });
     };
   };
   const attempt = () => {
@@ -5618,6 +5723,7 @@ function playStreamCandidates(box, streams,
       ${streamLoadingHTML(meta, stream.title || stream.name)}
       <button class="outline small fs-toggle" data-stream-fs aria-label="Tela cheia / diminuir tela">⛶ Tela cheia</button>`;
     const v = box.querySelector("video");
+    bindVideoProgress(v, watch);
     const isEmbed = detectStreamFormat(stream.url, stream.type) === "embed";
     if (!isEmbed) mountSeekBar(v); // embed: controles do fornecedor
     const status = box.querySelector("[data-stream-status]");
@@ -5896,6 +6002,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
 }
 function bindAddonMetaButtons(rails, addons) {
   rails.querySelectorAll("[data-addon-meta]").forEach(b => b.onclick = async () => {
+    pendingResumeStream = b.dataset.resumeStream || null;
     const [manifestUrl, mtype, id] = b.dataset.addonMeta.split("|");
     const a = addons.find(x => x.manifestUrl === manifestUrl); if (!a) return;
     openModal(`<div class="panel"><h3>Carregando detalhes…</h3></div>`);
@@ -6090,6 +6197,12 @@ function bindAddonMetaButtons(rails, addons) {
           btn.addEventListener("focus", warm);
         });
       }
+      if (pendingResumeStream) {
+        const targetBtn = [...document.querySelectorAll("[data-addon-stream]")]
+          .find(x => x.dataset.addonStream === pendingResumeStream && !x.disabled);
+        pendingResumeStream = null;
+        if (targetBtn) setTimeout(() => targetBtn.click(), 50);
+      }
       document.querySelectorAll("[data-addon-stream]").forEach(btn => btn.onclick = async () => {
         const box = $("#addon-player-body");
         cinePlayer.hidden = false;
@@ -6105,12 +6218,18 @@ function bindAddonMetaButtons(rails, addons) {
           // filme sem videos = sem botoes de episodio, so voltar.
           nativeEpisodeContext = videos.length ? {
             meta: { ...m, type: mtype }, videos: orderedEpisodes(videos),
-            currentId: btn.dataset.addonStream, fetchStreams } : null;
+            currentId: btn.dataset.addonStream, fetchStreams,
+            manifestUrl: a.manifestUrl } : null;
           const episode = episodePayloadInfo(nativeEpisodeContext,
             btn.dataset.addonStream);
           if (streams.length) playStreamCandidates(box, streams,
             { meta: { ...m, type: mtype }, moreStreams: streams.more || null,
-              episode });
+              episode,
+              watch: { key: `${mtype}:${m.id || id}:${btn.dataset.addonStream}`,
+                title: m.name || "", label: episode?.label || "",
+                poster: m.poster || "", type: mtype, metaId: m.id || id,
+                streamId: btn.dataset.addonStream,
+                manifestUrl: a.manifestUrl } });
           else box.innerHTML = `<p class="muted cine-player-msg">Este título ainda não está nos addons autorizados da MAXFLIX TV.</p>`;
         } catch (e) { box.innerHTML = `<p class="muted cine-player-msg">Falha: ${esc(e.message)}</p>`; }
       });
