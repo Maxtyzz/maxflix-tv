@@ -5330,12 +5330,22 @@ async function openAdultPinModal(onUnlocked) {
     <h3>🔒 Canais adultos</h3><p class="muted">Conferindo seu acesso…</p></div>`);
   let st;
   try { st = await fn("area-adulta", { action: "status" }); }
-  catch {
-    openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
-      <h3>Senha +18 indisponível agora</h3>
-      <p class="muted">Não consegui falar com o servidor da senha. Os canais
-      adultos continuam bloqueados; tente de novo em instantes.</p></div>`);
-    return;
+  catch (e1) {
+    // Sessao velha no aparelho (APK aberto ha horas) devolve 401: renova
+    // o login uma vez e tenta de novo antes de declarar indisponivel.
+    try {
+      await supa.auth.refreshSession();
+      st = await fn("area-adulta", { action: "status" });
+    } catch (e2) {
+      openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
+        <h3>Senha +18 indisponível agora</h3>
+        <p class="muted">Não consegui falar com o servidor da senha. Os canais
+        adultos continuam bloqueados.</p>
+        <p class="muted">Motivo: ${esc(e2?.message || e1?.message || "sem resposta")}</p>
+        <button class="btn" id="adult-pin-retry">Tentar de novo</button></div>`);
+      $("#adult-pin-retry").onclick = () => openAdultPinModal(onUnlocked);
+      return;
+    }
   }
   if (!st.entitled) {
     openModal(`<div class="panel adult-gate"><div class="adult-badge">+18</div>
