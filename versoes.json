@@ -1,24 +1,24 @@
 {
   "atualizado_em": "2026-12-31",
   "apk": {
-    "version": "1.3.2",
-    "version_code": 17,
-    "file": "MaxFlix-TV-1.3.2.apk",
-    "size": 3968853,
-    "sha256": "9eeee797d6015bee70f078539e8e8a5fa93b8ff12ecb1a7482166d19295311b7",
-    "notes": "Continuar de onde parou: filme e episodio voltam da posicao salva.",
+    "version": "1.3.3",
+    "version_code": 18,
+    "file": "MaxFlix-TV-1.3.3.apk",
+    "size": 3972949,
+    "sha256": "c6d576e3383ecb9e134134804d121127aa84baa21fba8264a24f2b2dca791e9f",
+    "notes": "Filme/serie so em portugues (dublado/legendado PT-BR), anime com legenda PT, 1080p leve primeiro e botao Audio com idiomas.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.2.apk.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.3.apk.b64.part",
       "count": 16
     }
   },
   "windows": {
-    "version": "1.0.11",
+    "version": "1.0.12",
     "file": "MaxFlix-TV-Setup.exe",
-    "size": 132155958,
-    "sha256": "87f60d1b017f707113e41ae05770d4a2b5a1f666829e38818508c8456382f04f",
-    "notes": "Aviso de atualizacao corrigido: quadrado central aparece de verdade ao abrir.",
+    "size": 132157306,
+    "sha256": "986e2055b83ec6136954f97cbca0aa0d41f3a942e292b997c44b8e1a972eb47a",
+    "notes": "Filme/serie so em portugues, anime com legenda PT, 1080p leve primeiro e botao Audio com idiomas (PT ja selecionado).",
     "download": {
       "type": "url",
       "url": "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe"

@@ -1082,51 +1082,6 @@ async function fetchGradeDirect(kind = null) {
       : items.filter((i) => ["subscriber", "free"].includes(i.access_level));
   }
 }
-// EPG agora/a seguir (31/12 14:20): a URL antiga do globetvapp
-// morreu (404) e epg_programs ficou vazia. Fonte viva: BrazilTVEPG
-// (Claro/Vivoplay/Globo, atualizada varias vezes ao dia). A funcao
-// "epg" busca e importa no servidor; enquanto ela nao sobe, o
-// snapshot assets/epg.json (gerado da mesma fonte) segura a guia.
-// Sem dado pro canal, nada e inventado: linha fica sem programa.
-const EPG_ALIASES = { h2: "history 2", "hbo 2": "hbo2",
-  "tv cultura": "cultura", "a e latin america": "a e" };
-const epgKeyOf = (v) => { const k = normEpgKey(v); return EPG_ALIASES[k] || k; };
-let epgGuidePromise = null;
-function loadEpgGuide() {
-  if (!epgGuidePromise) epgGuidePromise = (async () => {
-    try {
-      const r = await withTimeout(fn("epg", {}), 12000, "epg_timeout");
-      if (r?.channels && Object.keys(r.channels).length) return r.channels;
-    } catch { /* funcao ainda nao publicada: snapshot abaixo */ }
-    const r = await fetch("assets/epg.json", { cache: "no-cache" });
-    if (!r.ok) throw new Error("epg_snapshot_" + r.status);
-    return (await r.json()).channels || {};
-  })().catch(() => ({}));
-  return epgGuidePromise;
-}
-async function attachEpg(items) {
-  const chans = (items || []).filter((i) => i.kind === "channel");
-  if (!chans.length) return items;
-  const guide = await withTimeout(loadEpgGuide(), 8000, "epg_timeout")
-    .catch(() => ({}));
-  if (!guide || !Object.keys(guide).length) return items;
-  for (const i of chans) {
-    if (i.epg?.length) continue;
-    const rows = [i.epg_id, i.tvg_id, i.display_name, i.name]
-      .map(epgKeyOf).map((k) => guide[k]).find((r) => r?.length);
-    if (rows) i.epg = rows.map(([title, startMin, endMin]) => ({
-      title, starts_at: new Date(startMin * 60000).toISOString(),
-      ends_at: new Date(endMin * 60000).toISOString() }));
-  }
-  return items;
-}
-const epgNowNext = (i) => {
-  const now = Date.now(), list = i?.epg || [];
-  const cur = list.find((p) => Date.parse(p.starts_at) <= now
-    && now < Date.parse(p.ends_at));
-  const next = list.find((p) => Date.parse(p.starts_at) > now);
-  return [cur || null, next || null];
-};
 async function fetchGrade(kind = null) {
   // Os DOIS caminhos em paralelo: função catalogo (accessible/EPG do
   // servidor) e grade direta (RLS). O primeiro que responder COM
@@ -1143,10 +1098,8 @@ async function fetchGrade(kind = null) {
   return new Promise((resolve) => {
     let pending = 2, done = false;
     const fail = () => { if (!done && --pending === 0) resolve([]); };
-    for (const p of [viaFn, viaDirect]) p.then(async (items) => {
-      if (items.length && !done) { done = true;
-        resolve(kind === "movie" || kind === "series" ? items
-          : await attachEpg(items)); }
+    for (const p of [viaFn, viaDirect]) p.then((items) => {
+      if (items.length && !done) { done = true; resolve(items); }
       else fail();
     }, fail);
   });
@@ -2371,7 +2324,7 @@ async function buildNativePayload(item, sources, order) {
   const cur = chans.find((c) => c.current) || {};
   const hm = (d) => { try { return new Date(d).toLocaleTimeString("pt-BR",
     { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
-  const [epgNow, epgNext] = epgNowNext(item);
+  const epgNow = (item?.epg || [])[0], epgNext = (item?.epg || [])[1];
   return {
     title: item?.display_name || cleanDisplayName(item?.name) || deliveries.find(Boolean)?.name || "MaxFlix TV",
     live: item?.kind === "channel", sources: list,
@@ -2593,7 +2546,7 @@ async function playItem(id) {
   }, 350);
 }
 const epgLine = (i) => {
-  const [now, next] = epgNowNext(i);
+  const now = (i.epg || [])[0], next = (i.epg || [])[1];
   if (!now) return "";
   const hm = (d) => new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   return `<small class="epg-line">Agora: <b>${esc(now.title)}</b> ${hm(now.starts_at)}–${hm(now.ends_at)}${next ? `<br>A seguir: ${esc(next.title)} às ${hm(next.starts_at)}` : ""}</small>`;
@@ -2809,7 +2762,7 @@ function mountCatalog(kind) {
         drawGuides(); draw(); maybeSelectFirst(); });
   }
   function rowSub(e) {
-    const now = epgNowNext(e)[0];
+    const now = (e.epg || [])[0];
     if (now) return "Agora: " + now.title;
     if (e.demo) return demoUnlimited() ? "Liberado para conhecer"
       : demoUsed(e.id) ? "Teste já usado"
@@ -3221,12 +3174,6 @@ function mountCatalog(kind) {
   }
 
   drawGuides(); draw();
-  // EPG vira com o relogio: a cada minuto a linha "Agora:" e o
-  // preview passam pro programa seguinte sem recarregar a guia.
-  const epgTimer = setInterval(() => {
-    if (!grid.isConnected) { clearInterval(epgTimer); return; }
-    if (loaded) { draw(); if (current) updateInfo(current); }
-  }, 60000);
   select(filtered[0] || demoEntries[0], false);
   // Enquanto a grade não chega, a guia mostra só a demonstração —
   // avisar que está carregando p/ não parecer que os canais sumiram.
@@ -3974,12 +3921,12 @@ function pageInicio() {
         <div><div class="eyebrow">Aplicativo</div><h2>Baixe o APK da MaxFlix</h2>
         <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p>
         <ol class="install-steps">
-          <li>Baixe o APK aqui do site (v1.3.2 · 4,0 MB)</li>
+          <li>Baixe o APK aqui do site (v1.3.3 · 4,0 MB)</li>
           <li>Toque no arquivo e permita instalar, se o Android pedir</li>
           <li>Abra o app e escolha <b>Celular</b> ou <b>TV</b></li>
         </ol>
         <p class="fine">Não quer instalar? Assista no navegador, sem baixar nada.</p></div>
-        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.2</button>
+        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.3</button>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
       <article class="home-quick-card home-quick-windows" data-app-download>
@@ -4349,7 +4296,7 @@ function trustSection() {
         <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
         simplesmente para — sem multa e sem pegadinha.</p></article>
       <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
-        <p>APK v1.3.2 para celular/TV e programa Windows v1.0.11, os dois com
+        <p>APK v1.3.3 para celular/TV e programa Windows v1.0.12, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
         <p>Dúvida ou problema de acesso? Fale com uma pessoa no <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a>,
@@ -4434,8 +4381,8 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.3.2.apk";
-const APK_SHA256 = "9eeee797d6015bee70f078539e8e8a5fa93b8ff12ecb1a7482166d19295311b7";
+const APK_FILE = "MaxFlix-TV-1.3.3.apk";
+const APK_SHA256 = "c6d576e3383ecb9e134134804d121127aa84baa21fba8264a24f2b2dca791e9f";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -4463,9 +4410,9 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.11";
+const WIN_VERSION = "1.0.12";
 const WIN_SIZE = "132,2 MB";
-const WIN_SHA256 = "87f60d1b017f707113e41ae05770d4a2b5a1f666829e38818508c8456382f04f";
+const WIN_SHA256 = "986e2055b83ec6136954f97cbca0aa0d41f3a942e292b997c44b8e1a972eb47a";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
@@ -4502,10 +4449,10 @@ function pageApps() {
     instalar é opcional, só pra quem prefere o app na tela inicial.</p>
     <a class="outline" href="#/cliente">Entrar na minha conta</a></div>
     <div class="steps install-grid">
-    <article><h3>Celular Android — APK v1.3.2 · 4,0 MB</h3>
+    <article><h3>Celular Android — APK v1.3.3 · 4,0 MB</h3>
     <ol class="install-steps">
       <li>Toque em <b>Baixar o APK</b> aqui do site e espere baixar</li>
-      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.2.apk</b>)</li>
+      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.3.apk</b>)</li>
       <li>Se o Android pedir permissão de “instalar apps desconhecidos”, permita:
       é o aviso normal de aplicativo baixado fora da Play Store</li>
       <li>Abra o app e escolha <b>Celular</b> (tela em pé) na primeira abertura</li>
@@ -4514,8 +4461,8 @@ function pageApps() {
     <p>Quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro,
     sem voltar ao site baixar.</p>
     <button class="btn" id="apk-btn">Baixar o APK · 4,0 MB</button>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.2.apk · versão 1.3.2 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
-    <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.2 · 4,0 MB</h3>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.3.apk · versão 1.3.2 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.3 · 4,0 MB</h3>
     <ol class="install-steps">
       <li>Na TV, abra o navegador e entre neste site, na guia <b>Download</b></li>
       <li>Baixe o APK e toque no arquivo para instalar; permita “instalar apps
@@ -4527,7 +4474,7 @@ function pageApps() {
     </ol>
     <p>Um APK só serve pro celular e pra TV: quem decide é a escolha
     <b>Celular</b> ou <b>TV</b> na primeira abertura.</p>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.2.apk · versão 1.3.2 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.3.apk · versão 1.3.2 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
     <article><h3>Windows 10/11 (PC) — v${WIN_VERSION} · ${WIN_SIZE}</h3>
     <ol class="install-steps">
       <li>Toque em <b>Baixar para Windows</b> e espere o instalador baixar</li>
@@ -4588,7 +4535,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem teste grátis de 1 hora sem cadastro: toque em Teste grátis e assista na hora. Cadastro só na hora de assinar."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador pelo navegador, a guia Download do site tem os aplicativos; dentro do app desktop/APK não precisa baixar nada. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.2) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.3) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço a partir do preço mínimo de cada plano (mensal a partir de R$ 16,65) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -4846,9 +4793,9 @@ async function loadAdminChannels(onProgress = null) {
   perm.forEach(r => { (adminPermsByChannel[r.material_id] ??= []).push(r); });
   return adminChannels;
 }
-const EPG_BRASIL_URL = "https://raw.githubusercontent.com/limaalef/BrazilTVEPG/main/claro.xml";
+const EPG_BRASIL_URL = "https://raw.githubusercontent.com/globetvapp/epg/refs/heads/main/Brazil/brazil1.xml";
 const normEpgKey = (v) => String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
-  .replace(/\b(hd|fhd|uhd|4k|sd|720p|1080p|2160p|h265|hevc|backup|alternativo|br|brazil|brasil)\b/g,"").replace(/[^a-z0-9]+/g," ").trim();
+  .replace(/\.br$/,"").replace(/\b(hd|fhd|uhd|4k|sd)\b/g,"").replace(/[^a-z0-9]+/g," ").trim();
 function parseXmltv(text) {
   const doc = new DOMParser().parseFromString(text, "text/xml");
   const parseDate = (v) => {
@@ -5087,7 +5034,7 @@ async function mountAdminChannels() {
       <button class="outline small">Salvar demo padrão</button></form>
     <h4>Guia de programação (EPG XMLTV)</h4>
     <form id="epg-form">
-      <label>URL do EPG XMLTV (padrão: Brasil)<input name="epg_url" type="url" value="https://raw.githubusercontent.com/limaalef/BrazilTVEPG/main/claro.xml"></label>
+      <label>URL do EPG XMLTV (padrão: Brasil)<input name="epg_url" type="url" value="https://raw.githubusercontent.com/globetvapp/epg/refs/heads/main/Brazil/brazil1.xml"></label>
       <label>Ou arquivo .xml<input type="file" name="epg_file" accept=".xml"></label>
       <button class="btn small" style="margin-top:10px">Importar EPG</button>
       <span class="muted" id="epg-status"></span></form>
@@ -6536,7 +6483,7 @@ function adminPanelHTML() {
       <label>E/ou arquivos .m3u / .json (pode selecionar vários)<input type="file" name="file" accept=".m3u,.m3u8,.json" multiple></label>
       <label>E/ou cole o conteúdo de uma lista<textarea name="list_text" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1,Canal...&#10;https://..."></textarea></label>
       <label>Fornecedor licenciado<input name="provider" maxlength="120" placeholder="Ex.: nome do fornecedor autorizado"></label>
-      <label>URL do EPG XMLTV (opcional, padrão Brasil)<input name="epg_url" type="url" value="https://raw.githubusercontent.com/limaalef/BrazilTVEPG/main/claro.xml"></label>
+      <label>URL do EPG XMLTV (opcional, padrão Brasil)<input name="epg_url" type="url" value="https://raw.githubusercontent.com/globetvapp/epg/refs/heads/main/Brazil/brazil1.xml"></label>
       <label>Acesso padrão dos canais<select name="access_level">
         <option value="subscriber">Assinante (cadeado para visitante)</option>
         <option value="free">Grátis para todos</option>
