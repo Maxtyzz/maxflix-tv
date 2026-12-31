@@ -9081,36 +9081,140 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
     });
     document.querySelectorAll("[data-adult-meta]").forEach(b => b.onclick = async () => {
       const [addonId, type, id] = b.dataset.adultMeta.split("|");
-      const meta = adultRails.flatMap(x => x.metas).find(m => String(m.id) === id) || {};
-      openModal(`<div class="show-detail show-detail-modal">
-        ${meta.poster ? `<img class="show-detail-poster" src="${esc(meta.poster)}" alt="">` : ""}
-        <div class="show-detail-body"><p class="show-watch-top"><button class="btn" id="adult-play">▶ Assistir</button></p>
-        <div class="eyebrow">+18 · autorizado</div><h2>${esc(meta.name || "Sem título")}</h2>
-        <p class="muted">${esc(meta.year || "")}${meta.rating ? " · ★ " + esc(meta.rating) : ""}${(meta.genres || []).length ? " · " + esc(meta.genres.join(", ")) : ""}</p>
-        </div>
-        ${meta.description ? `<p class="show-overview">${esc(meta.description)}</p>` : ""}
-        <div id="adult-episodes"></div>
-        <div class="show-detail-extra"><div id="adult-player"></div></div></div>`);
-      // Serie de addon da lista geral (ex.: Hentai do JAV): lista os
-      // episodios da ficha pra tocar o escolhido, nao o id da serie.
-      if (addonId.startsWith("config:") && type === "series") {
-        const a = (await loadAddons()).find(x =>
-          x.manifestUrl === addonId.slice("config:".length));
-        if (a) try {
-          const d = await addonFetch(a,
-            `/meta/series/${encodeURIComponent(id)}.json`, null, 6000);
-          const videos = (d.meta?.videos || []).filter(v => v.id);
-          const slotEp = $("#adult-episodes");
-          if (videos.length && slotEp) slotEp.innerHTML =
-            `<label class="formfield">Episódio<select id="adult-episode">` +
-            videos.map(v => `<option value="${esc(v.id)}">${esc(
-              [v.season ? "T" + v.season : "", v.episode ? "E" + v.episode : "",
-               v.title || v.name || ""].filter(Boolean).join(" · ") || v.id
-            )}</option>`).join("") + "</select></label>";
-        } catch { /* sem ficha de episodios: play tenta o id direto */ }
+      const rail = adultRails.find(x => x.addon_id === addonId &&
+        x.metas.some(m => String(m.id) === id));
+      let meta = rail?.metas.find(m => String(m.id) === id) || {};
+      // Ficha +18 igual a de serie/anime normal (dono 31/12 18:42:
+      // "os porno ta la em baixo nao ta igual as serie de animes"):
+      // mesmo cine-detail, capa a esquerda, selos, botoes, sinopse,
+      // temporadas/episodios a direita e elenco depois. Addon da
+      // lista geral: busca a ficha completa (fundo, generos, elenco,
+      // episodios) com a sessao +18 revalidada antes, como no play.
+      let videos = [];
+      if (addonId.startsWith("config:")) {
+        openModal(`<div class="panel"><h3>Carregando detalhes…</h3></div>`);
+        try {
+          await fn("area-adulta", { action: "heartbeat",
+            session_token: adultToken });
+          const a = (await loadAddons()).find(x =>
+            x.manifestUrl === addonId.slice("config:".length) &&
+            x.enabled && x.rightsConfirmed);
+          if (a) {
+            const d = await addonFetch(a,
+              `/meta/${type}/${encodeURIComponent(id)}.json`, null, 6000);
+            if (d.meta && (d.meta.name || d.meta.id)) {
+              meta = { ...meta, ...d.meta,
+                year: d.meta.releaseInfo || d.meta.year || meta.year,
+                rating: d.meta.imdbRating || meta.rating };
+              videos = (d.meta.videos || []).filter(v => v.id);
+            }
+          }
+        } catch { /* sem ficha completa: abre com o que o catalogo deu */ }
       }
-      $("#adult-play").onclick = async () => {
-        const slot = $("#adult-player");
+      const seasons = [...new Set(videos.map(v => v.season)
+        .filter(Boolean))].sort((x, y) => x - y);
+      const trailer = (meta.trailers || []).find(t => t && (t.source || t.url));
+      const trailerUrl = trailer
+        ? (trailer.url || "https://www.youtube.com/watch?v=" +
+            encodeURIComponent(trailer.source)) : "";
+      const markKey = "adulto:" + type + ":" + id;
+      const epDate = (v) => {
+        const d = v.released ? new Date(v.released) : null;
+        return d && !isNaN(d) ? d.toLocaleDateString("pt-BR",
+          { day: "numeric", month: "short", year: "numeric" }) : ""; };
+      openModal(`<div class="cine-detail cine-modal ${videos.length ? "has-episodes" : ""}">
+        ${(meta.background || meta.poster) ? `<img class="cine-bg" src="${esc(meta.background || meta.poster)}" alt="" onerror="this.remove()">` : ""}
+        <span class="cine-shade"></span>
+        <div class="cine-content">
+          ${meta.poster ? `<img class="cine-poster" src="${esc(meta.poster)}" alt="Capa de ${esc(meta.name || "")}" onerror="this.remove()">` : ""}
+          <div class="cine-info">
+            ${meta.logo ? `<img class="cine-logo" src="${esc(meta.logo)}" alt="${esc(meta.name || "")}" onerror="this.remove()">`
+              : `<h2 class="cine-title">${esc(meta.name || "Sem título")}</h2>`}
+            <p class="cine-facts">
+              ${meta.rating ? `<span class="cine-badge star">★ ${esc(meta.rating)}</span>` : ""}
+              ${meta.year ? `<span class="cine-badge">${esc(meta.year)}</span>` : ""}
+              ${meta.runtime ? `<span class="cine-badge">${esc(meta.runtime)}</span>` : ""}
+              <span class="cine-badge cert">+18</span>
+            </p>
+            ${(meta.genres || []).length ? `<p class="cine-genres">${esc(meta.genres.map(genrePt).join(" · "))}</p>` : ""}
+            <div class="cine-actions">
+              ${!videos.length
+                ? `<button class="cine-btn primary" data-adult-stream="${esc(id)}">▶ Assistir</button>` : ""}
+              ${trailerUrl ? `<a class="cine-btn" href="${esc(trailerUrl)}" target="_blank" rel="noopener">🎬 Trailer</a>` : ""}
+              <button type="button" class="cine-btn ghost ${titleMark("favs", markKey) ? "on" : ""}" data-title-fav>${titleMark("favs", markKey) ? "★ Favorito" : "☆ Favoritar"}</button>
+              <button type="button" class="cine-btn ghost ${titleMark("watched", markKey) ? "on" : ""}" data-title-watched>${titleMark("watched", markKey) ? "✓ Já vi" : "○ Já vi"}</button>
+              ${rail?.addon ? `<span class="cine-source">${esc(rail.addon)}</span>` : ""}
+            </div>
+            <p class="cine-overview" data-synopsis>${esc(meta.description || "Sinopse não informada pelo addon.")}</p>
+            ${creditLine("Direção", meta.director)}
+            ${creditLine("Roteiro", meta.writer)}
+            ${creditLine("Produção", meta.production || meta.company || meta.country)}
+          </div>
+          ${videos.length ? `<aside class="cine-episodes">
+            <input type="search" class="cine-ep-search" data-ep-search
+              placeholder="Buscar episódio..." aria-label="Buscar episódio">
+            ${(() => {
+              const epBtn = v => `<button class="episode-row" data-adult-stream="${esc(v.id)}"
+                  data-ep-name="${esc(normTitle((v.title || v.name || "") + " " + (v.episode || "")))}"
+                  ${!epPlayable(v) ? "disabled" : ""}>
+                ${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
+                  : `<span class="episode-thumb-fallback">▶</span>`}
+                <span class="episode-text"><b>${v.episode ? v.episode + ". " : ""}${esc(v.title || v.name || "Episódio")}</b>
+                <small>${esc(epDate(v))}${!epPlayable(v) ? ' <span class="upcoming-badge">EM BREVE</span>' : ""}</small></span>
+              </button>`;
+              const groups = seasons.map(sn => ({ label: `Temporada ${sn}`,
+                eps: videos.filter(v => v.season === sn)
+                  .sort((x, y) => (x.episode || 0) - (y.episode || 0)) }));
+              const extras = videos.filter(v => !v.season);
+              if (extras.length && seasons.length) groups.push({ label: "Extras", eps: extras });
+              if (!groups.length) return `<div class="episode-rows">${videos.map(epBtn).join("")}</div>`;
+              return groups.map((g, gi) => `
+                <button type="button" class="season-glass" data-season-toggle="${gi}" aria-expanded="false">
+                  <span>${esc(g.label)}</span><small>${g.eps.length} ep.</small>
+                  <span class="season-chevron" aria-hidden="true">▾</span></button>
+                <div class="season-panel" data-season-panel="${gi}" hidden>
+                  <div class="episode-rows">${g.eps.map(epBtn).join("")}</div></div>`).join("");
+            })()}
+          </aside>` : ""}
+        </div>
+        <div id="cine-cast-slot">${castSectionHtml(normalizeCast(meta))}</div>
+        <div id="adult-player" class="cine-player" hidden>
+          <button type="button" class="cine-player-back" data-cine-back
+            aria-label="Voltar para as informações">‹ Voltar</button>
+          <div id="adult-player-body" class="cine-player-body"></div>
+        </div>
+      </div>`);
+      fillSynopsisPt(document.querySelector("[data-synopsis]"), meta.description);
+      document.querySelector("[data-title-fav]")?.addEventListener("click", (e) =>
+        toggleTitleMark("favs", markKey, e.currentTarget));
+      document.querySelector("[data-title-watched]")?.addEventListener("click", (e) =>
+        toggleTitleMark("watched", markKey, e.currentTarget));
+      const epSearch = document.querySelector("[data-ep-search]");
+      if (epSearch) epSearch.oninput = () => {
+        const q = normTitle(epSearch.value);
+        document.querySelectorAll(".episode-row").forEach(row => {
+          row.style.display = !q || row.dataset.epName.includes(q) ? "" : "none"; });
+        if (q) document.querySelectorAll("[data-season-panel]").forEach(x => x.hidden = false);
+      };
+      document.querySelectorAll("[data-season-toggle]").forEach(btn => btn.onclick = () => {
+        const panel = document.querySelector(`[data-season-panel="${btn.dataset.seasonToggle}"]`);
+        const opening = panel.hidden;
+        document.querySelectorAll("[data-season-panel]").forEach(x => x.hidden = true);
+        document.querySelectorAll("[data-season-toggle]").forEach(x => {
+          x.setAttribute("aria-expanded", "false"); x.classList.remove("open"); });
+        if (opening) { panel.hidden = false;
+          btn.setAttribute("aria-expanded", "true"); btn.classList.add("open"); }
+      });
+      const cinePlayer = $("#adult-player");
+      cinePlayer.querySelector("[data-cine-back]").onclick = () => {
+        cinePlayer.querySelectorAll("video").forEach(v => {
+          try { v.pause(); v.removeAttribute("src"); v.load(); } catch {} });
+        $("#adult-player-body").innerHTML = "";
+        cinePlayer.hidden = true; };
+      document.querySelectorAll("[data-adult-stream]").forEach(btn =>
+        btn.onclick = async () => {
+        const slot = $("#adult-player-body");
+        cinePlayer.hidden = false;
         slot.innerHTML = streamLoadingHTML(meta, meta.name,
           "Buscando transmissão autorizada…");
         bindStreamLoadingLogo(slot, meta);
@@ -9125,9 +9229,9 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
               x.manifestUrl === addonId.slice("config:".length) &&
               x.enabled && x.rightsConfirmed);
             if (!a) throw new Error("addon_not_authorized");
-            const streamId = $("#adult-episode")?.value || id;
             const data = await addonFetch(a,
-              `/stream/${type}/${encodeURIComponent(streamId)}.json`, null, 8000);
+              `/stream/${type}/${encodeURIComponent(btn.dataset.adultStream)}.json`,
+              null, 8000);
             const streams = (data.streams || [])
               .filter(st => /^https:\/\//.test(String(st.url ?? "")) &&
                 !st.drm && !st.infoHash)
@@ -9143,8 +9247,8 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
           playStreamCandidates(slot, s.streams || [{ url: s.url, title: s.title }],
             { onPlaying: armAdultIdle, meta: { ...meta, type }, adult: true });
           armAdultIdle();
-        } catch { slot.innerHTML = "<p class='muted'>Transmissão autorizada indisponível agora.</p>"; }
-      };
+        } catch { slot.innerHTML = "<p class='muted cine-player-msg'>Transmissão autorizada indisponível agora.</p>"; }
+      });
     });
   };
   $("#adult-search").oninput = (e) => { query = e.target.value.toLowerCase().trim(); draw(); };
@@ -9771,7 +9875,7 @@ const remoteNav = (() => {
           ? document.activeElement : opener;
         setTimeout(() => {
           const el = [...modal.querySelectorAll(
-            ".cine-btn.primary,#adult-play,.btn,button,a[href],input")]
+            ".cine-btn.primary,[data-adult-stream],.btn,button,a[href],input")]
             .find(visible);
           if (el && (active || isTv())) { activate(); focusEl(el); }
         }, 60);
