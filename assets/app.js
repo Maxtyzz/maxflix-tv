@@ -1176,8 +1176,18 @@ function saveSourcePref(item, sourceId) {
     safeSetLocal("maxflix_source_pref", JSON.stringify(pref));
   } catch { /* preferência é só otimização */ }
 }
+// Canal de evento/PPV fora do ar responde com a tela "Stream Not on
+// Air" e atrapalha a lista com opção que não roda (ordem dele
+// 31/12/2026 14:24). PPV só aparece na grade do cliente com
+// disponibilidade ONLINE provada pela checagem periódica
+// (verificar-canais); unknown/offline fica fora, sem apagar o
+// cadastro — quando a fonte voltar, a checagem marca online e o
+// canal volta sozinho na próxima abertura da grade.
+const isPpvEventChannel = (i) => i.kind === "channel" &&
+  /\bppv\b/i.test(`${i.group_name || ""} ${i.name || ""}`);
+const ppvVisible = (i) => !isPpvEventChannel(i) || i.availability === "online";
 const buildGrade = (items) => dedupeChannels(items.filter(i =>
-  i.availability !== "offline" &&
+  i.availability !== "offline" && ppvVisible(i) &&
   !(i.import_status === "pending_authorization" && !i.rights_verified_at) &&
   i.enabled !== false));
 let channelCatalog = null, channelCatalogPromise = null;
@@ -4218,7 +4228,7 @@ function mountTitleSearch() {
       const seen = new Set();
       inList = (data || []).map(normalizeChannel).filter(i =>
         ["subscriber", "free"].includes(i.access_level) &&
-        i.availability !== "offline" && !isAdultChannel(i) &&
+        i.availability !== "offline" && ppvVisible(i) && !isAdultChannel(i) &&
         !DEMO_BLOCKED.test(i.name || ""))
         .filter(i => { const k = i.kind + "|" + normTitle(i.display_name || i.name);
           if (seen.has(k)) return false; seen.add(k); return true; })
