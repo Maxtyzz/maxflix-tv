@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- MaxFlix TV Desktop (Windows 10/11 x64): WPF + WebView2 (site oficial,
+       mesmo Supabase/login/assinatura do APK) + LibVLC embutido na janela.
+       Compila tambem no Linux (EnableWindowsTargeting) para gerar o
+       instalador sem depender de uma maquina Windows. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>false</PublishSingleFile>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>MaxFlixTV</AssemblyName>
+    <RootNamespace>MaxFlixTV.Windows</RootNamespace>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>MaxFlix TV</Product>
+    <Company>MaxFlix TV</Company>
+    <Description>MaxFlix TV para Windows — canais, filmes e series com player LibVLC</Description>
+    <ApplicationIcon>maxflix.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibVLCSharp.WPF" Version="3.10.2" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
+  </ItemGroup>
+
+</Project>

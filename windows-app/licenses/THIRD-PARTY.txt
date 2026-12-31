@@ -1,0 +1,9 @@
+MaxFlix TV Desktop usa os componentes abaixo, sem modificacao:
+
+- LibVLC 3.0.24 (VideoLAN) — LGPL v2.1 ou posterior (COPYING.LGPL.txt).
+  Codigo-fonte: https://www.videolan.org/vlc/ e https://code.videolan.org/videolan/vlc
+  As DLLs ficam em libvlc\win-x64 e podem ser substituidas por outra
+  versao compativel do LibVLC.
+- LibVLCSharp 3.10.2 — MIT. https://github.com/videolan/libvlcsharp
+- Microsoft WebView2 SDK — licenca em WebView2-LICENSE.txt.
+- .NET 8 Runtime — MIT (dotnet-LICENSE.txt).
