@@ -3714,6 +3714,7 @@ function pageInicio() {
           : `<button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
              <a class="outline glass-btn" id="home-hero-secondary" href="#/planos">Planos e pagamento</a>`}
         <a class="outline glass-btn" href="#/download">↓ Baixar o APK</a>
+        <a class="outline glass-btn" href="${WIN_URL}">↓ Baixar para Windows</a>
       </div>
       ${member ? "" : `<div class="home-price-pill">A partir de <strong>${money(chargePrice(FALLBACK_PLANS[0]))}</strong>/mês
         <span>· Pix e cartão · renovação manual, sem cobrança surpresa</span></div>`}
@@ -3727,6 +3728,14 @@ function pageInicio() {
         <div><div class="eyebrow">Aplicativo</div><h2>Baixe o APK da MaxFlix</h2>
         <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p></div>
         <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.2.5</button>
+        <a class="outline" href="#/download">Como instalar</a></div>
+      </article>
+      <article class="home-quick-card home-quick-windows">
+        <span class="home-quick-ico" aria-hidden="true">▣</span>
+        <div><div class="eyebrow">Aplicativo Windows</div><h2>Baixe a MaxFlix para PC</h2>
+        <p>Windows 10/11 v${WIN_VERSION} com player nativo: toca canal, filme e série direto do
+        computador, igual ao APK. Mesma conta do site — quem já assina não paga de novo.</p></div>
+        <div class="home-quick-actions"><a class="btn" href="${WIN_URL}">Baixar para Windows · ${WIN_SIZE}</a>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
       <article class="home-quick-card home-quick-pay">
@@ -3764,7 +3773,8 @@ function pageInicio() {
       <div class="hero-actions" style="justify-content:center">
         <button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
         <a class="outline glass-btn" href="#/planos">Planos e pagamento</a>
-        <a class="outline glass-btn" href="#/download">↓ Baixar o APK</a></div>
+        <a class="outline glass-btn" href="#/download">↓ Baixar o APK</a>
+        <a class="outline glass-btn" href="${WIN_URL}">↓ Baixar para Windows</a></div>
     </div></div>`}
     <div class="wrap">${tmdbAttribution()}</div>
   </div></section>`;
