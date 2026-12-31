@@ -5279,7 +5279,7 @@ const SUPPORT_LOCAL = [
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador pelo navegador, a guia Download do site tem os aplicativos; dentro do app desktop/APK não precisa baixar nada. Persistindo, me diga canal e aparelho."],
   [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.4) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
-  [["revend","comissao"], "Na aba Revendedores: você define seu preço a partir do preço mínimo de cada plano (mensal a partir de R$ 16,65) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
+  [["revend","comissao"], "Na aba Revendedores: você define seu preço a partir do preço mínimo de cada plano (mensal a partir de R$ 16,65) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro aprovado na hora, sem esperar admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
   [["whatsapp","humano","atendente","pessoa","telefone","falar com alguem"], "Para falar com uma pessoa, toque no botão verde Falar no WhatsApp aqui em cima desta página. A mensagem já vai pronta; é só enviar e contar o problema."],
   [["ola","oi","bom dia","boa tarde","boa noite"], "Olá! Sou o Muse, do suporte da MAXFLIX TV. Ajudo com planos, Pix, cartão, teste grátis, login e canal que não toca. Qual a dúvida?"],
@@ -5384,7 +5384,7 @@ function pageRevendedores() {
     vira <b>cliente MaxFlix</b> — conta e assinatura no nome dele, sem você precisar guardar senha de ninguém.</p></div>
     ${resellerGuideTable()}
     <div class="steps" style="margin-top:26px">
-    <article><span class="step-icon">01</span><h3>Cadastre-se</h3><p>Escolha seu código e sua chave Pix. O admin aprova seu cadastro.</p></article>
+    <article><span class="step-icon">01</span><h3>Cadastre-se</h3><p>Escolha seu código e sua chave Pix. Cadastro aprovado na hora: seu link já vale.</p></article>
     <article><span class="step-icon">02</span><h3>Defina seu preço e divulgue</h3><p>No seu painel você coloca o preço que quiser a partir do preço mínimo de cada plano. Seu link fica assim: site/?ref=seucodigo e o cliente paga o seu preço.</p></article>
     <article><span class="step-icon">03</span><h3>Receba seus 40%</h3><p>Cada venda aprovada pelo seu link registra 40% do valor como seu saldo a receber (60% é da MaxFlix); repasse no Pix todo último dia do mês.</p></article></div>
     <p class="center" style="margin-top:30px"><button class="btn" id="btn-reseller-page">Quero ser revendedor</button>
@@ -8399,11 +8399,11 @@ async function mountRevendedor() {
       Você define seu preço a partir do preço mínimo de cada plano (mensal R$ 16,65) e fica com 40% de cada venda pelo seu link (60% MaxFlix).</p>
       <form id="reseller-form"><label>Seu código<input name="code" required pattern="[a-z0-9-]{3,30}" placeholder="ex.: joao-vendas"></label>
       <label>Chave Pix para repasse do lucro<input name="pix_key" required maxlength="120"></label>
-      <button class="btn auth-submit">Pedir cadastro</button></form>`;
+      <button class="btn auth-submit">Criar meu link de revendedor</button></form>`;
     $("#reseller-form").onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target);
       const { error } = await supa.from("resellers").insert({ user_id: user.id,
         code: String(f.get("code")).toLowerCase(), pix_key: f.get("pix_key") });
-      toast(error ? "Código já usado ou inválido." : "Pedido enviado. Aguarde aprovação do admin.");
+      toast(error ? "Código já usado ou inválido." : "Cadastro aprovado! Seu link já vale, é só divulgar.");
       if (!error) mountRevendedor(); };
     return;
   }
@@ -8415,7 +8415,7 @@ async function mountRevendedor() {
   const paidOut = list.filter(x => x.commission_status === "paid")
     .reduce((a, x) => a + x.commission_cents, 0);
   const link = location.origin + location.pathname + "?ref=" + r.code;
-  box.innerHTML = `<h3>Seu painel</h3><p>Status: <b>${esc(r.status)}</b>${r.status !== "approved" ? " — aguardando aprovação do admin para o link valer" : ""}</p>
+  box.innerHTML = `<h3>Seu painel</h3><p>Status: <b>${esc(r.status)}</b>${r.status === "approved" ? " — aprovado, seu link já vale" : r.status === "suspended" ? " — suspenso pelo admin, link pausado" : " — aguardando aprovação do admin para o link valer"}</p>
     <p>Seu link de venda:<br><b>${esc(link)}</b></p>
     <button class="outline" id="copy-link">Copiar link</button>
     <div class="summary-row"><span>Saldo de lucro a receber (repasse Pix)</span><b>${money(pending)}</b></div>
