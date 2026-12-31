@@ -229,6 +229,11 @@ function destroyUniversalEngine() {
 /* Controles universais: qualidade / audio / legenda / tela cheia,
    alimentados pelo motor que estiver tocando. So aparecem opcoes
    que a fonte realmente tem (>1 qualidade/audio, legenda presente). */
+function trackName(t, i) {
+  const clean = (v) => { const s = String(v || "").trim();
+    return s && !/undefined|null/i.test(s) ? s : ""; };
+  return clean(t?.name) || clean(t?.lang) || String(i + 1);
+}
 function mountUniversalControls(video, api) {
   const wrap = video.closest(".player-wrap") || video.parentElement;
   if (!wrap || !api) return;
@@ -1385,11 +1390,11 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
             quality: () => inst.autoLevelEnabled ? -1 : inst.currentLevel,
             setQuality: (v) => { inst.currentLevel = v; },
             audios: () => (inst.audioTracks || []).map((t, i) =>
-              ({ value: i, label: "Áudio: " + (t.name || t.lang || i + 1) })),
+              ({ value: i, label: "Áudio: " + trackName(t, i) })),
             audio: () => inst.audioTrack,
             setAudio: (v) => { inst.audioTrack = Number(v); },
             subtitles: () => (inst.subtitleTracks || []).map((t, i) =>
-              ({ value: i, label: "Legenda: " + (t.name || t.lang || i + 1) })),
+              ({ value: i, label: "Legenda: " + trackName(t, i) })),
             subtitle: () => inst.subtitleTrack >= 0 ? inst.subtitleTrack : "",
             setSubtitle: (v) => { inst.subtitleTrack = v === "" ? -1 : Number(v);
               inst.subtitleDisplay = v !== ""; },
@@ -1474,12 +1479,14 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
               if (track) player.selectVariantTrack(track, true);
             },
             audios: () => (player.getAudioLanguages?.() || [])
-              .map(l => ({ value: l, label: "Áudio: " + l })),
+              .map(l => ({ value: l,
+                label: "Áudio: " + (l === "und" ? "padrão" : l) })),
             audio: () => player.getVariantTracks?.()
               .find(t => t.active)?.language || "",
             setAudio: (v) => player.selectAudioLanguage?.(v),
             subtitles: () => (player.getTextLanguages?.() || [])
-              .map(l => ({ value: l, label: "Legenda: " + l })),
+              .map(l => ({ value: l,
+                label: "Legenda: " + (l === "und" ? "padrão" : l) })),
             subtitle: () => player.isTextTrackVisible?.()
               ? (player.getTextTracks?.().find(t => t.active)?.language || "") : "",
             setSubtitle: (v) => {
