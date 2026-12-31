@@ -93,7 +93,10 @@ Deno.serve(async (req) => {
     // O prazo vale so ate os cabecalhos: AbortSignal.timeout matava o
     // corpo no meio (stream .ts ao vivo morria com 8s de transmissao).
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), u ? 30000 : 12000);
+    // TV rapido (30/12 22:45): playlist do fornecedor tem 6s p/
+    // responder (no APK direto e <2s); 12s x 2 UAs segurava o play
+    // do PC "conferindo" ate declarar indisponivel.
+    const timer = setTimeout(() => ctrl.abort(), u ? 20000 : 6000);
     try {
       const r = await fetch(url, { headers, redirect: "follow",
         signal: ctrl.signal });
@@ -105,7 +108,9 @@ Deno.serve(async (req) => {
     let r = await fetchOnce(url, uaParam || browserUA);
     // Bloqueio por UA/IP (403/429/5xx) ou rede: uma segunda chance com
     // UA de player antes de declarar o fornecedor fora do ar.
-    if (!r || [401, 403, 429].includes(r.status) || r.status >= 500) {
+    // Segunda chance so em bloqueio rapido (401/403/429): timeout/
+    // 5xx repetindo com outro UA so dobrava a espera do cliente.
+    if (r && [401, 403, 429].includes(r.status)) {
       try { await r?.body?.cancel(); } catch { /* descarta */ }
       const retry = await fetchOnce(url, uaParam ? browserUA : playerUA);
       if (retry && (!r || retry.ok || retry.status < r.status)) r = retry;

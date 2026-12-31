@@ -37,5 +37,5 @@ test("trava do canal confere admin/assinante na hora", () => {
 });
 
 test("cache novo da vitalicia", () => {
-  assert.match(sw, /maxflix-(?:v9[3-9]|v10[0-8])-/);
+  assert.match(sw, /maxflix-(?:v9[3-9]|v10[0-9])-/);
 });

@@ -15,9 +15,9 @@ test("sem sondagem, uma rota por vez; rota provada entra primeiro", () => {
   assert.match(app, /attachPlayer\(video, firstUrl, d\.type, fallbackUrl/);
 });
 test("prazo por rota maior que a espera da playlist no proxy", () => {
-  assert.match(app, /timeoutMs: sources\.length > 1 \? 20000 : 30000/);
+  assert.match(app, /sources\.length > 1 \? 12000 : 16000[\s\S]{0,80}sources\.length > 1 \? 20000 : 30000/);
   assert.match(app, /armDeadline\(budget, \(\) => nextEngine/);
-  assert.match(proxy, /setTimeout\(\(\) => ctrl\.abort\(\), u \? 30000 : 12000\)/);
+  assert.match(proxy, /setTimeout\(\(\) => ctrl\.abort\(\), u \? 20000 : 6000\)/);
 });
 test("entrega sempre manda proxy_url e proxy assina segmento de CDN", () => {
   assert.match(entregar, /proxy_url: proxyUrl/);

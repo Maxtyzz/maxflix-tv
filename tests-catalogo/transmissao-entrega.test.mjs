@@ -33,8 +33,8 @@ test("proxy pede .m3u8 antes de abrir o .ts", () => {
   function bundleProxy() { return proxyBundle; }
 });
 test("prazo do player cabe a entrega do proxy", () => {
-  assert.match(app, /manifestLoadingTimeOut: 8000/);
-  assert.match(app, /timeoutMs: sources\.length > 1 \? 20000 : 30000/);
+  assert.match(app, /manifestLoadingTimeOut: opts\.live \? 6000 : 8000/);
+  assert.match(app, /sources\.length > 1 \? 12000 : 16000[\s\S]{0,80}sources\.length > 1 \? 20000 : 30000/);
 });
 test(".ts e canal sem extensao tocam como HLS, nao no nativo", () => {
   for (const src of [entregar, entregarBundle]) {
@@ -60,5 +60,5 @@ test("proxy pede como navegador/player e nao corta o corpo", () => {
   }
 });
 test("cache novo p/ entrega atualizar", () => {
-  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo|77-troca-canal-direto|79-imagens-nomes|80-inicio-site|81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais|100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas/);
+  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo|77-troca-canal-direto|79-imagens-nomes|80-inicio-site|81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais|100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido/);
 });

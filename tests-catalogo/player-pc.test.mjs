@@ -54,7 +54,7 @@ test("site: proxy assinado de reserva, HTTP entra, headers vao primeiro", () => 
   assert.match(app, /needsProxyFirst/);
   assert.match(app, /startAttach\(stream\.url, proxyPromise, useExt\)/);
   assert.match(app, /\.filter\(st => \/\^https\?:\\\/\\\//);
-  assert.match(sw, /maxflix-v105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas/);
+  assert.match(sw, /maxflix-v105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido/);
 });
 
 test("servidor: so admin/assinante recebe proxy; token amarra a fonte", () => {
