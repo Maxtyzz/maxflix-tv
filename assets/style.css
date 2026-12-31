@@ -1630,3 +1630,45 @@ html.remote-nav .game-card:focus-within{transform:scale(1.05)}
   border:1px solid rgba(255,70,70,.55);color:#ff8a8a;background:rgba(60,8,12,.55);
   text-decoration:none}
 .adult-chip:hover{background:rgba(120,12,20,.7);color:#fff}
+
+/* Ficha no celular (dono 31/12 17:29, Spider-Man/Harry Potter no
+   Android): botoes em fileira reta na horizontal e texto da esquerda
+   pra direita na largura toda, sem espremer na coluna da direita.
+   So celular (<=640px); desktop aprovado nao muda. */
+@media(max-width:640px){
+  dialog:has(.cine-modal){width:calc(100% - 16px)}
+  .cine-shade{background:
+    linear-gradient(180deg,#07070f8c 0%,#07070fd9 34%,#07070ff7 62%,#07070f 100%)}
+  .cine-content,.cine-detail.has-episodes .cine-content,
+  .cine-content:not(:has(.cine-poster)),
+  .cine-detail.has-episodes .cine-content:not(:has(.cine-poster)){
+    grid-template-columns:96px minmax(0,1fr);column-gap:14px;row-gap:9px;
+    padding:16px;align-content:start}
+  .cine-modal .cine-content{min-height:0}
+  .cine-info{display:contents}
+  .cine-content>*,.cine-info>*{grid-column:1/-1;min-width:0}
+  .cine-poster,.cine-detail.has-episodes .cine-poster{
+    grid-column:1;grid-row:1/span 3;width:96px;align-self:start;border-radius:12px}
+  .cine-content:not(:has(.cine-poster))>*,.cine-content:not(:has(.cine-poster)) .cine-info>*{grid-column:1/-1}
+  .cine-logo,.cine-title,.cine-facts,.cine-genres,
+  .cine-content .eyebrow,.cine-original{grid-column:2}
+  .cine-logo{max-width:100%;max-height:56px;margin:2px 0 0}
+  .cine-title{font-size:24px;margin:2px 0 0}
+  .cine-facts{gap:6px;margin:0}
+  .cine-badge{padding:3px 8px;font-size:13px}
+  .cine-genres{font-size:14px;margin:0}
+  /* fileira reta: Assistir, Trailer, Favoritar e Ja vi lado a lado */
+  .cine-actions{flex-wrap:nowrap;gap:6px;width:100%;margin:8px 0 2px}
+  .cine-btn{flex:1 1 0;min-width:0;justify-content:center;gap:4px;
+    padding:11px 2px;font-size:clamp(11px,3.4vw,13px);white-space:nowrap}
+  .cine-btn.primary{flex-grow:1.2}
+  .cine-source{display:none}
+  /* texto na largura toda, da esquerda pra direita */
+  .cine-overview{max-width:none;text-align:left;font-size:15px;line-height:1.55;
+    margin:6px 0 4px;display:block;-webkit-line-clamp:unset;overflow:visible}
+  .cine-credit{text-align:left;font-size:14px;line-height:1.5;margin:3px 0}
+  .cine-content .muted,.cine-content .fine{text-align:left}
+  .cine-detail.has-episodes .cine-episodes{grid-column:1/-1;width:100%;
+    max-height:52dvh;margin-top:6px}
+  .cine-cast{padding:16px 16px 22px}
+}
