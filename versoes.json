@@ -1,24 +1,24 @@
 {
   "atualizado_em": "2026-12-31",
   "apk": {
-    "version": "1.3.3",
-    "version_code": 18,
-    "file": "MaxFlix-TV-1.3.3.apk",
+    "version": "1.3.4",
+    "version_code": 19,
+    "file": "MaxFlix-TV-1.3.4.apk",
     "size": 3972949,
-    "sha256": "c6d576e3383ecb9e134134804d121127aa84baa21fba8264a24f2b2dca791e9f",
-    "notes": "Filme/serie so em portugues (dublado/legendado PT-BR), anime com legenda PT, 1080p leve primeiro e botao Audio com idiomas.",
+    "sha256": "07749448d652d52ff4e6a4401b002826080eb19e381b75c8cfb938ee12091c76",
+    "notes": "Controle da TV 100%: setas, OK, voltar, menu e busca em tudo, foco bem visivel, sem mouse/toque.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.3.apk.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.4.apk.b64.part",
       "count": 16
     }
   },
   "windows": {
-    "version": "1.0.14",
+    "version": "1.0.15",
     "file": "MaxFlix-TV-Setup.exe",
-    "size": 132158573,
-    "sha256": "ba980b6ec52de623b0e5e6aec0eb662acbfeded55119d2ef4d7d49013014a9d7",
-    "notes": "Tela cheia no canto direito da barra do player, depois do Ajuda; memoria estavel e recuperacao automatica.",
+    "size": 132158599,
+    "sha256": "2b7197c2fa58177cb097d622a92d4ebf32c5054e2034c9bf368a387eecfe76fa",
+    "notes": "Aviso de atualizacao confere de 15 em 15 minutos e ao voltar pro app; tela cheia no canto direito.",
     "download": {
       "type": "url",
       "url": "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe"
