@@ -3998,11 +3998,41 @@ function linkEpisodes(videos) {
       ...(v.altIds || []).map(String)])] }));
   const mergeInto = (keep, drop) => {
     keep.altIds = [...new Set([...keep.altIds, ...drop.altIds])];
+    // Titulo diferente = episodio diferente: nao herda foto/data dele.
+    const sameEp = !epTitleKey(keep) || !epTitleKey(drop)
+      || epTitleKey(keep) === epTitleKey(drop);
     if (!epTitleKey(keep) && epTitleKey(drop)) keep.title = drop.title || drop.name;
-    if (!keep.thumbnail && drop.thumbnail) keep.thumbnail = drop.thumbnail;
-    if (!keep.released && drop.released) keep.released = drop.released;
+    if (sameEp && !keep.thumbnail && drop.thumbnail) keep.thumbnail = drop.thumbnail;
+    if (sameEp && !keep.released && drop.released) keep.released = drop.released;
     return keep;
   };
+  /* Mesmo T:E vindo de fichas diferentes deduplica ANTES das
+     fusoes (dono 31/12 16:24: Tokyo Revengers T4 com episodios da
+     T1 e a T4 de verdade faltando). Sem isso, a contagem da
+     numeracao absoluta quebrava e, no empate, o episodio errado
+     (titulo repetido de outra temporada) ganhava do certo.
+     Titulo que so existe nesta temporada ganha do repetido. */
+  {
+    const titleSeasons = new Map();
+    for (const v of list) { const k = epTitleKey(v); if (!k) continue;
+      if (!titleSeasons.has(k)) titleSeasons.set(k, new Set());
+      titleSeasons.get(k).add(v.season || 0); }
+    const scoreEp = (v) => { const k = epTitleKey(v);
+      return (k && titleSeasons.get(k).size === 1 ? 4 : 0)
+        + (k ? 2 : 0) + (v.thumbnail ? 1 : 0) + (v.released ? 1 : 0)
+        + (new RegExp(":" + (v.season || 0) + ":" + (v.episode || 0) + "$")
+            .test(String(v.id)) ? 2 : 0); };
+    const byTE = new Map();
+    for (const v of list) {
+      const k = (v.season || 0) + ":" + (v.episode || 0) + ":"
+        + ((v.season || v.episode) ? "" : String(v.id));
+      const old = byTE.get(k);
+      if (!old) { byTE.set(k, v); continue; }
+      if (scoreEp(v) > scoreEp(old)) { mergeInto(v, old); byTE.set(k, v); }
+      else mergeInto(old, v);
+    }
+    list = [...byTE.values()];
+  }
   // Temporada repetida: titulos iguais nos mesmos episodios.
   const seasonsOf = () => [...new Set(list.map(v => v.season || 0))]
     .filter(x => x >= 1).sort((a, b) => a - b);
