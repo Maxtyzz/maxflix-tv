@@ -1187,3 +1187,70 @@ img{content-visibility:auto}
   .tv-controls{padding:7px 12px}
   .tv-controls button{min-height:42px}
 }
+
+/* ===== v119: interface moderna (31/12 00:28) =====
+   Polimento inspirado em padroes de layout de players IPTV modernos
+   (menu limpo, destaque grande, fileiras, foco forte), construindo com
+   o nosso codigo e mantendo a cara da Max: preto/vermelho premium.
+   Sem copiar codigo, arte, icones ou cores de outro player. */
+/* Anel de foco forte: 4px com brilho vermelho, card focado cresce. */
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,
+[tabindex]:focus-visible{outline:4px solid var(--red2);outline-offset:3px;
+  box-shadow:0 0 0 6px #ef233c33,0 0 28px #ef233c66}
+.poster:focus-visible,.show-card:focus-visible,.cat-card:focus-visible,
+.catalog-item:focus-visible,.demo-card:focus-visible{transform:scale(1.045);
+  border-color:var(--red2);z-index:3;position:relative}
+.poster,.show-card,.cat-card,.catalog-item{border-radius:18px;
+  transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.poster:hover,.show-card:hover{transform:translateY(-4px) scale(1.02);
+  box-shadow:0 18px 44px #000b,0 0 0 2px #ef233c55}
+/* Paineis translucidos e cantos consistentes. */
+.tv-guide,.panel,.steps article,.demo-card,.home-quick-card{
+  background:linear-gradient(165deg,#ffffff10,#ffffff05);
+  border:1px solid #ffffff1f;border-radius:22px;
+  box-shadow:0 24px 60px #0009;backdrop-filter:blur(14px)}
+html.low-end .tv-guide,html.low-end .panel,html.low-end .steps article,
+html.low-end .demo-card,html.low-end .home-quick-card{backdrop-filter:none}
+/* Topo limpo: menu em pilula, ativo vermelho, busca discreta. */
+.top{background:#09090bd9;backdrop-filter:blur(18px)}
+.top-search input{border-radius:999px;background:#ffffff0d;border-color:#ffffff1c;
+  padding:11px 18px}
+.top-search input:focus{border-color:#ef233c88;background:#ffffff14}
+/* Destaque grande da home. */
+.hero-banner,.home-hero{border-radius:26px}
+.hero-copy h1{letter-spacing:-2px}
+/* Fileiras de capas: respiro e setinhas discretas que acendem. */
+.rail{gap:18px;padding:10px 4px 22px}
+.rail-arrow{border-radius:16px;background:#101016d9}
+.section-head h2{letter-spacing:-1.2px}
+/* Chips de genero/categoria em pilula com foco forte. */
+.chip{border-radius:999px;padding:10px 20px;background:#ffffff0a}
+.chip.on{box-shadow:0 8px 24px #ef233c45}
+/* Guia TV: lista bonita, canal atual destacado em vermelho. */
+.tv-row{border-radius:16px;border:1px solid transparent;transition:.15s}
+.tv-row:hover{background:#ffffff0d}
+.tv-row.on,.tv-row.active,.tv-row[aria-selected="true"]{
+  background:linear-gradient(120deg,#ef233c2e,#ef233c12);
+  border-color:#ef233c88;box-shadow:inset 4px 0 0 var(--red),0 10px 28px #0008}
+.tv-row:focus-visible{outline:4px solid var(--red2);outline-offset:2px;
+  box-shadow:0 0 0 6px #ef233c33,0 0 24px #ef233c55}
+.tv-guide-arrow{border-radius:0 16px 16px 0;background:#14141fe6;
+  border:1px solid #ffffff26}
+.tv-guide-arrow:hover,.tv-guide-arrow:focus-visible{background:var(--red)}
+.tv-count{color:var(--red2)}
+.tv-controls{border-radius:20px;background:#101016cc;backdrop-filter:blur(14px);
+  border:1px solid #ffffff1c}
+html.low-end .tv-controls{backdrop-filter:none}
+.tv-controls button{border-radius:999px}
+.tv-controls button:hover,.tv-controls button:focus-visible{background:#ef233c33}
+/* Player: controles discretos, qualidade/audio no canto inferior direito. */
+.universal-controls select,.universal-controls button{border-radius:999px;
+  background:rgba(10,10,14,.78);padding:6px 12px}
+.player-wrap,.tv-player-wrap{border-radius:24px}
+/* Celular em pe: menu embaixo com foco/ativo claros. */
+.mobile-nav a{border-radius:14px}
+.mobile-nav a.active{background:linear-gradient(135deg,#ef233c38,#ef233c18);
+  box-shadow:inset 0 0 0 1px #ef233c55}
+@media(prefers-reduced-motion:reduce){
+  .poster,.show-card,.cat-card,.catalog-item,.tv-row{transition:none}
+  .poster:focus-visible,.show-card:focus-visible{transform:none}}

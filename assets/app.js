@@ -708,15 +708,15 @@ function openDemo(demo) {
     <div class="player-wrap${used ? " demo-ended" : ""}" id="player-wrap">
       <video controlsList="nodownload" oncontextmenu="return false" id="demo-video" playsinline muted></video>
       <div class="player-top"><span class="live-tag">AO VIVO</span><span>${esc(demo.name)}</span>
-        <span class="quality">HD · Demonstração</span></div>
+        <span class="quality">HD</span></div>
       <div class="demo-count" id="demo-count" hidden>${demoSeconds}s restantes</div>
       <div class="demo-warn" id="demo-warn" hidden>Continue assistindo com a MAXFLIX TV.</div>
       <div class="demo-loading" id="demo-loading" hidden>Carregando…</div>
       <div class="player-state" id="player-state">${used
-        ? convertHTML("Sua demonstração deste canal já foi usada.")
+        ? convertHTML("Seu teste deste canal já foi usado.")
         : `<div>
-           <h2>${esc(demo.name)}</h2><p class="muted">${esc(demo.cat)} · demonstração gratuita de ${demoSeconds} segundos, sem cadastro.</p>
-           <button class="btn" id="demo-start">▶ Assistir demonstração</button></div>`}</div>
+           <h2>${esc(demo.name)}</h2><p class="muted">${esc(demo.cat)} · canal liberado para você conhecer a MaxFlix.</p>
+           <button class="btn" id="demo-start">▶ Assistir agora</button></div>`}</div>
       <div class="player-bar">
         <button id="p-play" aria-label="Play/Pause">▶</button>
         <button id="p-mute" aria-label="Volume">🔊</button>
@@ -2499,7 +2499,7 @@ function catalogSection(kind) {
           <video controlsList="nodownload" oncontextmenu="return false" id="channel-video" playsinline preload="metadata"></video>
           <div class="player-top"><span class="live-tag">AO VIVO</span>
             <span id="channel-now">Escolha um canal</span>
-            <span class="quality" id="tv-quality">${isSub ? "Sua lista" : "Demonstração"}</span></div>
+            <span class="quality" id="tv-quality">${isSub ? "Sua lista" : "Conhecer grátis"}</span></div>
           <div class="demo-count" id="tv-demo-count" hidden></div>
           <div class="tv-state" id="tv-state"></div>
           <div class="tv-info" id="tv-info" hidden>
@@ -2581,7 +2581,7 @@ function mountCatalog(kind) {
 
   const ADULT_GUIDE = "🔞 Adultos";
   const visibleEntries = () => entries.filter((e) => adultToken || !e.adult);
-  const guides = () => ["Todos", "Favoritos", "Demonstração",
+  const guides = () => ["Todos", "Favoritos", "Conhecer grátis",
     ...new Set(visibleEntries().filter((e) => !e.demo)
       .map((e) => e.category).filter(Boolean)),
     ...(entries.some((e) => e.adult) ? [ADULT_GUIDE] : [])];
@@ -2613,7 +2613,7 @@ function mountCatalog(kind) {
     $("#tv-guide-label").textContent =
       guide === ADULT_GUIDE ? "🔞 ADULTOS +18 — COM SENHA"
       : guide === "Favoritos" ? "MEUS FAVORITOS"
-      : guide === "Demonstração" ? "DEMONSTRAÇÃO GRÁTIS"
+      : guide === "Conhecer grátis" ? "CONHECER GRÁTIS"
       : guide === "Todos" ? "MINHAS LISTAS" : guide.toUpperCase();
     document.querySelectorAll("[data-tv-guide]").forEach((ch) =>
       ch.onclick = () => { guide = ch.dataset.tvGuide; shownLimit = 200;
@@ -2622,10 +2622,10 @@ function mountCatalog(kind) {
   function rowSub(e) {
     const now = (e.epg || [])[0];
     if (now) return "Agora: " + now.title;
-    if (e.demo) return demoUnlimited() ? "Demo liberada"
-      : demoUsed(e.id) ? "Demo já usada"
-      : `Demo grátis · ${DEMO_SECONDS}s`;
-    if (channelLocked(e)) return "🔒 Assinante" + (e.demo_enabled ? ` · demo ${e.demo_seconds}s` : "");
+    if (e.demo) return demoUnlimited() ? "Liberado para conhecer"
+      : demoUsed(e.id) ? "Teste já usado"
+      : "Liberado para conhecer";
+    if (channelLocked(e)) return "🔒 Assinante";
     return e.category +
       ((e.source_count || 1) > 1 ? ` · ${e.source_count} fontes` : "");
   }
@@ -2651,7 +2651,7 @@ function mountCatalog(kind) {
       (guide === "Todos" ? !e.adult
         : guide === ADULT_GUIDE ? e.adult
         : guide === "Favoritos" ? isFav(e)
-        : guide === "Demonstração" ? e.demo : e.category === guide) &&
+        : guide === "Conhecer grátis" ? e.demo : e.category === guide) &&
       (!query || e._search.includes(query) || String(e.number) === query));
     setTvCount(filtered.length,
       filtered.length === base.length ? "" : "/ " + base.length);
@@ -2726,7 +2726,7 @@ function mountCatalog(kind) {
   }
   function updateInfo(e) {
     $("#channel-now").textContent = e.display_name || e.name;
-    $("#tv-quality").textContent = e.demo ? "Demonstração"
+    $("#tv-quality").textContent = e.demo ? "Conhecer grátis"
       : tvQuality(e.name) || e.category || "Ao vivo";
     $("#tv-info").hidden = false;
     $("#tv-info-logo").innerHTML = tvLogoHTML(e, "tv-info-logo");
@@ -2747,17 +2747,17 @@ function mountCatalog(kind) {
   }
   function idleState(e) {
     if (e.demo && !demoUnlimited() && demoUsed(e.id))
-      return `<div>${convertHTML("Sua demonstração deste canal já foi usada.")}</div>`;
+      return `<div>${convertHTML("Seu teste deste canal já foi usado.")}</div>`;
     if (!e.demo && channelLocked(e))
       return `<div class="tv-locked"><div class="lock-big">🔒</div>
         <h3>${esc(e.display_name || e.name)}</h3>
         <p class="muted">Canal exclusivo para assinantes. Assine e ele libera sozinho, sem mandar nada.</p>
         <p><a class="btn" href="#/planos">🔒 Assinar para assistir</a>
         ${e.demo_enabled
-          ? `<button class="outline" data-tv-demo-cat="1">Demo ${e.demo_seconds}s grátis</button>` : ""}</p></div>`;
+          ? `<button class="outline" data-tv-demo-cat="1">Conhecer grátis</button>` : ""}</p></div>`;
     return `<div><h3>${esc(e.display_name || e.name)}</h3>
       <p class="muted">${e.demo
-        ? `${esc(e.group_name || "Demonstração")} · demonstração gratuita de ${DEMO_SECONDS} segundos, sem cadastro.`
+        ? `${esc(e.group_name || "Canal ao vivo")} · liberado para você conhecer a MaxFlix.`
         : esc(e.category || "Canal ao vivo")}</p>
       <button class="btn" data-tv-play="1">▶ Assistir</button></div>`;
   }
@@ -2815,7 +2815,7 @@ function mountCatalog(kind) {
           libera sozinho, sem mandar nada.</p>
           <p><a class="btn pulse-btn" href="#/planos">🔒 Assinar para assistir</a>
           ${e.demo_enabled
-            ? `<button class="outline" data-tv-demo-cat="1">Demo ${e.demo_seconds}s grátis</button>` : ""}</p></div>`);
+            ? `<button class="outline" data-tv-demo-cat="1">Conhecer grátis</button>` : ""}</p></div>`);
         const demoBtn = document.querySelector("[data-tv-demo-cat]");
         if (demoBtn) demoBtn.onclick = () => {
           $("#modal").close(); openChannelDemo(e.raw); };
@@ -3043,7 +3043,7 @@ function mountCatalog(kind) {
            importar, aguarde e tente de novo; pendentes ficam em
            <a href="#/cliente"><b>Painel administrativo → Canais premium</b></a>.`
         : `A grade completa aparece aqui assim que o fornecedor autorizado for publicado.
-           Enquanto isso, assista à demonstração gratuita.`)
+           Enquanto isso, experimente 1 hora grátis.`)
         + ` <button class="text-btn" id="tv-retry">Tentar de novo</button>`;
       $("#tv-retry").onclick = () => { catalog = []; channelCatalog = null; render(); };
     } else note.hidden = true;
@@ -3872,7 +3872,7 @@ function pageComo() {
   return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Como funciona</div><h2>Comece em três passos</h2></div>
     <div class="steps">
-    <article><span class="step-icon">01</span><h3>Experimente grátis</h3><p>Assista à demonstração gratuita sem cadastro e explore o catálogo.</p></article>
+    <article><span class="step-icon">01</span><h3>Experimente grátis</h3><p>Experimente 1 hora grátis e explore o catálogo.</p></article>
     <article><span class="step-icon">02</span><h3>Escolha e pague</h3><p>Selecione o plano e pague pelo Mercado Pago, no Pix ou cartão. A confirmação é verificada no servidor.</p></article>
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
@@ -3906,9 +3906,9 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.3";
+const WIN_VERSION = "1.0.4";
 const WIN_SIZE = "80,9 MB";
-const WIN_SHA256 = "eb3e91823f94bd5adf5f04636be3979888f8a4d01a864bb12f9c5d792286d5eb";
+const WIN_SHA256 = "3c14da24e40fecd9f81d77ec75118b44f5d58110b192274e83ba86f5389f82ee";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
@@ -3946,14 +3946,7 @@ function pageApps() {
     <button class="btn" id="install-btn" hidden>Instalar o app</button></article>
     <article><h3>iPhone (Safari)</h3><p>Toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p></article>
     <article><h3>Computador e TV</h3><p>Acesse pelo navegador em dispositivos compatíveis, entrando com sua conta de assinante.</p>
-    <a class="outline" href="#/cliente">Entrar na minha conta</a></article>
-    <article><h3>Extensão do Chrome/Edge — PC igual ao APK (v1.1.0)</h3>
-    <div id="ext-status">${extensionPlayer()
-      ? `<p><b>✅ Extensão ativa neste navegador (v${esc(extensionPlayer())}).</b> O site já usa ela sozinho: canais, filmes e séries buscam direto do seu computador, igual ao APK — sem apertar nada.</p>`
-      : `<p>O site já roda automático: tenta extensão, servidor, direto e embed oficial sem você escolher nada. Com a extensão, o PC toca igual ao APK: busca direto do seu computador, sem o bloqueio do navegador. O Chrome não deixa nenhum site instalar extensão sozinho — é uma vez só, 1 minuto:</p>
-    <p><b>Instalar:</b> 1) baixe e extraia o ZIP numa pasta fixa; 2) no Chrome abra <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>); 3) ligue o <b>Modo do desenvolvedor</b>; 4) clique em <b>Carregar sem compactação</b> e escolha a pasta extraída; 5) volte aqui — o site detecta sozinho e já usa.</p>`}</div>
-    <button class="btn" id="ext-btn">Baixar a extensão · 13 KB</button>
-    <p class="fine">SHA-256: ${EXT_SHA256}</p></article></div>
+    <a class="outline" href="#/cliente">Entrar na minha conta</a></article></div>
   </section>`;
 }
 function pageDuvidas() {
@@ -4954,8 +4947,99 @@ function addonProxyUrl(stream) {
   }
   return addonProxyCache.get(key);
 }
+// Navegacao de episodio no player nativo (pedido 31/12 00:32: setinha
+// de voltar p/ ficha + botao proximo episodio no APK e no desktop).
+// O site guarda o contexto da serie aberta (episodios ordenados por
+// temporada/episodio, extras no fim) e o player pede o proximo/anterior
+// por MaxFlixNativeEpisodeRequest; a fonte volta por deliverEpisode,
+// sem fechar o player nem voltar pra ficha. Payload antigo (sem
+// "episode") continua tocando igual nas versoes velhas.
+let nativeEpisodeContext = null;
+let nativeEpisodeSeq = 0;
+const epLabel = (v) => v
+  ? ((v.season ? "T" + v.season : "") + (v.episode ? " E" + v.episode : "")
+      + (v.title || v.name ? " · " + (v.title || v.name) : "")).trim()
+  : "";
+function orderedEpisodes(videos) {
+  return [...(videos || [])].sort((a, b) =>
+    ((a.season || 9999) - (b.season || 9999))
+    || ((a.episode || 0) - (b.episode || 0)));
+}
+const epPlayable = (v) => v && !(v.released && new Date(v.released) > new Date());
+function episodePayloadInfo(ctx, currentId) {
+  if (!ctx?.videos?.length) return null;
+  const idx = ctx.videos.findIndex(v => String(v.id) === String(currentId));
+  if (idx < 0) return null;
+  const cur = ctx.videos[idx];
+  let next = null, prev = null;
+  for (let i = idx + 1; i < ctx.videos.length; i++)
+    if (epPlayable(ctx.videos[i])) { next = ctx.videos[i]; break; }
+  for (let i = idx - 1; i >= 0; i--)
+    if (epPlayable(ctx.videos[i])) { prev = ctx.videos[i]; break; }
+  return { series_title: ctx.meta?.name || "", current_id: String(cur.id),
+    season: cur.season || 0, episode: cur.episode || 0,
+    episode_title: cur.title || cur.name || "", label: epLabel(cur),
+    has_next: !!next, has_prev: !!prev,
+    next_label: epLabel(next), prev_label: epLabel(prev) };
+}
+function buildAddonNativePayload(candidates, meta, episode) {
+  const logos = streamLoadingLogos(meta);
+  const epTxt = episode?.label ? " · " + episode.label : "";
+  return {
+    title: cleanPlayerTitle((meta?.title || meta?.name
+      || candidates[0]?.title || candidates[0]?.name) + epTxt),
+    live: false,
+    episode: episode || null,
+    info: { logo_url: logos[0] || "", logo_urls: logos,
+      category: [meta?.type === "series" ? "Série" : "Filme",
+        episode?.label || "",
+        streamAudioInfo(candidates[0]?.title || candidates[0]?.name)]
+        .filter(Boolean).join(" · ") },
+    sources: candidates.map((c) => ({ url: c.url,
+      type: detectStreamFormat(c.url),
+      referer: c.behaviorHints?.proxyHeaders?.request?.Referer || "",
+      user_agent: c.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "" })) };
+}
+if (typeof window !== "undefined")
+window.MaxFlixNativeEpisodeRequest = async (direction) => {
+  const bridge = nativePlayer();
+  const ctx = nativeEpisodeContext;
+  const mySeq = ++nativeEpisodeSeq;
+  try {
+    if (!ctx) throw new Error("sem_serie");
+    const idx = ctx.videos.findIndex(v =>
+      String(v.id) === String(ctx.currentId));
+    let target = null;
+    if (direction === "next") {
+      for (let i = idx + 1; i < ctx.videos.length; i++)
+        if (epPlayable(ctx.videos[i])) { target = ctx.videos[i]; break; }
+    } else {
+      for (let i = idx - 1; i >= 0; i--)
+        if (epPlayable(ctx.videos[i])) { target = ctx.videos[i]; break; }
+    }
+    if (!target) throw new Error(direction === "next"
+      ? "sem_proximo_episodio" : "sem_episodio_anterior");
+    const streams = await ctx.fetchStreams(target.id);
+    if (mySeq !== nativeEpisodeSeq) return;
+    const candidates = streamCandidates(streams || [])
+      .filter(c => detectStreamFormat(c.url, c.type) !== "embed");
+    if (!candidates.length) throw new Error("sem_fonte_episodio");
+    ctx.currentId = target.id;
+    const episode = episodePayloadInfo(ctx, target.id);
+    const payload = buildAddonNativePayload(candidates, ctx.meta, episode);
+    if (bridge?.deliverEpisode) bridge.deliverEpisode(JSON.stringify(payload));
+    else bridge?.play(JSON.stringify(payload));
+    // Pre-busca o seguinte: avancar de novo nao espera o addon.
+    const after = ctx.videos[ctx.videos.indexOf(target) + 1];
+    if (after && epPlayable(after)) ctx.fetchStreams(after.id).catch(() => {});
+  } catch (e) {
+    if (mySeq !== nativeEpisodeSeq) return;
+    bridge?.episodeError?.(JSON.stringify(
+      { direction, error: String(e?.message || e) }));
+  }
+};
 function playStreamCandidates(box, streams,
-    { onPlaying, meta = null, moreStreams = null } = {}) {
+    { onPlaying, meta = null, moreStreams = null, episode = null } = {}) {
   const candidates = streamCandidates(streams);
   // Addon lento que responde depois do play ja ter comecado: fonte dele
   // entra no fim da fila de reserva, sem reiniciar o que esta tocando.
@@ -4973,21 +5057,8 @@ function playStreamCandidates(box, streams,
   const nativeCandidates = candidates.filter(c =>
     detectStreamFormat(c.url, c.type) !== "embed");
   if (native && nativeCandidates.length) {
-    // Logo do filme no meio carregando: logo do titulo, senao capa,
-    // senao fundo (o player tenta na ordem ate uma carregar).
-    const logos = streamLoadingLogos(meta);
-    native.play(JSON.stringify({
-      title: cleanPlayerTitle(meta?.title || meta?.name
-        || candidates[0]?.title || candidates[0]?.name),
-      live: false,
-      info: { logo_url: logos[0] || "", logo_urls: logos,
-        category: [meta?.type === "series" ? "Série" : "Filme",
-          streamAudioInfo(candidates[0]?.title || candidates[0]?.name)]
-          .filter(Boolean).join(" · ") },
-      sources: nativeCandidates.map((c) => ({ url: c.url,
-        type: detectStreamFormat(c.url),
-        referer: c.behaviorHints?.proxyHeaders?.request?.Referer || "",
-        user_agent: c.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "" })) }));
+    native.play(JSON.stringify(
+      buildAddonNativePayload(nativeCandidates, meta, episode)));
     box.innerHTML = "<p class='muted'>Tocando no player do app… volte para escolher outro título.</p>";
     onPlaying?.();
     return;
@@ -5543,8 +5614,17 @@ function bindAddonMetaButtons(rails, addons) {
           // Fontes pre-buscadas ao abrir a ficha (fetchStreams): o
           // clique vai direto pro player, sem esperar o addon.
           const streams = await fetchStreams(btn.dataset.addonStream);
+          // Contexto p/ proximo/anterior episodio no player nativo:
+          // episodios ordenados (temporada -> episodio, extras no fim);
+          // filme sem videos = sem botoes de episodio, so voltar.
+          nativeEpisodeContext = videos.length ? {
+            meta: { ...m, type: mtype }, videos: orderedEpisodes(videos),
+            currentId: btn.dataset.addonStream, fetchStreams } : null;
+          const episode = episodePayloadInfo(nativeEpisodeContext,
+            btn.dataset.addonStream);
           if (streams.length) playStreamCandidates(box, streams,
-            { meta: { ...m, type: mtype }, moreStreams: streams.more || null });
+            { meta: { ...m, type: mtype }, moreStreams: streams.more || null,
+              episode });
           else box.innerHTML = `<p class="muted cine-player-msg">Este título ainda não está nos addons autorizados da MAXFLIX TV.</p>`;
         } catch (e) { box.innerHTML = `<p class="muted cine-player-msg">Falha: ${esc(e.message)}</p>`; }
       });
@@ -5828,8 +5908,8 @@ async function pageCliente() {
       <div class="searchbar" style="margin-top:18px"><input id="catalog-search" placeholder="Buscar filme, canal, grupo..."></div>
       <div id="catalog-grid" class="catalog-grid"><div class="skeleton"></div><div class="skeleton"></div></div>`
     : `<div class="panel" style="margin-top:26px"><h3>Assine para liberar o catálogo</h3>
-       <p class="muted">Planos a partir de R$ 9,99/mês. Enquanto isso, experimente a demonstração gratuita.</p>
-       <a class="btn" href="#/planos">Ver planos</a> <a class="outline" href="#/canais">Demonstração grátis</a></div>`}
+       <p class="muted">Planos a partir de R$ 9,99/mês. Enquanto isso, experimente 1 hora grátis.</p>
+       <a class="btn" href="#/planos">Ver planos</a> <a class="outline" href="#/canais">Teste grátis</a></div>`}
     <p class="fine" style="margin-top:22px">Suporte: <a href="#/suporte">fale com o Muse na aba Suporte</a> — responde na hora.</p>
   </section>`;
 }
@@ -6514,7 +6594,7 @@ async function mountTrial() {
     <div class="demo-grid" style="margin-top:20px">${demoChannels.map((d, i) =>
       `<article class="demo-card"><b>${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
        <button class="outline" data-trial-ch="${i}">Assistir este canal</button></article>`).join("")}</div>
-    <p class="fine">Somente canais demonstrativos autorizados entram no teste. A demonstração de 60 segundos continua separada, sem cadastro.</p>`;
+    <p class="fine">Somente canais autorizados entram no teste de 1 hora.</p>`;
   const video = $("#trial-video"), countEl = $("#trial-count"),
     warnEl = $("#trial-warn"), stateEl = $("#trial-state");
   let hlsT = null;
