@@ -2170,12 +2170,15 @@ async function buildNativePayload(item, sources, order) {
   }));
   // Embed nao toca no ExoPlayer: fica fora do payload nativo; se so
   // houver embed, quem chamou cai para o iframe na WebView/site.
-  const list = deliveries.filter(Boolean)
-    .filter((d) => detectStreamFormat(d.embed_url || d.original_url || d.url,
+  const list = deliveries.map((d, i) => d && ({ d, src: sources[order[i]] }))
+    .filter(Boolean)
+    .filter(({ d }) => detectStreamFormat(d.embed_url || d.original_url || d.url,
       d.type) !== "embed")
-    .map((d) => ({
+    .map(({ d, src }) => ({
     original_url: d.original_url || "", url: d.url || "",
-    proxy_url: d.proxy_url || "", type: d.type || "", proxied: !!d.proxied }));
+    proxy_url: d.proxy_url || "", type: d.type || "", proxied: !!d.proxied,
+    referer: d.referer || src?.referer || "",
+    user_agent: d.user_agent || src?.user_agent || "" }));
   if (!list.length) throw new Error("embed_only");
   const chans = item?.kind === "channel" ? nativeChannelWindow(item) : [];
   const cur = chans.find((c) => c.current) || {};
@@ -3857,6 +3860,10 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
+const WIN_VERSION = "1.0.0";
+const WIN_SIZE = "80,9 MB";
+const WIN_SHA256 = "d38f5531fcdb2796df18ffa9460436da139a23dfed7472461e23aca8120a4468";
+const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
   const label = btn ? btn.textContent : "";
@@ -3886,6 +3893,9 @@ function pageApps() {
     <article><h3>APK Android + TV (v1.2.5)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store.</p>
     <button class="btn" id="apk-btn">Baixar o APK · 3,8 MB</button>
     <p class="fine">SHA-256: ${APK_SHA256}</p></article>
+    <article><h3>Windows 10/11 (PC) — v${WIN_VERSION}</h3><p>App nativo com player LibVLC embutido: toca canal, filme e série direto do computador, igual ao APK, sem o bloqueio do navegador e sem precisar instalar o VLC. Mesma conta e assinatura do site — quem já assina não paga de novo. O app avisa quando sair versão nova.</p>
+    <a class="btn" href="${WIN_URL}">Baixar para Windows · ${WIN_SIZE}</a>
+    <p class="fine">Instalador MaxFlix-TV-Setup.exe · SHA-256: ${WIN_SHA256}</p></article>
     <article><h3>Android sem APK (Chrome)</h3><p>Toque em instalar abaixo. Se o botão não aparecer, abra o menu ⋮ e toque em <b>Instalar aplicativo</b>.</p>
     <button class="btn" id="install-btn" hidden>Instalar o app</button></article>
     <article><h3>iPhone (Safari)</h3><p>Toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p></article>
@@ -3923,7 +3933,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem demonstração grátis nos canais demonstrativos, sem cadastro, e teste de 1 hora com cadastro (1 por conta)."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador, instale a extensão do Chrome na aba Download: ela faz o PC tocar igual ao APK, sem o bloqueio do navegador. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o APK Android+TV (v1.2.5) para baixar e instalar, e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "Na aba Aplicativos tem o app Windows 10/11 com player LibVLC (toca igual ao APK no PC), o APK Android+TV (v1.2.5) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço acima da base (mensal acima de R$ 9,99) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro com aprovação do admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
