@@ -211,19 +211,102 @@ function detectStreamFormat(url, type) {
   if (type === "hls") return "hls";
   return "stream"; // sem extensao: tenta HLS, depois MPEG-TS, depois nativo
 }
-// Motores em ordem por formato. Safari/iOS toca HLS nativo melhor que
-// MSE: nativo primeiro so la (canPlayType + sem MediaSource util).
-function engineChain(format, video) {
-  const nativeHls = !!video?.canPlayType?.("application/vnd.apple.mpegurl");
-  const mse = typeof window !== "undefined" && !!window.MediaSource;
+/* ===== Compatibilidade desktop (30/12 22:52) =====
+   Celular/TV tocavam e o navegador Windows falhava: a cadeia de
+   motores era fixa, sem olhar o que o navegador realmente decodifica.
+   No Windows isso morde: Chrome/Edge sem a extensao HEVC nao decodam
+   H.265, Firefox nao tem H.265 nem HLS nativo, e autoplay com som
+   barrado era dado como "tocando" (tela preta pausada). Agora o
+   player detecta os recursos uma vez (MediaSource, H.264/H.265/AAC
+   via canPlayType + MediaSource.isTypeSupported, aceleracao por
+   hardware via mediaCapabilities.decodingInfo, politica de autoplay)
+   e monta a cadeia so com motor viavel naquele navegador. Mobile
+   nao muda: Android Chrome tem MSE -> HLS.js primeiro, igual antes;
+   iOS sem MSE util -> nativo primeiro, igual antes. */
+let playerCapsCache = null;
+function playerCapabilities(video) {
+  if (playerCapsCache) return playerCapsCache;
+  const nav = typeof navigator !== "undefined" ? navigator : {};
+  const win = typeof window !== "undefined" ? window : {};
+  const v = video || (typeof document !== "undefined"
+    ? document.createElement("video") : null);
+  const can = (t) => { try { return !!(v && v.canPlayType
+    && v.canPlayType(t)); } catch { return false; } };
+  const mseType = (t) => { try { return !!(win.MediaSource
+    && win.MediaSource.isTypeSupported
+    && win.MediaSource.isTypeSupported(t)); } catch { return false; } };
+  const mse = !!win.MediaSource;
+  const caps = {
+    mse,
+    managedMse: !!win.ManagedMediaSource,
+    nativeHls: can("application/vnd.apple.mpegurl"),
+    h264: can('video/mp4; codecs="avc1.640028"')
+      || mseType('video/mp4; codecs="avc1.640028"'),
+    hevc: can('video/mp4; codecs="hev1.1.6.L93.B0"')
+      || can('video/mp4; codecs="hvc1.1.6.L93.B0"')
+      || mseType('video/mp4; codecs="hev1.1.6.L93.B0"')
+      || mseType('video/mp4; codecs="hvc1.1.6.L93.B0"'),
+    aac: can('audio/mp4; codecs="mp4a.40.2"')
+      || mseType('audio/mp4; codecs="mp4a.40.2"'),
+    mp4: can("video/mp4"),
+    // Firefox expoe a politica; Chrome/Edge nao: "unknown" e o
+    // tryPlay trata NotAllowedError na hora (muted -> gesto).
+    autoplay: (() => { try {
+      return nav.getAutoplayPolicy
+        ? nav.getAutoplayPolicy("mediaelement") : "unknown";
+    } catch { return "unknown"; } })(),
+    desktop: /Windows|Macintosh|X11|Linux x86_64/i.test(nav.userAgent || "")
+      && !/Android|iPhone|iPad/i.test(nav.userAgent || ""),
+    windows: /Windows/i.test(nav.userAgent || ""),
+    hwH264: null, hwHevc: null, // decodingInfo resolve async, abaixo
+  };
+  playerCapsCache = caps;
+  // Aceleracao por hardware: powerEfficient+smooth em 1080p. Nao
+  // bloqueia o play; quando resolve, so orienta preferencia de codec
+  // (HEVC so entra na frente se o hardware decoda sem suar).
+  const probe = (codec, key) => {
+    try {
+      nav.mediaCapabilities?.decodingInfo?.({ type: "media-source",
+        video: { contentType: `video/mp4; codecs="${codec}"`,
+          width: 1920, height: 1080, bitrate: 8000000, framerate: 30 } })
+        .then((r) => { caps[key] = !!(r && r.supported
+          && r.smooth && r.powerEfficient); })
+        .catch(() => { caps[key] = false; });
+    } catch { caps[key] = false; }
+  };
+  probe("avc1.640028", "hwH264");
+  if (caps.hevc) probe("hev1.1.6.L93.B0", "hwHevc");
+  else caps.hwHevc = false;
+  return caps;
+}
+// Codec de um nivel/fonte e decodavel neste navegador? Sem info de
+// codec, nao barra (fonte pode ser H.264 sem declarar).
+function codecPlayable(codecs, caps) {
+  const c = String(codecs || "").toLowerCase();
+  if (!c) return true;
+  if (/(hev1|hvc1|hevc)/.test(c)) return !!caps?.hevc;
+  if (/(avc1|avc3|h264)/.test(c)) return caps?.h264 !== false;
+  return true;
+}
+// Motores em ordem por formato E pelo que o navegador suporta.
+// Motor MSE (HLS.js/Shaka/MPEGTS) sem MediaSource nem entra na fila:
+// era espera queimada no desktop sem MSE util. Safari/iOS toca HLS
+// nativo melhor que MSE: nativo primeiro so la.
+function engineChain(format, video, caps) {
+  const nativeHls = caps ? !!caps.nativeHls
+    : !!video?.canPlayType?.("application/vnd.apple.mpegurl");
+  const mse = caps ? !!caps.mse
+    : typeof window !== "undefined" && !!window.MediaSource;
+  const mseEngines = (list) => mse ? list
+    : list.filter((e) => e === "native" || e === "embed");
   switch (format) {
     case "embed": return ["embed"]; // iframe oficial, sem motor MSE
-    case "dash": return ["shaka", "native"];
-    case "mpegts": return ["mpegts", "hls", "native"];
-    case "file": return ["native", "shaka"];
+    case "dash": return mseEngines(["shaka", "native"]);
+    case "mpegts": return mseEngines(["mpegts", "hls", "native"]);
+    case "file": return mseEngines(["native", "shaka"]);
     case "hls": return nativeHls && !mse
-      ? ["native", "shaka"] : ["hls", "shaka", "native"];
-    default: return ["hls", "mpegts", "shaka", "native"];
+      ? ["native"] : mseEngines(["hls", "shaka", "native"]);
+    default: return mseEngines(["hls", "mpegts", "shaka", "native"]);
   }
 }
 // Diagnostico separado: manifesto x segmento x codec x CORS x HTTPS
@@ -1423,6 +1506,23 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
   return new Promise((resolve, reject) => {
     let settled = false, usedFallback = false, fatalNotified = false;
     let currentSrc = url, stallTimer = null, stallRetries = 0;
+    const caps = playerCapabilities(video);
+    // Registro do erro REAL de cada tentativa (motor, rota, formato,
+    // diagnostico): sem isso o desktop so dizia "indisponivel" e nao
+    // dava pra saber se era codec, CORS, rede ou autoplay.
+    const attempts = [];
+    const logAttempt = (engine, err) => {
+      const diag = diagnosePlaybackError(err, currentSrc);
+      const entry = { engine, format: detectStreamFormat(currentSrc, type),
+        route: /\/stream-proxy\?/.test(currentSrc || "") ? "proxy" : "direct",
+        error: String(err?.message || err || ""), kind: diag.kind,
+        detail: diag.detail, at: Date.now() };
+      attempts.push(entry);
+      console.warn("MAXFLIX tentativa:", entry.engine, entry.kind,
+        entry.error);
+      try { opts.onAttempt?.(entry); } catch {}
+      return entry;
+    };
     const ok = () => { if (!settled) { settled = true;
       opts.onRoute?.(/\/stream-proxy\?/.test(currentSrc || "")
         ? "proxy" : "direct"); resolve(); } };
@@ -1436,14 +1536,36 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
       }
       settled = true;
       const diag = diagnosePlaybackError(err, currentSrc);
-      console.warn("MAXFLIX player:", diag.kind, diag.detail);
+      console.warn("MAXFLIX player:", diag.kind, diag.detail,
+        "tentativas:", attempts);
       reject(Object.assign(new Error("transmissao_indisponivel"),
-        { diagnosis: diag }));
+        { diagnosis: diag, attempts, caps }));
     };
     video.onplaying = ok;
     video.oncanplay = ok; // primeira imagem legível já tira o "Carregando…"
+    // Autoplay: no desktop o play() depois da busca assincrona perde o
+    // gesto e o Chrome/Edge/Firefox barram com som (NotAllowedError).
+    // Antes isso era dado como sucesso e ficava tela preta pausada.
+    // Agora: tenta mutado (permitido), desmuta no primeiro gesto do
+    // usuario; se nem mutado, espera o gesto sem declarar a fonte
+    // morta. Mobile com gesto valido nao entra aqui.
+    let autoplayMuted = false;
     const tryPlay = () => video.play().then(ok).catch(err => {
-      if (err?.name === "NotAllowedError") ok(); // autoplay barrado: play manual
+      if (err?.name !== "NotAllowedError" || settled) return;
+      logAttempt("autoplay", err);
+      if (!video.muted) {
+        autoplayMuted = true; video.muted = true;
+        const unmute = () => { if (autoplayMuted) {
+          autoplayMuted = false; video.muted = false; } };
+        document.addEventListener("pointerdown", unmute, { once: true });
+        document.addEventListener("keydown", unmute, { once: true });
+        video.play().then(ok).catch(() => {});
+      } else {
+        const gesture = () => { tryPlay(); };
+        document.addEventListener("pointerdown", gesture, { once: true });
+        document.addEventListener("keydown", gesture, { once: true });
+        opts.onAutoplayBlocked?.();
+      }
     });
     // Recuperacao de falha temporaria depois de tocando: travou >8s
     // sem avancar -> motor tenta recuperar (ate 3x) antes de trocar
@@ -1512,8 +1634,23 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
         tryPlay(); // play ja enfileirado: nao espera o MANIFEST_PARSED
         inst.on(window.Hls.Events.MANIFEST_PARSED, (e, d) => {
           const levels = d?.levels || inst.levels || [];
+          // Desktop sem H.265 (Chrome/Edge sem extensao HEVC, Firefox):
+          // nivel HEVC so da tela preta/erro de decode. Se TODOS os
+          // niveis sao codec nao decodavel, falha rapido pro proximo
+          // motor/fonte em vez de queimar o prazo; se ha nivel
+          // decodavel, o ABR fica teto nele (autoLevelCapping).
+          const playable = levels.map((l, i) => i)
+            .filter((i) => codecPlayable(
+              levels[i].videoCodec || levels[i].codecs, caps));
+          if (levels.length && !playable.length && !settled)
+            return nextEngine(Object.assign(
+              new Error("codec-nao-suportado"),
+              { details: "codec decode hevc" }));
+          if (playable.length && playable.length < levels.length)
+            inst.autoLevelCapping = Math.max(...playable);
           let start = -1;
           levels.forEach((l, i) => {
+            if (!playable.includes(i)) return;
             if ((l.height || 0) <= perfProfile.startHeight && (l.bitrate || 0) <= perfProfile.startBitrate &&
                 (start < 0 || (l.bitrate || 0) > (levels[start].bitrate || 0)))
               start = i;
@@ -1573,6 +1710,12 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
             destroy: () => player.destroy(),
             recover: () => player.retryStreaming?.() };
           player.configure({
+            // Codec que este navegador decoda primeiro: HEVC so na
+            // frente com hardware eficiente; sem H.265, avc1 manda e
+            // o Shaka nem escolhe variante que daria tela preta.
+            preferredVideoCodecs: caps.hevc && caps.hwHevc
+              ? ["hev1", "hvc1", "avc1"] : ["avc1", "hev1", "hvc1"],
+            preferredAudioCodecs: caps.aac ? ["mp4a"] : [],
             streaming: { retryParameters: { maxAttempts: 2,
               baseDelay: 500, backoffFactor: 2 },
               bufferingGoal: perfProfile.bufferGoal, rebufferingGoal: 1 },
@@ -1707,7 +1850,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
     const loadRoute = (src) => {
       currentSrc = src; deadlineAt = 0; // rota reserva: prazo novo
       const format = detectStreamFormat(src, type);
-      let chain = engineChain(format, video);
+      let chain = engineChain(format, video, caps);
       // Rota da extensao: so o Hls.js busca por ela; os outros
       // motores entrariam direto e cairiam em CORS/mixed content.
       if (opts.useExtension && extensionPlayer() &&
@@ -1720,6 +1863,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
         : Math.min(opts.timeoutMs || 30000, opts.live ? 10000 : 30000);
       const nextEngine = (err) => {
         if (settled) return fail(err);
+        logAttempt(chain[Math.min(idx, chain.length - 1)], err);
         // TV rapido (30/12 22:45, History no PC): erro de rede na rota
         // (CORS, 403/502 do proxy, manifesto morto) nao se resolve
         // trocando de motor na MESMA URL -- shaka/nativo so queimavam
