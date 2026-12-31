@@ -1243,41 +1243,32 @@ const buildGrade = (items) => dedupeChannels(items.filter(i =>
   !(i.import_status === "pending_authorization" && !i.rights_verified_at) &&
   i.enabled !== false));
 let channelCatalog = null, channelCatalogPromise = null;
-// Limpeza "Stream Not on Air" (14:34): a maioria dos canais nunca foi
-// checada (unknown) e a tela de fora do ar só aparece tocando. Como a
-// verificar-canais exige admin/cron, quando o DONO (admin) abre o app
-// a checagem roda sozinha em segundo plano, em lotes, fontes visíveis
-// primeiro; quem cair offline/slate sai da grade na hora (cadastro
-// intacto no admin) e volta sozinho quando a checagem marcar online.
-// No máximo uma varredura a cada 6h por aparelho.
+// Limpeza "Stream Not on Air" (14:34/14:49): a maioria dos canais nunca
+// foi checada (unknown) e a tela de fora do ar só aparece tocando. A
+// varredura pública limitada da verificar-canais checa TODOS em lotes
+// sem depender de admin; quem cair offline/slate sai da grade na hora
+// (cadastro intacto) e volta sozinho quando marcar online de novo.
 let autoVerifyRunning = false;
 async function autoVerifyChannels() {
-  if (autoVerifyRunning || !isAdmin() || !channelCatalog?.length) return;
+  // Varredura de TODOS os canais (ordem 31/12 14:49 "pesquisa todos"):
+  // não depende mais do dono abrir como admin. Qualquer aparelho dispara
+  // lotes public_sweep; o servidor escolhe os nunca checados/vencidos
+  // (>6h), marca online/offline e quem mostrar "Stream Not on Air" sai
+  // da grade na hora. No máximo uma varredura por hora por aparelho.
+  if (autoVerifyRunning || !channelCatalog?.length) return;
   try {
     const last = Number(localStorage.getItem("maxflix_auto_verify_at") || 0);
-    if (Date.now() - last < 6 * 3600e3) return;
+    if (Date.now() - last < 3600e3) return;
   } catch { /* sem storage: roda mesmo assim uma vez */ }
   autoVerifyRunning = true;
-  safeSetLocal("maxflix_auto_verify_at", String(Date.now()));
+  let removed = 0, started = false;
   try {
-    const stale = (i) => i.availability !== "online" ||
-      !i.last_checked_at || Date.now() - Date.parse(i.last_checked_at) > 6 * 3600e3;
-    const best = [], reserves = [], seen = new Set();
-    for (const ch of channelCatalog) {
-      const srcs = (ch.sources && ch.sources.length) ? ch.sources : [ch];
-      srcs.forEach((src, idx) => {
-        if (!src.id || seen.has(src.id) || !stale(src)) return;
-        seen.add(src.id); (idx === 0 ? best : reserves).push(src.id);
-      });
-    }
-    const queue = [...best, ...reserves];
-    let removed = 0;
-    for (let i = 0; i < queue.length; i += 100) {
-      if (!isAdmin()) break;
-      const batch = queue.slice(i, i + 100);
+    for (let batchNo = 0; batchNo < 40; batchNo++) {
       let r;
-      try { r = await fn("verificar-canais", { ids: batch, limit: batch.length }); }
+      try { r = await fn("verificar-canais", { public_sweep: true, limit: 200 }); }
       catch { break; }
+      if (!started) { started = true;
+        safeSetLocal("maxflix_auto_verify_at", String(Date.now())); }
       const byId = new Map((r.results || []).map((x) => [String(x.id), x.status]));
       if (!byId.size) break;
       const apply = (list) => (list || []).map((ch) => {
@@ -1299,6 +1290,7 @@ async function autoVerifyChannels() {
         .some((v) => !v.paused && v.currentSrc);
       if (!playing && ["tv", "canais", "area-cliente", "favoritos"].includes(route()))
         render();
+      if ((r.checked || 0) < 200) break;
     }
     if (removed) toast(`🧹 ${removed} canal(is) fora do ar saíram da lista.`);
   } finally { autoVerifyRunning = false; }
