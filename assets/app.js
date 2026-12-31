@@ -1117,12 +1117,15 @@ function mountSeekBar(video) {
   bar.innerHTML = `<button type="button" data-seek-play aria-label="Assistir ou pausar">⏸</button>
     <button type="button" data-seek-back aria-label="Voltar 10 segundos">⏪ 10</button>
     <span class="seek-time">0:00</span>
-    <input type="range" min="0" max="1000" step="1" value="0"
+    <input type="range" data-seek-range min="0" max="1000" step="1" value="0"
       aria-label="Selecionar a parte que quer assistir">
     <span class="seek-dur">0:00</span>
-    <button type="button" data-seek-fwd aria-label="Avancar 10 segundos">10 ⏩</button>`;
+    <button type="button" data-seek-fwd aria-label="Avancar 10 segundos">10 ⏩</button>
+    <button type="button" data-volume-mute aria-label="Silenciar ou ligar o som">🔊</button>
+    <input type="range" data-volume-range min="0" max="100" step="1" value="100"
+      aria-label="Volume">`;
   wrap.appendChild(bar);
-  const range = bar.querySelector("input[type=range]");
+  const range = bar.querySelector("[data-seek-range]");
   const cur = bar.querySelector(".seek-time");
   const dur = bar.querySelector(".seek-dur");
   let scrubbing = false;
@@ -1168,6 +1171,40 @@ function mountSeekBar(video) {
     () => seekTo(video.currentTime - 10);
   bar.querySelector("[data-seek-fwd]").onclick =
     () => seekTo(video.currentTime + 10);
+  /* Volume na propria barra (foto 30/12 21:31: "faltou apenas onde
+     aumentar e diminuir volume" -- a barra propria cobre os controles
+     nativos, entao o volume nativo sumia). Botao silencia/liga e a
+     barrinha ajusta; o nivel fica lembrado neste aparelho. */
+  const volRange = bar.querySelector("[data-volume-range]");
+  const muteBtn = bar.querySelector("[data-volume-mute]");
+  try {
+    const savedVol = Number(localStorage.getItem("maxflix-volume"));
+    if (Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1
+        && localStorage.getItem("maxflix-volume") !== null)
+      video.volume = savedVol;
+  } catch {}
+  const syncVolume = () => {
+    const pct = video.muted ? 0 : Math.round(video.volume * 100);
+    volRange.value = String(pct);
+    volRange.style.setProperty("--seek-pct", pct + "%");
+    muteBtn.textContent = pct === 0 ? "🔇" : pct < 50 ? "🔉" : "🔊";
+    muteBtn.setAttribute("aria-label",
+      pct === 0 ? "Ligar o som" : "Silenciar");
+  };
+  volRange.addEventListener("input", () => {
+    video.volume = Number(volRange.value) / 100;
+    video.muted = video.volume === 0;
+    try { localStorage.setItem("maxflix-volume", String(video.volume)); }
+    catch {}
+    syncVolume();
+  });
+  muteBtn.onclick = () => {
+    video.muted = !video.muted;
+    if (!video.muted && video.volume === 0) video.volume = 0.5;
+    syncVolume();
+  };
+  video.addEventListener("volumechange", syncVolume);
+  syncVolume();
   bar.addEventListener("click", (e) => e.stopPropagation());
   ["loadedmetadata", "durationchange", "timeupdate", "seeked",
     "emptied", "canplay", "play", "playing"].forEach(ev =>

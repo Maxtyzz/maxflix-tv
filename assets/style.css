@@ -912,7 +912,9 @@ body{background:#07070f}
 .seekbar input[type=range]{flex:1;min-width:60px;appearance:none;-webkit-appearance:none;height:8px;border-radius:999px;cursor:pointer;background:linear-gradient(90deg,var(--red) var(--seek-pct,0%),#ffffff38 var(--seek-pct,0%))}
 .seekbar input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid var(--red);box-shadow:0 2px 10px #000a;cursor:pointer}
 .seekbar input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--red);cursor:pointer}
-@media (max-width:560px){.seekbar{bottom:8px;left:8px;right:8px;gap:6px;padding:6px 8px}.seekbar button{min-width:44px;height:30px;font-size:12px}}
+.seekbar [data-volume-mute]{min-width:44px;font-size:15px}
+.seekbar [data-volume-range]{flex:0 1 90px;min-width:48px}
+@media (max-width:560px){.seekbar{bottom:8px;left:8px;right:8px;gap:6px;padding:6px 8px}.seekbar button{min-width:44px;height:30px;font-size:12px}.seekbar [data-volume-mute]{min-width:38px}.seekbar [data-volume-range]{flex-basis:56px;min-width:40px}}
 /* Barra na tela cheia: fixa acima dos controles nativos, sempre por cima
    do video (foto 30/12 17:44). Ao vivo continua escondida ([hidden]). */
 .stream-player-box:fullscreen .seekbar:not([hidden]),
