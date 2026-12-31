@@ -1679,4 +1679,23 @@ html.remote-nav .game-card:focus-within{transform:scale(1.05)}
     max-height:none;overflow:visible;margin-top:6px}
   #cine-cast-slot{position:static}
   .cine-cast{padding:16px 16px 22px}
+  /* Serie/anime: grade de temporada pra cima, texto pra baixo (dono
+     31/12 17:45, Harry Potter). Ordem na grade do celular: topo,
+     fileira de botoes, busca/temporadas/episodios, sinopse e
+     creditos na largura toda, elenco por ultimo fora da grade.
+     Filme (sem episodios) e desktop nao mudam. */
+  .cine-detail.has-episodes .cine-poster{order:0}
+  .cine-detail.has-episodes .cine-logo,
+  .cine-detail.has-episodes .cine-title,
+  .cine-detail.has-episodes .eyebrow,
+  .cine-detail.has-episodes .cine-original{order:1}
+  .cine-detail.has-episodes .cine-facts{order:2}
+  .cine-detail.has-episodes .cine-genres{order:3}
+  .cine-detail.has-episodes .cine-actions{order:4}
+  .cine-detail.has-episodes .cine-episodes{order:5}
+  .cine-detail.has-episodes .cine-overview{order:6}
+  .cine-detail.has-episodes .cine-credit,
+  .cine-detail.has-episodes .cine-row{order:7}
+  .cine-detail.has-episodes .cine-info>.muted,
+  .cine-detail.has-episodes .cine-info>.fine{order:8}
 }
