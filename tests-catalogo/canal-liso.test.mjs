@@ -22,7 +22,7 @@ test("rota que funcionou entra primeiro e erro de rede cai já p/ proxy", () => 
 test("HLS abre rápido e sobe qualidade sozinho", () => {
   assert.match(app, /liveSyncDurationCount: 2/);
   assert.match(app, /startFragPrefetch: true/);
-  assert.match(app, /manifestLoadingTimeOut: opts\.live \? 6000 : 8000/);
+  assert.match(app, /manifestLoadingTimeOut: opts\.live \? 9000 : 8000/);
   assert.match(app, /inst\.nextLevel = start/);
   assert.match(app, /video\.oncanplay = ok/);
 });

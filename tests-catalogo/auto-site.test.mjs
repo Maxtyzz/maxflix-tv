@@ -20,8 +20,8 @@ test("auto-site v112: ponte que aparece no meio refaz sozinha", () => {
 });
 
 test("auto-site v112: canal fonte unica ganha segunda passada com proxy novo", () => {
-  assert.match(app, /item\?\.kind === "channel" && order\.length === 1/);
+  assert.match(app, /order\.length === 1 \|\| fastBlock/);
   assert.match(app, /\["rede", "autenticacao", "manifesto", "segmento"\]/);
-  assert.match(sw, /maxflix-v112-auto-site/);
-  assert.match(index, /20261230autosite1/);
+  assert.match(sw, /maxflix-v112-auto-site|maxflix-v113-history-pc/);
+  assert.match(index, /20261230autosite1|20261230historypc1/);
 });

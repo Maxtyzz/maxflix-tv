@@ -17,6 +17,32 @@ const cors = {
 // consulta ao banco a cada pedaço do vídeo.
 const materialCache = new Map<string, { url: string; exp: number }>();
 
+// Cookie do fornecedor por sessao de entrega (id+exp+host): provedor
+// que poe cookie na playlist e exige o mesmo cookie no fragmento
+// tocava no APK (jar do player) e morria no PC, porque o proxy
+// descartava o Set-Cookie entre uma requisicao e outra.
+const cookieJar = new Map<string, { cookie: string; exp: number }>();
+function jarStore(key: string, res: Response) {
+  try {
+    const raw = (res.headers as Headers & {
+      getSetCookie?: () => string[] }).getSetCookie?.()
+      ?? [res.headers.get("set-cookie") ?? ""];
+    const pairs = new Map<string, string>();
+    for (const part of (cookieJar.get(key)?.cookie ?? "").split("; ")) {
+      const i = part.indexOf("=");
+      if (i > 0) pairs.set(part.slice(0, i), part.slice(i + 1));
+    }
+    for (const line of raw) {
+      const first = String(line).split(";")[0].trim();
+      const i = first.indexOf("=");
+      if (i > 0) pairs.set(first.slice(0, i), first.slice(i + 1));
+    }
+    if (pairs.size) cookieJar.set(key, {
+      cookie: [...pairs].map(([k, v]) => k + "=" + v).join("; "),
+      exp: Date.now() + 600000 });
+  } catch { /* cookie e otimizacao, nunca trava o play */ }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "GET" && req.method !== "HEAD")
@@ -79,7 +105,8 @@ Deno.serve(async (req) => {
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
   const playerUA = "VLC/3.0.20 LibVLC/3.0.20";
   const range = req.headers.get("range");
-  const fetchOnce = async (url: string, ua: string) => {
+  const fetchOnce = async (url: string, ua: string,
+      refererMode: string) => {
     const headers: Record<string, string> = {
       "User-Agent": ua,
       "Accept": "*/*",
@@ -87,12 +114,28 @@ Deno.serve(async (req) => {
     };
     // Referer da fonte (proxyHeaders do addon) quando veio assinado:
     // e o que destrava hotlink que no APK toca e no navegador nao.
-    try { headers.Referer = refererParam || new URL(url).origin + "/"; }
-    catch { /* sem referer */ }
+    if (refererMode === "origin") {
+      try { headers.Referer = new URL(url).origin + "/"; } catch { /* */ }
+    } else if (refererMode) headers.Referer = refererMode;
     if (range) headers.Range = range;
+    let jarKey = "";
+    try {
+      jarKey = id + "." + exp + "." + new URL(url).host;
+      const jar = cookieJar.get(jarKey);
+      if (jar && jar.exp > Date.now()) headers.Cookie = jar.cookie;
+    } catch { /* sem jar */ }
     // O prazo vale so ate os cabecalhos: AbortSignal.timeout matava o
     // corpo no meio (stream .ts ao vivo morria com 8s de transmissao).
     const ctrl = new AbortController();
+    // Cliente desistiu/trocou de canal: mata o upstream junto. Sem
+    // isso o proxy segurava a UNICA conexao do provedor aberta e a
+    // proxima rota/fonte (e o History no PC) era barrada como
+    // segunda conexao, mesmo com o canal tocando no celular.
+    try {
+      if (req.signal.aborted) ctrl.abort();
+      else req.signal.addEventListener("abort", () => ctrl.abort(),
+        { once: true });
+    } catch { /* signal opcional */ }
     // TV rapido (30/12 22:45): playlist do fornecedor tem 6s p/
     // responder (no APK direto e <2s); 12s x 2 UAs segurava o play
     // do PC "conferindo" ate declarar indisponivel.
@@ -101,21 +144,43 @@ Deno.serve(async (req) => {
       const r = await fetch(url, { headers, redirect: "follow",
         signal: ctrl.signal });
       clearTimeout(timer);
+      if (jarKey) jarStore(jarKey, r);
       return r;
     } catch { clearTimeout(timer); return null; }
   };
   const fetchUp = async (url: string) => {
-    let r = await fetchOnce(url, uaParam || browserUA);
-    // Bloqueio por UA/IP (403/429/5xx) ou rede: uma segunda chance com
-    // UA de player antes de declarar o fornecedor fora do ar.
-    // Segunda chance so em bloqueio rapido (401/403/429): timeout/
-    // 5xx repetindo com outro UA so dobrava a espera do cliente.
-    if (r && [401, 403, 429].includes(r.status)) {
-      try { await r?.body?.cancel(); } catch { /* descarta */ }
-      const retry = await fetchOnce(url, uaParam ? browserUA : playerUA);
-      if (retry && (!r || retry.ok || retry.status < r.status)) r = retry;
+    // Variantes em bloqueio rapido (401/403/429): o APK manda UA de
+    // player e nenhum Referer; o proxy mandava UA de navegador +
+    // Referer da origem, combinacao que hotlink de provedor barra.
+    // Com Referer/UA assinados do addon, eles mandam (so troca o UA).
+    const variants = (uaParam || refererParam)
+      ? [{ ua: uaParam || browserUA, ref: refererParam || "origin" },
+         { ua: browserUA, ref: refererParam || "origin" }]
+      : [{ ua: browserUA, ref: "origin" },
+         { ua: playerUA, ref: "" },
+         { ua: browserUA, ref: "" }];
+    let r = await fetchOnce(url, variants[0].ua, variants[0].ref);
+    for (let i = 1; i < variants.length; i++) {
+      if (!r || ![401, 403, 429].includes(r.status)) break;
+      const retry = await fetchOnce(url, variants[i].ua, variants[i].ref);
+      if (retry && (retry.ok || retry.status < r.status)) {
+        try { await r?.body?.cancel(); } catch { /* descarta */ }
+        r = retry;
+      } else {
+        try { await retry?.body?.cancel(); } catch { /* descarta */ }
+      }
     }
     return r;
+  };
+  // Corpo da playlist com prazo: cabecalho rapido e corpo travado
+  // segurava o manifesto alem do timeout do player no PC.
+  const readText = async (res: Response) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([res.text(), new Promise<string>(
+        (_, reject) => { timer = setTimeout(
+          () => reject(new Error("playlist_timeout")), 8000); })]);
+    } catch { return ""; } finally { clearTimeout(timer); }
   };
 
   // Canal .ts (Xtream): pede a variante .m3u8 ANTES de abrir o .ts.
@@ -129,7 +194,7 @@ Deno.serve(async (req) => {
     const m3u8 = target.href.replace(/\.ts($|\?)/i, ".m3u8$1");
     const alt = await fetchUp(m3u8);
     if (alt?.ok && isPlaylist(m3u8, alt.headers.get("content-type") ?? "")) {
-      const txt = await alt.text().catch(() => "");
+      const txt = await readText(alt);
       if (txt.includes("#EXTM3U")) {
         upstream = alt; target = new URL(m3u8); prefetchedPlaylist = txt;
       }
@@ -143,7 +208,7 @@ Deno.serve(async (req) => {
       { status: 502, headers: cors });
   const type = upstream.headers.get("content-type") ?? "";
   if (upstream.ok && isPlaylist(target.href, type)) {
-    const text = prefetchedPlaylist ?? await upstream.text();
+    const text = prefetchedPlaylist ?? await readText(upstream);
     if (text.includes("#EXTM3U")) {
       const self = new URL(req.url);
       const makeUrl = async (absolute: string) => {
@@ -169,7 +234,7 @@ Deno.serve(async (req) => {
       { status: 502, headers: cors });
   }
   if (upstream.ok && isMpd(target.href, type)) {
-    const text = await upstream.text();
+    const text = await readText(upstream);
     if (text.includes("<MPD")) {
       const self = new URL(req.url);
       const base = upstream.url || target.href;

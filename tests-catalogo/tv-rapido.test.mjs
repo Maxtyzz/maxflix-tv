@@ -22,8 +22,8 @@ test("prazos ao vivo curtos: rota 9s/10s, fonte 12s/16s", () => {
   assert.match(app, /opts\.live \? 9000 : 14000/);
   assert.match(app, /opts\.live \? 10000 : 30000/);
   assert.match(app, /item\?\.kind === "channel"[\s\S]{0,60}12000 : 16000/);
-  assert.match(app, /manifestLoadingTimeOut: opts\.live \? 6000 : 8000/);
-  assert.match(app, /fragLoadingTimeOut: opts\.live \? 8000 : 10000/);
+  assert.match(app, /manifestLoadingTimeOut: opts\.live \? 9000 : 8000/);
+  assert.match(app, /fragLoadingTimeOut: opts\.live \? 12000 : 10000/);
 });
 
 test("entrega pre-buscada ao selecionar o canal, nao so no hover", () => {
@@ -33,9 +33,9 @@ test("entrega pre-buscada ao selecionar o canal, nao so no hover", () => {
 test("proxy: playlist 6s e 2a chance so em bloqueio rapido", () => {
   for (const src of [proxy, bundle]) {
     assert.match(src, /u \? 20000 : 6000/);
-    assert.match(src, /if \(r && \[401, 403, 429\]\.includes\(r\.status\)\)/);
+    assert.match(src, /!\[401, 403, 429\]\.includes\(r\.status\)/);
     assert.doesNotMatch(src, /u \? 30000 : 12000/);
   }
 });
 
-test("cache v109", () => assert.match(sw, /maxflix-v109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site/));
+test("cache v109", () => assert.match(sw, /maxflix-v109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site|113-history-pc/));

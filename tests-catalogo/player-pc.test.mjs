@@ -54,7 +54,7 @@ test("site: proxy assinado de reserva, HTTP entra, headers vao primeiro", () => 
   assert.match(app, /needsProxyFirst/);
   assert.match(app, /startAttach\(stream\.url, \[proxyPromise,[\s\S]{0,160}useExt\)/);
   assert.match(app, /\.filter\(st => \/\^https\?:\\\/\\\//);
-  assert.match(sw, /maxflix-v105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site/);
+  assert.match(sw, /maxflix-v105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site|113-history-pc/);
 });
 
 test("servidor: so admin/assinante recebe proxy; token amarra a fonte", () => {
@@ -62,7 +62,7 @@ test("servidor: so admin/assinante recebe proxy; token amarra a fonte", () => {
   assert.match(entregar, /has_active_subscription/);
   assert.match(entregar, /signedAddonProxyUrl/);
   assert.match(proxy, /validAddonProxyToken\(exp, sig, u,/);
-  assert.match(proxy, /refererParam \|\| new URL\(url\)\.origin/);
+  assert.match(proxy, /refererParam \|\| \"origin\"/);
   assert.match(proxy, /rewriteMpd\(text, base, makeUrl\)/);
   for (const b of [bundleEntregar, bundleProxy]) {
     assert.match(b, /signedAddonProxyUrl/);
