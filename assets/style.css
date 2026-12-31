@@ -1397,3 +1397,33 @@ html.low-end .tv-controls{backdrop-filter:none}
 @media(max-width:560px){.support-whatsapp{padding:18px}.whatsapp-btn{width:100%}}
 
 .watch-bar{display:block;height:4px;background:rgba(255,255,255,.18);border-radius:2px;margin:6px 3px 0;overflow:hidden}.watch-bar i{display:block;height:100%;background:#e50914}
+
+/* Ficha menor, sem rolagem (dono 31/12 14:14): cabe na tela, Assistir/
+   Trailer a direita dos generos/elenco, na parte de baixo da ficha. */
+dialog:has(.cine-modal){max-height:calc(100dvh - 20px);overflow:hidden}
+.cine-content{min-height:0;height:min(88dvh,700px);padding:clamp(18px,3vw,36px);gap:20px}
+.cine-detail:not(.cine-modal) .cine-content{height:auto;min-height:min(72vh,600px)}
+.cine-logo{max-height:84px;max-width:min(340px,72%);margin-bottom:8px}
+.cine-title{font-size:clamp(30px,4vw,48px);margin:4px 0 8px}
+.cine-facts{font-size:15px;gap:18px;margin:6px 0}
+.cine-overview{font-size:15px;line-height:1.5;margin:8px 0 12px;
+  display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.cine-row{margin:6px 0;gap:6px}
+.cine-pill{padding:5px 12px;font-size:13px}
+.cine-actions{margin-top:16px}
+.cine-btn{padding:13px 26px;font-size:15px}
+@media(min-width:901px){
+  .cine-modal:not(.has-episodes) .cine-actions{
+    position:absolute;right:clamp(18px,3vw,36px);bottom:clamp(18px,3vw,36px);
+    margin:0;justify-content:flex-end;max-width:46%}
+  .cine-modal.has-episodes .cine-episodes{max-height:calc(88dvh - 72px)}
+}
+@media(max-width:900px){
+  .cine-content{height:min(92dvh,760px);padding:18px;align-content:end}
+  .cine-detail.has-episodes .cine-content{height:min(92dvh,760px)}
+  .cine-logo{max-height:64px}
+  .cine-overview{-webkit-line-clamp:3;font-size:14px}
+  .cine-episodes{max-height:34dvh}
+  .cine-actions{margin-top:12px}
+  .cine-btn{padding:12px 20px;font-size:14px}
+}
