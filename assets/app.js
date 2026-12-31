@@ -3814,6 +3814,7 @@ function pageInicio() {
         <a class="outline" href="#/configuracoes">Minha assinatura</a></div>
       </article>
     </div>
+    ${trustSection()}
     ${member ? "" : `<div class="wrap"><div class="home-final-cta">
       <h2>Pronto para assistir?</h2>
       <p>Comece com 1 hora grátis e, se gostar, assine a partir de ${money(chargePrice(FALLBACK_PLANS[0]))}/mês.</p>
@@ -3899,6 +3900,86 @@ async function mountHome() {
   show(0); restart();
 }
 
+
+/* ---------- confiança de marca (v129): só prova verdadeira ---------- */
+function trustSection() {
+  return `<div class="wrap section home-trust" aria-label="Confiança MaxFlix TV">
+    <div class="rail-head"><div><div class="eyebrow">Confiança</div>
+    <h2>Quem é a MaxFlix TV</h2>
+    <p>A MaxFlix TV é um serviço brasileiro de TV, filmes, séries e animes por
+    assinatura, com conteúdo conforme a lista autorizada. Sem promessa milagrosa:
+    você testa antes, paga pelo Mercado Pago e renova só se quiser.</p></div></div>
+    <div class="trust-grid">
+      <article><span class="benefit-ico">▶</span><b>Teste antes de pagar</b>
+        <p>1 hora grátis, sem cadastro e sem cartão. Tocou, assistiu — só assina se gostar.</p></article>
+      <article><span class="benefit-ico">⚡</span><b>Pix pelo Mercado Pago</b>
+        <p>Pagamento processado pelo Mercado Pago, com liberação automática:
+        pagou no Pix, o acesso libera sozinho em instantes, sem mandar comprovante.</p></article>
+      <article><span class="benefit-ico">◆</span><b>Sem cobrança surpresa</b>
+        <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
+        simplesmente para — sem multa e sem pegadinha.</p></article>
+      <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
+        <p>APK v1.3.0 para celular/TV e programa Windows v1.0.7, os dois com
+        atualização dentro do próprio aplicativo.</p></article>
+      <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
+        <p>Dúvida ou problema de acesso? Fale no <a href="#/suporte">suporte do site</a>
+        ou acompanhe o canal <a href="https://t.me/maxtyzz_ofertas" target="_blank" rel="noopener">@maxtyzz_ofertas no Telegram</a>.</p></article>
+      <article><span class="benefit-ico">§</span><b>Regras claras</b>
+        <p>Leia antes de assinar: <a href="#/termos">Termos de uso</a>,
+        <a href="#/privacidade">Privacidade</a> e
+        <a href="#/cancelamento">Cancelamento e reembolso</a>, em linguagem simples.</p></article>
+    </div>
+  </div>`;
+}
+const LEGAL_PAGES = {
+  termos: {
+    eyebrow: "Regras claras", title: "Termos de uso",
+    intro: "Em linguagem simples: o que a MaxFlix TV é, quanto custa e como funciona.",
+    sections: [
+      ["O que é a MaxFlix TV", "Serviço brasileiro de assinatura para assistir a canais de TV, filmes, séries e animes no celular, na TV e no computador. O conteúdo disponível é o da lista autorizada da sua assinatura — não prometemos canal ou título fora dessa lista."],
+      ["Teste grátis", "Você pode testar por 1 hora, sem cadastro e sem cartão, antes de pagar qualquer plano. O teste é para conhecer o serviço; a área +18 não abre no teste."],
+      ["Planos e preços", "Mensal R$ 9,99, trimestral R$ 26,90, semestral R$ 49,90 e anual R$ 89,90. O cadastro só é pedido na hora da compra, para a assinatura ficar na sua conta."],
+      ["Pagamento e renovação", "O pagamento é processado pelo Mercado Pago (Pix e cartão). Pagou no Pix, o acesso libera sozinho em instantes. A renovação é manual: nada é cobrado automaticamente quando o período vence — você renova se quiser continuar."],
+      ["Sua conta", "A assinatura é pessoal, ligada à conta criada na compra. Guarde sua senha e não compartilhe o acesso. A mesma conta funciona no site, no APK e no programa Windows."],
+      ["Área +18", "Conteúdo adulto, quando disponível na sua lista, fica em área separada, só para maiores de 18 anos e protegida por PIN. Ao ativar, você confirma que é maior de idade."],
+      ["Suporte", "Problema de acesso, pagamento ou canal que não toca: fale com o suporte pelo site, na aba Suporte. Respondemos por lá mesmo."],
+    ],
+  },
+  privacidade: {
+    eyebrow: "Regras claras", title: "Privacidade",
+    intro: "Quais dados a MaxFlix TV usa e para quê, sem juridiquês.",
+    sections: [
+      ["Dados da conta", "Na compra, pedimos nome e e-mail para criar sua conta e liberar a assinatura. Sem compra, sem cadastro: o teste grátis não pede seus dados pessoais."],
+      ["Pagamento", "Pix e cartão são processados pelo Mercado Pago. Os dados do cartão são digitados no ambiente seguro do Mercado Pago — a MaxFlix TV não guarda o número do seu cartão."],
+      ["Teste grátis", "Para controlar a 1 hora de teste e evitar abuso, guardamos um identificador do aparelho. Ele não serve para te identificar pelo nome."],
+      ["Uso do serviço", "Guardamos o necessário para o serviço funcionar: sua assinatura, favoritos e histórico de reprodução na sua conta. Não vendemos seus dados pessoais."],
+      ["Seus direitos", "Quer ver, corrigir ou apagar os dados da sua conta? Peça pelo suporte do site, na aba Suporte, informando o e-mail da conta."],
+    ],
+  },
+  cancelamento: {
+    eyebrow: "Regras claras", title: "Cancelamento e reembolso",
+    intro: "Sem letra miúda: como parar de pagar e o que fazer se algo der errado.",
+    sections: [
+      ["Cancelar é só não renovar", "A renovação é manual e nada cobra sozinho. Se não quiser continuar, é só não renovar: o acesso vale até o fim do período já pago e depois para, sem multa e sem cobrança nova."],
+      ["Teste antes de decidir", "Antes de pagar, use a 1 hora grátis sem cadastro para conhecer o serviço no seu aparelho. Assim você só assina se funcionar bem para você."],
+      ["Problema de acesso ou pagamento", "Pagou e não liberou, liberou errado ou o acesso caiu? Fale com o suporte pelo site, na aba Suporte, informando o e-mail da conta, a data e o valor do pagamento. A gente confere o seu caso e resolve o acesso ou o pagamento conforme a situação."],
+      ["Reembolso", "Não prometemos devolução automática: cada caso de problema de acesso ou pagamento é analisado pelo suporte. Por isso o teste grátis existe — para você confirmar que funciona antes de pagar."],
+    ],
+  },
+};
+function pageLegal(kind) {
+  const p = LEGAL_PAGES[kind];
+  return `<section class="page wrap section legal-page">
+    <div class="section-head"><div class="eyebrow">${p.eyebrow}</div>
+    <h2>${p.title}</h2><p>${p.intro}</p></div>
+    <div class="legal-body">${p.sections.map(([h, t]) =>
+      `<article><h3>${h}</h3><p>${t}</p></article>`).join("")}</div>
+    <p class="fine center" style="margin-top:24px">
+      <a href="#/termos">Termos de uso</a> · <a href="#/privacidade">Privacidade</a> ·
+      <a href="#/cancelamento">Cancelamento e reembolso</a> · <a href="#/suporte">Suporte</a></p>
+  </section>`;
+}
+
 function pagePlanos() {
   return `<section class="page wrap section">
     <div class="section-head"><div class="eyebrow">Nossos planos</div>
@@ -3910,7 +3991,7 @@ function pagePlanos() {
       <td>${money(chargePrice(p))}</td><td>${money(Math.round(chargePrice(p) / p.duration_months))}</td>
       <td>${(viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - chargePrice(p) > 0 ? money((viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - chargePrice(p)) : "—"}</td>
       <td>Manual, você confirma</td></tr>`).join("")}</table></div>
-    <p class="fine center" style="margin-top:16px">Pagamento via Mercado Pago (Pix e cartão). Pagou no Pix, libera sozinho em instantes. Antes de pagar, teste 1 hora grátis. Dúvida? <a href="#/suporte">Fale com o suporte</a>.</p>
+    <p class="fine center" style="margin-top:16px">🔒 Pagamento via Mercado Pago (Pix e cartão). Pagou no Pix, libera sozinho em instantes. Renovação manual, sem cobrança automática. Antes de pagar, teste 1 hora grátis, sem cadastro. Dúvida? <a href="#/suporte">Fale com o suporte</a> · <a href="#/termos">Termos</a> · <a href="#/cancelamento">Cancelamento e reembolso</a></p>
   </section>`;
 }
 function pageComo() {
@@ -4129,7 +4210,7 @@ function pageCheckout(params) {
   const save = (viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - price;
   return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Checkout</div><h2>Finalizar assinatura</h2>
-    <p>Pagamento pelo Mercado Pago. Pagou no Pix, libera sozinho em instantes, sem mandar comprovante. Quer ver antes? Teste 1 hora grátis. Se travar, <a href="#/suporte">fale com o suporte</a>.</p></div>
+    <p>🔒 Pagamento pelo Mercado Pago. Pagou no Pix, libera sozinho em instantes, sem mandar comprovante. Renovação manual, sem cobrança automática. Quer ver antes? Teste 1 hora grátis, sem cadastro. Se travar, <a href="#/suporte">fale com o suporte</a> · <a href="#/termos">Termos de uso</a> · <a href="#/cancelamento">Cancelamento e reembolso</a></p></div>
     <div class="checkout-grid">
     <div class="panel"><h3>Como você quer pagar?</h3>
       ${user ? `<p>Conta: <b>${esc(profile?.name || user.email)}</b><br><span class="muted">${esc(user.email)}</span></p>
@@ -7234,7 +7315,7 @@ async function mountEmbedAdmin() {
 
 /* ---------- roteador SPA ---------- */
 const ROUTES = ["inicio","tv","canais","filmes","series","download","favoritos","configuracoes","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
-  "aplicativos","duvidas","suporte","revendedores","revendedor","cliente","checkout","teste","adulto"];
+  "aplicativos","duvidas","suporte","revendedores","revendedor","cliente","checkout","teste","adulto","termos","privacidade","cancelamento"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
   // Site (navegador): pagina inicial de volta, abre no Inicio.
@@ -7292,6 +7373,7 @@ async function render() {
     if (b && deferredInstall) { b.hidden = false;
       b.onclick = async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; }; } }
   else if (r === "duvidas") app.innerHTML = pageDuvidas();
+  else if (r === "termos" || r === "privacidade" || r === "cancelamento") app.innerHTML = pageLegal(r);
   else if (r === "suporte") { app.innerHTML = pageSuporte(); mountSuporte(); }
   else if (r === "revendedores") { app.innerHTML = pageRevendedores();
     $("#btn-reseller-page").onclick = openReseller; }
