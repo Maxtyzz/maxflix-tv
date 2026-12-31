@@ -1293,3 +1293,13 @@ html.low-end .tv-controls{backdrop-filter:none}
   .dash-compact .stat b{font-size:16px}
   .settings-actions .btn,.settings-actions .outline{padding:8px 12px;font-size:13px}
 }
+
+/* v127: confianca (auditoria 100 compradores) */
+.plan-includes{list-style:none;margin:14px 0 18px;padding:0;text-align:left;display:grid;gap:8px}
+.plan-includes li{position:relative;padding-left:22px;color:#d8d8e2;font-size:14px;line-height:1.4}
+.plan-includes li:before{content:"✓";position:absolute;left:0;color:var(--red2,#ff4055);font-weight:800}
+.tech-details{margin-top:10px}
+.tech-details summary{cursor:pointer;color:#9a9aa8;font-size:13px}
+.tech-details p{word-break:break-all}
+.footer [hidden]{display:none!important}
+.home-hero-what{margin:10px 0 2px;color:#e7e7ee;font-size:15px;line-height:1.45;max-width:560px}

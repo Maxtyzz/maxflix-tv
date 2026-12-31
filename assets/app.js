@@ -537,12 +537,20 @@ function planCard(p) {
   const price = chargePrice(p);
   const per = Math.round(price / p.duration_months);
   const save = (viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - price;
-  return `<article class="plan ${p.duration_months === 12 ? "featured" : ""}" data-plan-card="${esc(p.id)}" role="button" tabindex="0" aria-label="Assinar plano ${esc(p.name)}">
-    ${p.duration_months === 12 ? '<span class="ribbon">Melhor custo-benefício</span>' : save > 0 ? `<span class="ribbon soft">Economize ${money(save)}</span>` : ""}
+  const entry = p.duration_months === 1;
+  return `<article class="plan ${entry ? "featured" : ""}" data-plan-card="${esc(p.id)}" role="button" tabindex="0" aria-label="Assinar plano ${esc(p.name)}">
+    ${entry ? '<span class="ribbon">Comece por aqui</span>' : save > 0 ? `<span class="ribbon soft">Economize ${money(save)}</span>` : ""}
     <h3>${esc(p.name)}</h3><div class="price">${money(price)}</div>${viaReseller() ? '<p class="fine">Preço pelo link do revendedor</p>' : ""}
     <p>${p.duration_months} ${p.duration_months > 1 ? "meses" : "mês"} de acesso</p>
     <p class="per">Equivalente a ${money(per)} por mês</p>
     ${save > 0 ? `<p class="save">Economia de ${money(save)}</p>` : ""}
+    <ul class="plan-includes">
+      <li>TV, filmes, séries e animes da lista autorizada</li>
+      <li>Celular, TV, computador e site com a mesma conta</li>
+      <li>Teste grátis de 1 hora antes de pagar</li>
+      <li>Pagou no Pix, libera sozinho em instantes</li>
+      <li>Renovação manual, sem cobrança surpresa</li>
+    </ul>
     <button class="btn" data-plan="${esc(p.id)}">QUERO ASSINAR</button></article>`;
 }
 function bindPlans(root = document) {
@@ -644,6 +652,13 @@ function syncTrialButtons() {
   document.body.classList.toggle("member-active", memberActive());
   document.querySelectorAll("[data-trial-top]").forEach((b) => {
     b.hidden = memberActive();
+  });
+  // Rodape limpo pro visitante: painel so admin logado, +18 so assinante.
+  document.querySelectorAll("[data-footer-admin]").forEach((b) => {
+    b.hidden = !isAdmin();
+  });
+  document.querySelectorAll("[data-footer-adult]").forEach((b) => {
+    b.hidden = !memberActive();
   });
 }
 
@@ -3456,17 +3471,17 @@ function platformMatches(platform, text) {
 }
 function platformsSection() {
   return `<div class="wrap section platforms-section">
-    <div class="section-head"><div class="eyebrow">Descubra por plataforma</div>
-    <h2>Plataformas de streaming</h2>
-    <p>Explore filmes, séries e animes organizados pela plataforma de origem, conforme os metadados do catálogo.</p></div>
+    <div class="section-head"><div class="eyebrow">Catálogo de referência</div>
+    <h2>Descubra por plataforma de origem</h2>
+    <p>Referência pra você achar o que gosta: os títulos são organizados pela plataforma de origem. Isso não é assinatura dessas plataformas — você assiste ao que estiver na lista autorizada da MaxFlix.</p></div>
     <div class="platform-grid">${PLATFORMS.map(p => `
       <a class="platform-card" href="#/plataforma?id=${p.id}"
         style="background:${p.bg}" aria-label="Ver títulos de ${esc(p.name)}">
         <span class="platform-name" style="color:${p.fg}">${esc(p.name)}</span>
         <span class="platform-go">Explorar →</span></a>`).join("")}
     </div>
-    <p class="fine">Organização informativa do catálogo MaxFlix TV, sem parceria oficial com as plataformas citadas.
-    Assistir só nos títulos da lista autorizada da sua assinatura.</p>
+    <p class="fine">Catálogo de referência, sem parceria oficial com as plataformas citadas e sem assinatura delas incluída.
+    Reprodução conforme a lista autorizada da sua assinatura.</p>
   </div>`;
 }
 function pagePlataformas() {
@@ -3735,19 +3750,18 @@ function pageInicio() {
     <span class="home-hero-shade" aria-hidden="true"></span>
     <div class="home-hero-copy">
       <div class="eyebrow"><span class="live-dot"></span>MAXFLIX TV · FILMES, SÉRIES E CANAIS AO VIVO</div>
-      <h1 id="home-hero-title">Seu entretenimento começa aqui.</h1>
+      <h1 id="home-hero-title">TV, filmes, séries e animes num só lugar.</h1>
       <p class="home-hero-meta" id="home-hero-meta" hidden></p>
       <p class="home-hero-overview" id="home-hero-overview">${member
         ? "Sua assinatura está ativa. Assista aos seus conteúdos favoritos no celular, no computador e na TV — tudo em um só lugar."
-        : "Explore o catálogo, experimente grátis e assista aos seus conteúdos favoritos no celular, no computador e na TV — tudo em um só lugar."}</p>
+        : "Você assiste canais de TV, filmes, séries e animes da lista autorizada, no celular, na TV e no computador. Comece com 1 hora grátis, sem pagar nada."}</p>
+      ${member ? "" : `<p class="home-hero-what">Você assiste <b>canais de TV, filmes, séries e animes</b> da lista autorizada — no celular, na TV e no computador.</p>`}
       <div class="hero-actions">
         ${member
           ? `<a class="btn pulse-btn" href="#/canais">▶ Continuar assistindo</a>
              <a class="outline glass-btn" href="#/filmes">Explorar catálogo</a>`
           : `<button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
              <a class="outline glass-btn" id="home-hero-secondary" href="#/planos">Planos e pagamento</a>`}
-        <a class="outline glass-btn" href="#/download" data-app-download>↓ Baixar o APK</a>
-        <a class="outline glass-btn" href="${WIN_URL}" data-app-download>↓ Baixar para Windows</a>
       </div>
       ${member ? "" : `<div class="home-price-pill">A partir de <strong>${money(chargePrice(FALLBACK_PLANS[0]))}</strong>/mês
         <span>· Pix e cartão · renovação manual, sem cobrança surpresa</span></div>`}
@@ -3755,6 +3769,27 @@ function pageInicio() {
     <div class="home-hero-dots" id="home-hero-dots" role="tablist" aria-label="Destaques"></div>
   </div>
   <div class="home-body">
+    <div id="home-rails"></div>
+    ${platformsSection()}
+    <div class="wrap home-benefits">
+      ${member ? "" : `<article><span class="benefit-ico">▶</span><b>1 hora grátis</b>
+        <p>Teste a MaxFlix TV antes de pagar qualquer plano.</p></article>`}
+      <article><span class="benefit-ico">⚡</span><b>Liberação automática</b>
+        <p>Pagou no Pix ou cartão, o acesso libera sozinho após a confirmação.</p></article>
+      <article><span class="benefit-ico">▣</span><b>Multidispositivos</b>
+        <p>Celular, computador e TV com a mesma conta e assinatura.</p></article>
+      <article><span class="benefit-ico">◆</span><b>Sem cobrança surpresa</b>
+        <p>Renovação manual: você confirma cada período, nada renova sozinho.</p></article>
+    </div>
+    <div class="wrap section home-plans">
+      <div class="rail-head"><div><div class="eyebrow">Planos</div>
+      <h2>Mais entretenimento. Menos gastos.</h2>
+      <p>Valor total, período e renovação manual claros desde o começo.</p></div>
+      <a class="rail-more" href="#/planos">Comparar planos →</a></div>
+      <div class="plan-grid">${plans.map(planCard).join("")}</div>
+      <p class="fine center" style="margin-top:16px">Pagamento via Mercado Pago (Pix e cartão).
+      Pagou no Pix, libera sozinho em instantes — sem mandar comprovante.</p>
+    </div>
     <div class="wrap home-quick" aria-label="Download e pagamento">
       <article class="home-quick-card home-quick-apk" data-app-download>
         <span class="home-quick-ico" aria-hidden="true">↓</span>
@@ -3779,35 +3814,12 @@ function pageInicio() {
         <a class="outline" href="#/configuracoes">Minha assinatura</a></div>
       </article>
     </div>
-    <div id="home-rails"></div>
-    ${platformsSection()}
-    <div class="wrap home-benefits">
-      ${member ? "" : `<article><span class="benefit-ico">▶</span><b>1 hora grátis</b>
-        <p>Teste a MaxFlix TV antes de pagar qualquer plano.</p></article>`}
-      <article><span class="benefit-ico">⚡</span><b>Liberação automática</b>
-        <p>Pagou no Pix ou cartão, o acesso libera sozinho após a confirmação.</p></article>
-      <article><span class="benefit-ico">▣</span><b>Multidispositivos</b>
-        <p>Celular, computador e TV com a mesma conta e assinatura.</p></article>
-      <article><span class="benefit-ico">◆</span><b>Sem cobrança surpresa</b>
-        <p>Renovação manual: você confirma cada período, nada renova sozinho.</p></article>
-    </div>
-    <div class="wrap section home-plans">
-      <div class="rail-head"><div><div class="eyebrow">Planos</div>
-      <h2>Mais entretenimento. Menos gastos.</h2>
-      <p>Valor total, período e renovação manual claros desde o começo.</p></div>
-      <a class="rail-more" href="#/planos">Comparar planos →</a></div>
-      <div class="plan-grid">${plans.map(planCard).join("")}</div>
-      <p class="fine center" style="margin-top:16px">Pagamento via Mercado Pago (Pix e cartão).
-      A liberação acontece somente após confirmação verificada do pagamento no servidor.</p>
-    </div>
     ${member ? "" : `<div class="wrap"><div class="home-final-cta">
       <h2>Pronto para assistir?</h2>
       <p>Comece com 1 hora grátis e, se gostar, assine a partir de ${money(chargePrice(FALLBACK_PLANS[0]))}/mês.</p>
       <div class="hero-actions" style="justify-content:center">
         <button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
-        <a class="outline glass-btn" href="#/planos">Planos e pagamento</a>
-        <a class="outline glass-btn" href="#/download" data-app-download>↓ Baixar o APK</a>
-        <a class="outline glass-btn" href="${WIN_URL}" data-app-download>↓ Baixar para Windows</a></div>
+        <a class="outline glass-btn" href="#/planos">Planos e pagamento</a></div>
     </div></div>`}
     <div class="wrap">${tmdbAttribution()}</div>
   </div></section>`;
@@ -3894,11 +3906,11 @@ function pagePlanos() {
     <p>Escolha o plano ideal e aproveite tudo que a MAXFLIX TV tem para oferecer. Valor total, período e renovação manual claros, sem surpresa.</p></div>
     <div class="plan-grid" id="plan-grid">${plans.map(planCard).join("")}</div>
     <div class="compare"><table><tr><th>Plano</th><th>Total cobrado</th><th>Por mês</th><th>Economia</th><th>Renovação</th></tr>
-    ${plans.map(p => `<tr class="${p.duration_months === 12 ? "best" : ""}"><td>${esc(p.name)}${p.duration_months === 12 ? " ★ Melhor custo-benefício" : ""}</td>
+    ${plans.map(p => `<tr class="${p.duration_months === 1 ? "best" : ""}"><td>${esc(p.name)}${p.duration_months === 1 ? " ★ Comece por aqui" : ""}</td>
       <td>${money(chargePrice(p))}</td><td>${money(Math.round(chargePrice(p) / p.duration_months))}</td>
       <td>${(viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - chargePrice(p) > 0 ? money((viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - chargePrice(p)) : "—"}</td>
       <td>Manual, você confirma</td></tr>`).join("")}</table></div>
-    <p class="fine center" style="margin-top:16px">Pagamento via Mercado Pago (Pix e cartão). A liberação acontece somente após confirmação verificada do pagamento no servidor.</p>
+    <p class="fine center" style="margin-top:16px">Pagamento via Mercado Pago (Pix e cartão). Pagou no Pix, libera sozinho em instantes. Antes de pagar, teste 1 hora grátis. Dúvida? <a href="#/suporte">Fale com o suporte</a>.</p>
   </section>`;
 }
 function pageComo() {
@@ -3906,7 +3918,7 @@ function pageComo() {
     <div class="eyebrow">Como funciona</div><h2>Comece em três passos</h2></div>
     <div class="steps">
     <article><span class="step-icon">01</span><h3>Experimente grátis</h3><p>Experimente 1 hora grátis e explore o catálogo.</p></article>
-    <article><span class="step-icon">02</span><h3>Escolha e pague</h3><p>Selecione o plano e pague pelo Mercado Pago, no Pix ou cartão. A confirmação é verificada no servidor.</p></article>
+    <article><span class="step-icon">02</span><h3>Escolha e pague</h3><p>Selecione o plano e pague pelo Mercado Pago, no Pix ou cartão. Pagou no Pix, libera sozinho em instantes.</p></article>
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
@@ -3971,10 +3983,10 @@ function pageApps() {
     <div class="steps">
     <article><h3>APK Android + TV (v1.3.0)</h3><p>Baixe e toque no arquivo para instalar. Na primeira vez o Android pede permissão de “instalar apps desconhecidos” — é o aviso normal de APK fora da Play Store. Depois, quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro, sem ir ao site baixar.</p>
     <button class="btn" id="apk-btn">Baixar o APK · 4,0 MB</button>
-    <p class="fine">SHA-256: ${APK_SHA256}</p></article>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">SHA-256: ${APK_SHA256}</p></details></article>
     <article><h3>Windows 10/11 (PC) — v${WIN_VERSION}</h3><p>App nativo com player libmpv embutido: toca canal, filme e série direto do computador, igual ao APK, sem o bloqueio do navegador e sem precisar instalar o VLC. Mesma conta e assinatura do site — quem já assina não paga de novo. Quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro, sem ir ao site baixar.</p>
     <a class="btn" href="${WIN_URL}">Baixar para Windows · ${WIN_SIZE}</a>
-    <p class="fine">Instalador MaxFlix-TV-Setup.exe · SHA-256: ${WIN_SHA256}</p></article>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Instalador MaxFlix-TV-Setup.exe · SHA-256: ${WIN_SHA256}</p></details></article>
     <article><h3>Android sem APK (Chrome)</h3><p>Toque em instalar abaixo. Se o botão não aparecer, abra o menu ⋮ e toque em <b>Instalar aplicativo</b>.</p>
     <button class="btn" id="install-btn" hidden>Instalar o app</button></article>
     <article><h3>iPhone (Safari)</h3><p>Toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p></article>
@@ -3984,10 +3996,10 @@ function pageApps() {
 }
 function pageDuvidas() {
   const q = [
-    ["A demonstração é realmente grátis?", "Sim: tempo configurado por canal demonstrativo, sem cadastro para começar. Depois, a assinatura libera o catálogo do seu plano."],
+    ["O teste é realmente grátis?", "Sim: 1 hora grátis pra conhecer antes de pagar qualquer plano. Depois, a assinatura libera o catálogo do seu plano."],
     ["O plano mensal precisa ser renovado?", "Sim. R$ 9,99 por mês, com renovação manual confirmada por você a cada período."],
     ["Existe desconto nos planos maiores?", "Sim. Trimestral R$ 26,90, semestral R$ 49,90 e anual R$ 89,90 custam menos que meses separados."],
-    ["Como pago?", "Pelo Mercado Pago, Pix ou cartão, após cadastro. A liberação acontece após confirmação verificada do pagamento no servidor."],
+    ["Como pago?", "Pelo Mercado Pago, Pix ou cartão, após cadastro. Pagou no Pix, libera sozinho em instantes, sem mandar comprovante."],
     ["O que acontece quando o acesso vence?", "Novas liberações são bloqueadas e links expiram. Você renova quando quiser, sem cobrança automática escondida."],
     ["Posso revender?", "Sim. No painel do revendedor você define seu preço de venda acima da base (mensal acima de R$ 9,99) e fica com 40% de cada venda pelo seu link; 60% é da MaxFlix. Seu saldo é repassado no Pix todo último dia do mês. Quem compra vira cliente MaxFlix."],
   ];
@@ -4117,7 +4129,7 @@ function pageCheckout(params) {
   const save = (viaReseller() ? resellerPrice(FALLBACK_PLANS[0]) : 999) * p.duration_months - price;
   return `<section class="page wrap section"><div class="section-head">
     <div class="eyebrow">Checkout</div><h2>Finalizar assinatura</h2>
-    <p>Pagamento seguro via Mercado Pago. A liberação acontece somente após confirmação real do pagamento no servidor — nunca só pelo retorno da página.</p></div>
+    <p>Pagamento pelo Mercado Pago. Pagou no Pix, libera sozinho em instantes, sem mandar comprovante. Quer ver antes? Teste 1 hora grátis. Se travar, <a href="#/suporte">fale com o suporte</a>.</p></div>
     <div class="checkout-grid">
     <div class="panel"><h3>Como você quer pagar?</h3>
       ${user ? `<p>Conta: <b>${esc(profile?.name || user.email)}</b><br><span class="muted">${esc(user.email)}</span></p>
