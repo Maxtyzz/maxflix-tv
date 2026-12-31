@@ -1,7 +1,7 @@
 // Service worker MaxFlix: cache só da casca do site. Nunca cacheia API, login,
 // checkout nem URL de material (lista continua só pra assinante ativo).
 // v46: atualização forçada — rede sempre primeiro, sem HTTP cache velho do Pages.
-const CACHE = "maxflix-v181-tokyo-t4-certa";
+const CACHE = "maxflix-v182-elenco-foto-sem-cobrir";
 const SHELL = ["./", "./index.html", "./app.html", "./manifest.webmanifest",
   "./assets/style.css", "./assets/app.js", "./assets/config.js",
   "./assets/tmdb-cache.js", "./assets/tela-real.js", "./assets/icon-192.png", "./assets/icon-512.png"];

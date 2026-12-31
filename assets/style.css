@@ -1582,6 +1582,14 @@ dialog:has(.cine-modal){overflow:auto}
   .cine-title{font-size:26px}
 }
 
+/* Elenco sem cobrir o Assistir (dono 31/12 16:27, Spider-Man): a
+   altura fixa da ficha fazia o conteudo vazar e o elenco pintar por
+   cima dos botoes. Altura livre: botoes no fluxo, elenco embaixo. */
+.cine-modal .cine-content{height:auto;min-height:min(72dvh,620px)}
+.cine-modal .cine-actions{position:relative;z-index:2}
+#cine-cast-slot{position:relative;z-index:1;clear:both}
+.cine-cast{background:linear-gradient(180deg,#0b0b14,#0b0b14)}
+
 /* v169 Jogos em card igual filme/serie (dono 31/12 15:48):
    capa 2/3 na grade das outras guias, sem banner enorme. */
 .games-hero{padding:16px 20px;margin-bottom:6px;border-radius:18px}

@@ -4409,7 +4409,11 @@ function mountShowcaseDetail() {
           creditLine("Direção", crew.filter(c => c.job === "Director")) +
           creditLine("Roteiro", crew.filter(c => ["Writer", "Screenplay"].includes(c.job)));
         const list = normalizeCast(d);
-        if (list.length && slot.isConnected) { slot.innerHTML = castSectionHtml(list); return; }
+        if (list.length && slot.isConnected) {
+          slot.innerHTML = castSectionHtml(list);
+          if (list.some(c => !c.photo)) await fillCastPhotos(slot, mtype, null, list);
+          return;
+        }
       }
       const title = slot.dataset.castTitle, year = slot.dataset.castYear;
       const cat = await addonFetch(CINEMETA_SEARCH,
@@ -7291,15 +7295,51 @@ async function fillSynopsisPt(el, text) {
     }
   } catch { /* sem traducao: fica a sinopse original */ }
 }
-async function fillCastPhotos(slot, mtype, id) {
-  if (!slot || !/^tt\d+/.test(String(id || ""))) return;
+/* Foto do elenco quando a ficha so traz nomes (dono 31/12 16:27,
+   Harry Potter so com letras): o Cinemeta devolve cast so com nome,
+   sem foto. Busca a foto pelo nome exato no TVmaze (publico, sem
+   chave), com cache neste aparelho; nome diferente nao entra, pra
+   nao por foto de outra pessoa. Sem foto la, fica a letra. */
+async function castPhotoByName(name) {
+  const key = "maxflix_cast_photo_" + normTitle(name);
   try {
-    const d = await addonFetch(CINEMETA_SEARCH,
-      `/meta/${mtype}/${encodeURIComponent(id)}.json`, null, 6000);
-    const list = normalizeCast(d.meta || {});
-    if (list.some(c => c.photo || c.character) && slot.isConnected)
-      slot.innerHTML = castSectionHtml(list);
-  } catch { /* sem foto: fica o elenco que ja estava na ficha */ }
+    const cached = localStorage.getItem(key);
+    if (cached !== null) return cached;
+  } catch {}
+  let photo = "";
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
+    const r = await fetch("https://api.tvmaze.com/search/people?q=" +
+      encodeURIComponent(name), { signal: ctl.signal });
+    clearTimeout(timer);
+    const hits = r.ok ? await r.json() : [];
+    const hit = (Array.isArray(hits) ? hits : []).find(h =>
+      normTitle(h?.person?.name) === normTitle(name) && h?.person?.image?.medium);
+    photo = hit?.person?.image?.medium || "";
+  } catch { /* sem foto: fica a letra */ }
+  try { safeSetLocal(key, photo); } catch {}
+  return photo;
+}
+async function fillCastPhotos(slot, mtype, id, current) {
+  if (!slot) return;
+  let list = Array.isArray(current) ? current : [];
+  try {
+    if (/^tt\d+/.test(String(id || ""))) {
+      const d = await addonFetch(CINEMETA_SEARCH,
+        `/meta/${mtype}/${encodeURIComponent(id)}.json`, null, 6000);
+      const fromMeta = normalizeCast(d.meta || {});
+      if (fromMeta.length)
+        list = normalizeCast({ cast: [...list, ...fromMeta] });
+    }
+  } catch { /* segue com o elenco que ja estava na ficha */ }
+  if (!list.length) return;
+  const missing = list.filter(c => !c.photo).slice(0, 12);
+  if (missing.length) {
+    const photos = await Promise.all(missing.map(c => castPhotoByName(c.name)));
+    missing.forEach((c, i) => { if (photos[i]) c.photo = photos[i]; });
+  }
+  if (slot.isConnected) slot.innerHTML = castSectionHtml(list);
 }
 function bindAddonMetaButtons(rails, addons) {
   rails.querySelectorAll("[data-addon-meta]").forEach(b => b.onclick = async () => {
@@ -7446,8 +7486,11 @@ function bindAddonMetaButtons(rails, addons) {
           <div id="addon-player-body" class="cine-player-body"></div>
         </div>
       </div>`);
-      if (!normalizeCast(m).some(c => c.photo))
-        fillCastPhotos(document.querySelector("#cine-cast-slot"), mtype, m.id || id);
+      const castList = normalizeCast({ cast: [...normalizeCast(m),
+        ...altMetas.flatMap(x => normalizeCast(x))] });
+      if (castList.some(c => !c.photo))
+        fillCastPhotos(document.querySelector("#cine-cast-slot"), mtype,
+          m.id || id, castList);
       fillSynopsisPt(document.querySelector("[data-synopsis]"), m.description);
       document.querySelector("[data-title-fav]")?.addEventListener("click", (e) =>
         toggleTitleMark("favs", mtype + ":" + (m.id || id), e.currentTarget));
