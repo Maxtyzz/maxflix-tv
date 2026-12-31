@@ -1498,9 +1498,12 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
           backBufferLength: perfProfile.lowEnd ? 15 : 30,
           maxBufferHole: 0.5,
           abrEwmaDefaultEstimate: perfProfile.abrEstimate,
-          manifestLoadingTimeOut: 8000, manifestLoadingMaxRetry: 0,
-          levelLoadingTimeOut: 8000, levelLoadingMaxRetry: 1,
-          fragLoadingTimeOut: 10000, fragLoadingMaxRetry: 1,
+          manifestLoadingTimeOut: opts.live ? 6000 : 8000,
+          manifestLoadingMaxRetry: 0,
+          levelLoadingTimeOut: opts.live ? 6000 : 8000,
+          levelLoadingMaxRetry: 1,
+          fragLoadingTimeOut: opts.live ? 8000 : 10000,
+          fragLoadingMaxRetry: 1,
           fragLoadingRetryDelay: 500 });
         hls = inst;
         universalEngine = { kind: "hls", destroy: () => inst.destroy(),
@@ -1549,7 +1552,9 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
             if (mediaRetries === 2) inst.swapAudioCodec();
             inst.recoverMediaError();
           } else if (!settled) nextEngine(
-            Object.assign(new Error(d.details || "hls"), { status: d.response?.code }));
+            Object.assign(new Error(d.details || "hls"),
+              { status: d.response?.code,
+                routeDead: d.type === H.ErrorTypes.NETWORK_ERROR }));
           else fail(new Error(d.details || "hls"));
         });
       }, () => nextEngine(new Error("hls_load")));
@@ -1590,7 +1595,9 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
                 details: "shaka " + (detail.category || "") + " " +
                   (detail.code || "") }, src);
             console.warn("MAXFLIX shaka:", diag.kind, diag.detail);
-            if (!settled) nextEngine(new Error("shaka-" + (detail.code || "")));
+            if (!settled) nextEngine(Object.assign(
+              new Error("shaka-" + (detail.code || "")),
+              { routeDead: detail.category === 1 }));
             else if (detail.severity === 2) fail(new Error("shaka"));
           });
           tryPlay(); // enfileira o play enquanto o manifesto carrega
@@ -1657,7 +1664,8 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
           const diag = diagnosePlaybackError(
             { status: info?.code, details: "segmento " + kind + " " + detail }, src);
           console.warn("MAXFLIX mpegts:", diag.kind, diag.detail);
-          if (!settled) nextEngine(new Error("mpegts-" + detail));
+          if (!settled) nextEngine(Object.assign(
+            new Error("mpegts-" + detail), { routeDead: true }));
           else fail(new Error("mpegts"));
         });
         player.attachMediaElement(video);
@@ -1707,10 +1715,17 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
         chain = ["hls"];
       let idx = 0;
       const budget = fallbackUrl && !usedFallback && src !== fallbackUrl
-        ? Math.min(opts.firstTimeoutMs || opts.timeoutMs || 30000, 14000)
-        : (opts.timeoutMs || 30000);
+        ? Math.min(opts.firstTimeoutMs || opts.timeoutMs || 30000,
+            opts.live ? 9000 : 14000)
+        : Math.min(opts.timeoutMs || 30000, opts.live ? 10000 : 30000);
       const nextEngine = (err) => {
         if (settled) return fail(err);
+        // TV rapido (30/12 22:45, History no PC): erro de rede na rota
+        // (CORS, 403/502 do proxy, manifesto morto) nao se resolve
+        // trocando de motor na MESMA URL -- shaka/nativo so queimavam
+        // o prazo "conferindo". Pula direto p/ a rota reserva/fonte.
+        // Erro de codec/midia continua tentando o proximo motor.
+        if (err?.routeDead) idx = chain.length - 1;
         idx++;
         if (idx < chain.length) {
           console.warn("MAXFLIX motor", chain[idx - 1], "falhou, tentando",
@@ -2027,7 +2042,9 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
         // prazo tem que caber a entrega do proxy (playlist até 12s no
         // servidor + primeiro fragmento): teto curto = fonte viva
         // declarada morta ("transmissão indisponível" com canal no ar).
-        timeoutMs: sources.length > 1 ? 20000 : 30000,
+        timeoutMs: item?.kind === "channel"
+          ? (sources.length > 1 ? 12000 : 16000)
+          : (sources.length > 1 ? 20000 : 30000),
         onRoute: (route) => saveRoutePref(src.id, route),
         onFatal: () => { if (isCurrent()) onSwitch?.(src.id); },
       });
@@ -2423,7 +2440,8 @@ function mountCatalog(kind) {
       row.querySelector("[data-tv-uid]")?.setAttribute("aria-selected", "true");
       row.scrollIntoView({ block: "nearest" }); }
     if (play) playEntry(e);
-    else if (changed) showState(idleState(e));
+    else if (changed) { showState(idleState(e));
+      if (!channelLocked(e)) prefetchChannel(e); }
   }
   // Logo do canal no meio, brilhando, enquanto carrega (30/12 19:56).
   const loadingHTML = (e, extra = "") => `<div class="tv-loading">
@@ -3508,7 +3526,7 @@ function pageComo() {
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
 const APK_FILE = "MaxFlix-TV-1.2.5.apk";
-const APK_SHA256 = "9b68c6aa5496ed9dec9c605a5ce6738c1a49addc493ac2b8274c33334dc8ed86";
+const APK_SHA256 = "d19b88c43cb3f3d4a520d834d8fd1e08e776bd77917ff7765c38ccdc19e61ad5";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
