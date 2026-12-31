@@ -599,7 +599,10 @@ body{background:#07070f}
 .showcase .searchbar{gap:12px;margin-bottom:16px}
 .showcase .searchbar input,.showcase .searchbar select{background:#ffffff12;border:1px solid #ffffff1a;border-radius:99px;padding:15px 22px;backdrop-filter:blur(14px);color:#fff}
 .showcase .searchbar select option{background:#14141f}
-.showcase .chips{gap:10px;padding-bottom:20px}
+/* v176: fileira de generos quebra em linhas — nenhuma categoria
+   fica cortada/escondida na direita (dono 31/12 16:07). */
+.showcase .chips{gap:10px;padding-bottom:20px;flex-wrap:wrap;overflow:visible}
+.showcase .chip{white-space:nowrap}
 .showcase .chip{background:#ffffff12;border:1px solid #ffffff1a;border-radius:99px;padding:10px 20px;backdrop-filter:blur(12px);font-weight:700}
 .showcase .chip:hover{background:#ffffff26}
 .showcase .chip.on{background:linear-gradient(135deg,var(--red2),var(--red));border-color:transparent;box-shadow:0 8px 26px #ef233c55}
@@ -653,7 +656,7 @@ body{background:#07070f}
   border-radius:99px;padding:14px 20px;backdrop-filter:blur(14px);color:#fff}
 .platform-filters select{width:auto}
 .platform-filters select option{background:#14141f}
-.platform-page .chips{gap:10px;padding-bottom:20px}
+.platform-page .chips{gap:10px;padding-bottom:20px;flex-wrap:wrap;overflow:visible}
 .platform-page .chip{background:#ffffff12;border:1px solid #ffffff1a;border-radius:99px;
   padding:10px 20px;backdrop-filter:blur(12px);font-weight:700}
 .platform-page .chip:hover{background:#ffffff26}
