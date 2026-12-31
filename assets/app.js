@@ -4279,13 +4279,12 @@ async function mountShowcase(kind) {
     ...new Set(items.filter(i => titleKidsOk(i.genres)).flatMap(i => i.genres))]
     .filter(g => !kidsActive() || ["Todos","Animação","Família","Infantil","Aventura","Comédia","Fantasia"].includes(g))
     .slice(0, 15);
-  // Duas guias novas do lado do chip Crime (dono 31/12 16:01):
-  // Hentai e Porn, cada uma abre a area +18 ja filtrada e liberada
-  // so com o PIN. So assinante logado ve, nunca no perfil infantil
-  // nem visitante. Sem Crime na lista, vao no fim.
+  // Do lado do chip Crime fica um botao +18 (dono 31/12 16:04):
+  // clicou, pede o PIN; com o PIN certo libera as duas guias
+  // Hentai e Porn dentro da area. So assinante logado ve, nunca
+  // no perfil infantil nem visitante. Sem Crime, vai no fim.
   const adultChip = user && (activeSub() || isAdmin()) && !kidsActive()
-    ? '<a class="chip adult-chip" href="#/adulto?tipo=hentai" title="Hentai +18 (com PIN)">🔞 Hentai</a>'
-      + '<a class="chip adult-chip" href="#/adulto?tipo=porno" title="Porn +18 (com PIN)">🔞 Porn</a>' : "";
+    ? '<a class="chip adult-chip" href="#/adulto" title="Área +18 (com PIN)">🔞 +18</a>' : "";
   chipsEl.innerHTML = genres.map(g =>
     `<button class="chip ${genre === g ? "on" : ""}" data-genre="${esc(g)}">${esc(g)}</button>`
     + (g === "Crime" ? adultChip : "")).join("")
@@ -8929,8 +8928,8 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
   const cats = ["Todas", ...new Set(adultRails.map(x => x.category))];
   // Separado (dono 31/12 15:58): porno normal de um lado, hentai/
   // anime do outro, com filtro e secao propria pra cada um.
-  const kinds = [["todos", "Todos"], ["porno", "Pornô"], ["hentai", "Hentai (Anime)"]];
-  // Guia Hentai/Porn do lado do Crime ja abre filtrada (PIN antes).
+  // PIN certo libera as duas guias: Hentai e Porn (dono 31/12 16:04).
+  const kinds = [["todos", "Todos"], ["hentai", "🔞 Hentai"], ["porno", "🔞 Porn"]];
   let activeCat = "Todas", query = "",
     activeKind = ["hentai", "porno"].includes(routeParams().get("tipo"))
       ? routeParams().get("tipo") : "todos";
@@ -9000,7 +8999,7 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
     const embeds = er.items || [];
     if (embeds.length && $("#adult-rails")) {
       const sec = document.createElement("div");
-      sec.innerHTML = [["porno", "Pornô"], ["hentai", "Hentai (Anime)"]]
+      sec.innerHTML = [["hentai", "🔞 Hentai"], ["porno", "🔞 Porn"]]
         .map(([kind, label]) => {
           const group = (activeKind === "todos" || activeKind === kind)
             ? embeds.filter(m =>
