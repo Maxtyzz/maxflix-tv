@@ -60,5 +60,5 @@ test("servidor: entregar-material exige sessao +18 p/ adulto", () => {
 });
 
 test("cache novo p/ site e APK atualizarem", () => {
-  assert.match(sw, /maxflix-v87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia/);
+  assert.match(sw, /maxflix-v87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao/);
 });
