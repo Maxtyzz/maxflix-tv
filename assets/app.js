@@ -692,7 +692,10 @@ function avatarHTML(size) {
 }
 function syncTopAccount() {
   const box = document.querySelector("#top-avatar");
-  if (box) box.innerHTML = avatarHTML(38);
+  if (box) box.innerHTML = profileAvatarHTML(activeProfile(), 38);
+  const acct = document.querySelector(".top-account");
+  if (acct && !acct.dataset.pickerBound) { acct.dataset.pickerBound = "1";
+    acct.addEventListener("click", (ev) => { ev.preventDefault(); openProfilePicker(); }); }
   const side = document.querySelector(".side-avatar");
   if (side) side.innerHTML = avatarHTML(36);
 }
@@ -702,6 +705,178 @@ function tickTopClock() {
     { hour: "2-digit", minute: "2-digit" });
 }
 setInterval(tickTopClock, 20000);
+
+
+/* ---------- perfis por conta + infantil (dono 31/12 15:14) ----------
+   "Quem esta assistindo?": perfis separados na mesma conta, com
+   perfil infantil. O pai escolhe a idade maxima: L, 6, 10 ou 12.
+   No infantil so filme/serie de crianca dentro da idade e canal de
+   TV so de desenho. Nada de adulto. Sem classificacao etaria nos
+   metadados, o filtro e conservador por genero: sem sinal infantil
+   (Infantil/Familia/Animacao) nao entra; genero adulto bloqueia. */
+const KIDS_AGES = [0, 6, 10, 12];
+const kidsAgeLabel = (a) => a === 0 ? "Livre (L)" : a + " anos";
+const profilesKey = () => "maxflix_profiles_" + (user?.id || "visitante");
+const activeProfileKey = () => "maxflix_active_profile_" + (user?.id || "visitante");
+function loadProfiles() {
+  try {
+    const list = JSON.parse(localStorage.getItem(profilesKey()) || "null");
+    if (Array.isArray(list) && list.length) return list.slice(0, 5);
+  } catch {}
+  return [{ id: "principal", name: profile?.name || "Principal",
+    avatar: savedAvatar(), kids: false, maxAge: 12 }];
+}
+function saveProfiles(list) {
+  safeSetLocal(profilesKey(), JSON.stringify(list.slice(0, 5)));
+}
+function activeProfile() {
+  const list = loadProfiles();
+  const id = localStorage.getItem(activeProfileKey());
+  return list.find(p => p.id === id) || list[0];
+}
+const kidsActive = () => !!activeProfile()?.kids;
+const kidsMaxAge = () => {
+  const a = Number(activeProfile()?.maxAge);
+  return KIDS_AGES.includes(a) ? a : 12;
+};
+function setActiveProfile(id) {
+  safeSetLocal(activeProfileKey(), id);
+  document.body.classList.toggle("kids-profile", kidsActive());
+  syncTopAccount();
+}
+function profileAvatarHTML(p, size) {
+  const a = p?.avatar;
+  if (a?.type === "photo" && /^data:image\//.test(a.value || ""))
+    return `<img class="avatar-img" src="${a.value}" alt="" width="${size}" height="${size}">`;
+  if (a?.type === "emoji" && AVATARS.includes(a.value)) return esc(a.value);
+  return esc((p?.name || "?").trim()[0]?.toUpperCase() || "👤");
+}
+const KIDS_BLOCKED = ["terror","horror","crime","suspense","thriller","guerra","war",
+  "faroeste","western","novela","soap","reality","talk","noticias","news",
+  "documentario","documentary","misterio","mystery"];
+function titleKidsOk(genres) {
+  if (!kidsActive()) return true;
+  const g = (genres || []).map(x => normTitle(x));
+  if (!g.length) return false;
+  if (g.some(x => KIDS_BLOCKED.includes(x))) return false;
+  const infantil = g.includes("infantil") || g.includes("kids");
+  const familia = g.includes("familia") || g.includes("family");
+  const animacao = g.includes("animacao") || g.includes("animation") || g.includes("anime");
+  const age = kidsMaxAge();
+  if (age === 0) return infantil || (animacao && familia);
+  if (age === 6) return infantil || familia || animacao;
+  // 10 e 12: continua precisando sinal de crianca/familia/animacao;
+  // aventura/comedia/fantasia so junto desse sinal.
+  return infantil || familia || animacao;
+}
+const KIDS_CHANNEL_WORDS = ["infantil","kids","desenho","cartoon","crianca",
+  "discovery kids","nick jr","nickelodeon","disney junior","cartoonito",
+  "boomerang","tooncast","zoo moo","baby tv","cbeebies","gloob",
+  "ra tim bum","cartoon network"];
+function channelKidsOk(e) {
+  if (!kidsActive()) return true;
+  if (e.adult || e.demo) return false;
+  const text = normTitle(`${e.name || ""} ${e.display_name || ""} ` +
+    `${e.category || ""} ${e.group_name || ""}`);
+  return KIDS_CHANNEL_WORDS.some(w => text.includes(normTitle(w)));
+}
+function openProfilePicker() {
+  const list = loadProfiles(), cur = activeProfile();
+  openModal(`<div class="profile-picker">
+    <h2>Quem está assistindo?</h2>
+    <div class="profile-grid">
+      ${list.map(p => `<button class="profile-card${p.id === cur.id ? " picked" : ""}"
+          data-pick-profile="${esc(p.id)}">
+        <span class="profile-face">${profileAvatarHTML(p, 84)}</span>
+        <b>${esc(p.name)}</b>
+        <small>${p.kids ? "🧒 Infantil · até " + kidsAgeLabel(Number(p.maxAge) || 0) : "Perfil normal"}</small>
+      </button>`).join("")}
+    </div>
+    <p class="muted">Criar, editar idade do infantil e apagar perfil fica em
+      <a href="#/configuracoes" data-close-picker>Ajustes › Perfis</a>.</p>
+  </div>`);
+  document.querySelectorAll("[data-pick-profile]").forEach(b => b.onclick = () => {
+    setActiveProfile(b.dataset.pickProfile);
+    document.querySelector("#modal")?.close();
+    const p = activeProfile();
+    toast(p.kids ? `Perfil infantil de ${p.name}: só desenho e título de criança até ${kidsAgeLabel(kidsMaxAge())}.`
+      : `Perfil ${p.name} ativo.`);
+    if (kidsActive() && ["jogos","adulto"].includes(route())) location.hash = "#/tv";
+    else render();
+  });
+  document.querySelector("[data-close-picker]")?.addEventListener("click",
+    () => document.querySelector("#modal")?.close());
+}
+function profilesSettingsHTML() {
+  const list = loadProfiles(), cur = activeProfile();
+  return `<div class="profile-list">
+    ${list.map(p => `<div class="profile-row" data-profile-row="${esc(p.id)}">
+      <span class="profile-face small">${profileAvatarHTML(p, 48)}</span>
+      <span class="profile-fields">
+        <input data-pf-name value="${esc(p.name)}" maxlength="30" aria-label="Nome do perfil">
+        <label class="check"><input type="checkbox" data-pf-kids ${p.kids ? "checked" : ""}> Infantil</label>
+        <label>Idade máxima
+          <select data-pf-age ${p.kids ? "" : "disabled"}>
+            ${KIDS_AGES.map(a => `<option value="${a}" ${Number(p.maxAge) === a ? "selected" : ""}>${kidsAgeLabel(a)}</option>`).join("")}
+          </select></label>
+      </span>
+      <span class="profile-row-actions">
+        ${p.id === cur.id ? '<b class="ok">Ativo</b>'
+          : `<button class="outline" data-pf-use>Usar</button>`}
+        ${list.length > 1 ? '<button class="outline" data-pf-del>Apagar</button>' : ""}
+      </span>
+    </div>`).join("")}
+    </div>
+    <p class="settings-actions">
+      ${list.length < 5 ? '<button class="btn" id="pf-add">+ Novo perfil</button>' : ""}
+      <button class="outline" id="pf-picker">Quem está assistindo?</button>
+    </p>
+    <p class="muted">No perfil infantil só entram filmes e séries de criança
+      dentro da idade escolhida e canais de TV só de desenho. Nada de adulto,
+      nem Jogos. Os perfis ficam guardados neste aparelho, por conta.</p>`;
+}
+function mountProfilesSettings() {
+  const save = () => {
+    const list = loadProfiles();
+    document.querySelectorAll("[data-profile-row]").forEach(row => {
+      const p = list.find(x => x.id === row.dataset.profileRow);
+      if (!p) return;
+      p.name = row.querySelector("[data-pf-name]").value.trim() || p.name;
+      p.kids = row.querySelector("[data-pf-kids]").checked;
+      p.maxAge = Number(row.querySelector("[data-pf-age]").value);
+    });
+    saveProfiles(list);
+    document.body.classList.toggle("kids-profile", kidsActive());
+    syncTopAccount();
+  };
+  document.querySelectorAll("[data-profile-row]").forEach(row => {
+    row.querySelector("[data-pf-name]").onchange = save;
+    const kids = row.querySelector("[data-pf-kids]");
+    kids.onchange = () => { row.querySelector("[data-pf-age]").disabled = !kids.checked;
+      save(); toast(kids.checked ? "Perfil infantil ligado." : "Perfil normal."); render(); };
+    row.querySelector("[data-pf-age]").onchange = () => { save();
+      toast("Idade máxima do infantil: " + kidsAgeLabel(kidsMaxAge()) + "."); };
+    const use = row.querySelector("[data-pf-use]");
+    if (use) use.onclick = () => { save(); setActiveProfile(row.dataset.profileRow); render(); };
+    const del = row.querySelector("[data-pf-del]");
+    if (del) del.onclick = () => {
+      const list = loadProfiles().filter(x => x.id !== row.dataset.profileRow);
+      saveProfiles(list);
+      if (!list.some(x => x.id === activeProfile().id)) setActiveProfile(list[0].id);
+      toast("Perfil apagado."); render();
+    };
+  });
+  const add = document.querySelector("#pf-add");
+  if (add) add.onclick = () => {
+    const list = loadProfiles();
+    list.push({ id: "p" + Date.now(), name: "Novo perfil",
+      avatar: { type: "emoji", value: AVATARS[list.length % AVATARS.length] },
+      kids: false, maxAge: 12 });
+    saveProfiles(list); render();
+  };
+  const picker = document.querySelector("#pf-picker");
+  if (picker) picker.onclick = openProfilePicker;
+}
 
 /* Ajustes organizados como referencia do dono (31/12 15:13): lista
    de opcoes, cada uma abre so o que ja existe/funciona. */
@@ -749,8 +924,7 @@ function settingsMenuHTML() {
       <p class="muted">No player, os botões <b>Áudio</b> e <b>Legendas</b> trocam a faixa na hora, com o idioma escrito. Português já vem selecionado quando existe.</p>`)}
     ${item("aparencia","✦","Aparência e acessibilidade","Foto de perfil, foco do controle e hora", `
       <p class="muted">Bonequinho ou foto você escolhe aqui do lado. Na TV, as setas do controle movem um foco bem visível. A hora fica no topo, do lado da engrenagem.</p>`)}
-    ${item("perfis","👥","Perfis","Sua conta neste aparelho", `
-      <p class="muted">Conta: <b>${esc(user.email)}</b>. O bonequinho/foto escolhido aparece no quadro da conta, no topo.</p>`)}
+    ${item("perfis","👥","Perfis","Quem está assistindo, com infantil por idade", profilesSettingsHTML())}
     ${item("celular","📱","Controle pelo celular","Assista no celular, TV e computador", `
       <p class="settings-actions"><a class="outline" href="#/download" data-app-download>Baixar aplicativo</a></p>
       <p class="muted">Mesma conta no celular, na TV e no computador. Na TV dá para usar só o controle: setas, OK e voltar.</p>`)}
@@ -769,6 +943,7 @@ function settingsMenuHTML() {
   </div>`;
 }
 function mountSettingsMenu() {
+  mountProfilesSettings();
   document.querySelectorAll("[data-set-toggle]").forEach(btn => {
     btn.onclick = () => {
       const body = document.querySelector("#set-body-" + btn.dataset.setToggle);
@@ -783,6 +958,8 @@ function mountSettingsMenu() {
   const refreshAvatar = () => { syncTopAccount(); render(); };
   document.querySelectorAll("[data-avatar-emoji]").forEach(b => b.onclick = () => {
     safeSetLocal(avatarKey(), JSON.stringify({ type: "emoji", value: b.dataset.avatarEmoji }));
+    const list = loadProfiles(), cur = list.find(x => x.id === activeProfile().id);
+    if (cur) { cur.avatar = { type: "emoji", value: b.dataset.avatarEmoji }; saveProfiles(list); }
     toast("Bonequinho salvo no seu perfil."); refreshAvatar(); });
   const clear = document.querySelector("#avatar-clear");
   if (clear) clear.onclick = () => { localStorage.removeItem(avatarKey());
@@ -797,8 +974,10 @@ function mountSettingsMenu() {
       c.getContext("2d").drawImage(img, (img.width - side) / 2,
         (img.height - side) / 2, side, side, 0, 0, 256, 256);
       URL.revokeObjectURL(img.src);
-      if (safeSetLocal(avatarKey(), JSON.stringify(
-          { type: "photo", value: c.toDataURL("image/jpeg", 0.85) }))) {
+      const photo = c.toDataURL("image/jpeg", 0.85);
+      if (safeSetLocal(avatarKey(), JSON.stringify({ type: "photo", value: photo }))) {
+        const list = loadProfiles(), cur = list.find(x => x.id === activeProfile().id);
+        if (cur) { cur.avatar = { type: "photo", value: photo }; saveProfiles(list); }
         toast("Foto salva no seu perfil."); refreshAvatar();
       } else toast("Não coube guardar a foto neste aparelho.");
     };
@@ -820,6 +999,7 @@ function mountSettingsMenu() {
 }
 
 function syncTrialButtons() {
+  document.body.classList.toggle("kids-profile", kidsActive());
   syncTopAccount(); tickTopClock();
   document.body.classList.toggle("member-active", memberActive());
   document.querySelectorAll("[data-trial-top]").forEach((b) => {
@@ -3046,12 +3226,12 @@ function mountCatalog(kind) {
   const ADULT_GUIDE = "🔞 Adultos";
   const visibleEntries = () => entries.filter((e) =>
     (clientArea ? isClientAreaChannel(e) : !isClientAreaChannel(e)) &&
-    (adultToken || !e.adult));
+    (adultToken || !e.adult) && channelKidsOk(e));
   const guides = () => clientArea ? ["Todos", "Favoritos"]
     : ["Todos", "Favoritos", "Conhecer grátis",
     ...new Set(visibleEntries().filter((e) => !e.demo)
       .map((e) => e.category).filter(Boolean)),
-    ...(entries.some((e) => e.adult) ? [ADULT_GUIDE] : [])];
+    ...(!kidsActive() && entries.some((e) => e.adult) ? [ADULT_GUIDE] : [])];
   const entryOf = (uid) => entries.find((e) => e.uid === uid);
   const isFav = (e) => favorites.has(e.uid);
 
@@ -3732,6 +3912,11 @@ const tmdbBackdrop = (item, size = "w1280") => item.backdrop
   ? (item.backdrop.startsWith("http") ? item.backdrop : TMDB_IMG + size + item.backdrop)
   : tmdbPoster(item, "w500");
 function showcaseCard(item) {
+  if (kidsActive() && !titleKidsOk(item.genres)) return `<section class="page wrap section">
+    <div class="panel"><h3>🧒 Fora do perfil infantil</h3>
+    <p class="muted">Este título não entra no perfil infantil (até ${kidsAgeLabel(kidsMaxAge())}).
+    Troque de perfil no quadro da conta, no topo.</p>
+    <a class="btn" href="${back}">Ver títulos infantis</a></div></section>`;
   const auth = authorizedItem(item);
   return `<a class="show-card" href="#/${item.type === "movie" ? "filme" : "serie"}?id=${item.id}"
     aria-label="${esc(item.title)}">
@@ -3807,7 +3992,7 @@ async function mountShowcase(kind) {
       if (query) body.innerHTML = `<div class="panel"><h3>Pesquisando “${esc(query)}”…</h3>
         <p class="muted">Resultados dos catálogos logo acima; a vitrine entra em seguida.</p></div>`;
       return; }
-    const base = searchResults || items;
+    const base = (searchResults || items).filter(i => titleKidsOk(i.genres));
     const filtered = sortItems(base.filter(i =>
       (genre === "Todos" || (anime ? i.genres.includes("Animação") : i.genres.includes(genre))) &&
       (!query || normTitle(i.title + " " + i.originalTitle).includes(normTitle(query)))));
@@ -3832,11 +4017,11 @@ async function mountShowcase(kind) {
           ? `${filtered.length} título(s) na vitrine para “${esc(query)}”${sort === "year" ? " · lançamento: mais novo → mais antigo" : ""}`
           : `${anime ? "Animes" : genre !== "Todos" ? genre : kind} · ${sortLabel} (${filtered.length})`}</h3>
         <div class="show-grid">${filtered.map(showcaseCard).join("")}</div>`; return; }
-    const topRated = [...items].filter(i => i.rating).sort((a, b) => b.rating - a.rating).slice(0, 14);
-    const recent = [...items].filter(i => i.year).sort((a, b) => b.year - a.year).slice(0, 14);
+    const topRated = [...base].filter(i => i.rating).sort((a, b) => b.rating - a.rating).slice(0, 14);
+    const recent = [...base].filter(i => i.year).sort((a, b) => b.year - a.year).slice(0, 14);
     const genreRails = genres.slice(1, 5).map(g =>
       rail(g, items.filter(i => i.genres.includes(g)).slice(0, 14))).join("");
-    body.innerHTML = rail("Em alta agora", sortItems(items).slice(0, 14))
+    body.innerHTML = rail("Em alta agora", sortItems(base).slice(0, 14))
       + rail("Mais bem avaliados", topRated) + rail("Lançamentos e recentes", recent)
       + genreRails
       + `<h3 class="rail-title">Todos os ${kind.toLowerCase()}</h3>
@@ -3905,12 +4090,14 @@ async function mountShowcase(kind) {
   if (!body.isConnected) return;
   // Guia de Animes dentro de Séries (pedido dele): chip próprio logo após
   // Todos; o conteúdo vem dos catálogos de animação/anime dos addons.
-  genres = ["Todos", ...(type === "tv" ? ["Animes"] : []),
-    ...new Set(items.flatMap(i => i.genres))].slice(0, 15);
+  genres = ["Todos", ...(type === "tv" && !kidsActive() ? ["Animes"] : []),
+    ...new Set(items.filter(i => titleKidsOk(i.genres)).flatMap(i => i.genres))]
+    .filter(g => !kidsActive() || ["Todos","Animação","Família","Infantil","Aventura","Comédia","Fantasia"].includes(g))
+    .slice(0, 15);
   chipsEl.innerHTML = genres.map((g, i) =>
     `<button class="chip ${genre === g ? "on" : ""}" data-genre="${esc(g)}">${esc(g)}</button>`).join("");
   bindChips();
-  const featured = [...items].sort((a, b) => (b.popularity || 0) - (a.popularity || 0))[0];
+  const featured = items.filter(i => titleKidsOk(i.genres)).sort((a, b) => (b.popularity || 0) - (a.popularity || 0))[0];
   if (featured) heroEl.innerHTML = `<a class="show-hero" href="#/${type === "movie" ? "filme" : "serie"}?id=${featured.id}">
     <img src="${esc(tmdbBackdrop(featured, "w780"))}" srcset="${esc(tmdbBackdrop(featured, "w780"))} 780w, ${esc(tmdbBackdrop(featured))} 1280w" sizes="100vw" alt="" decoding="async" onerror="this.remove()">
     <span class="show-hero-shade"></span><span class="show-hero-copy">
@@ -6123,6 +6310,7 @@ function bindVideoProgress(video, watch) {
   window.addEventListener("pagehide", save);
 }
 function continueWatchingRail() {
+  if (kidsActive()) return "";
   const items = Object.values(watchStore())
     .filter(e => resumeSeconds(e) > 0 && e.manifestUrl && e.metaId)
     .sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 14);
@@ -6596,7 +6784,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
         let metas = [];
         const genreExtra = genreMode && !(anime && isAnimeCat(c)) ? genreOption(c) : "";
         try { metas = await addonMetas(a, c, q, genreExtra, signal); } catch { return; }
-        metas = metas.filter(m => m.name && String(m.name).trim()).filter(m => {
+        metas = metas.filter(m => m.name && String(m.name).trim() && titleKidsOk(m.genres)).filter(m => {
           const k = String(m.id || m.name || "").toLowerCase();
           if (!k || seenMeta.has(k)) return false; seenMeta.add(k); return true;
         });
@@ -6661,6 +6849,10 @@ function bindAddonMetaButtons(rails, addons) {
       }
       const m = data.meta || {};
       if (!m.name && !m.id) throw new Error("sem detalhes deste título");
+      if (kidsActive() && !titleKidsOk(m.genres)) {
+        document.querySelector("#modal")?.close();
+        return toast("Este título não entra no perfil infantil (até " + kidsAgeLabel(kidsMaxAge()) + ").");
+      }
       const videos = m.videos || [];
       const seasons = [...new Set(videos.map(v => v.season).filter(Boolean))].sort((x, y) => x - y);
       const reason = a.searchOnly ? "" : addonBlockReason(a);
@@ -8917,6 +9109,8 @@ addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredIns
 async function render() {
   stopDemo(); stopTrial(); clearInterval(homeHeroTimer); homeHeroTimer = null;
   const r = route(), app = $("#app");
+  if (kidsActive() && ["jogos", "adulto"].includes(r)) {
+    location.hash = "#/tv"; return; }
   if (!ADULT_ROUTES.includes(r) &&
       !(r === "assistir" && routeParams().get("adulto") === "1") && adultToken)
     lockAdult(true);

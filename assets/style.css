@@ -1515,3 +1515,19 @@ html.remote-nav .tv-row-main:focus,html.remote-nav [data-tv-uid]:focus{
 .set-arrow{font-size:24px;color:var(--muted,#a1a1aa)}
 .set-body{padding:6px 16px 18px 62px}
 @media(max-width:900px){.settings-layout{grid-template-columns:1fr;gap:16px}.set-body{padding-left:16px}}
+
+/* v161 Perfis + infantil (dono 31/12 15:14) */
+body.kids-profile [data-route="jogos"],body.kids-profile [data-footer-adult]{display:none!important}
+.profile-picker{text-align:center;padding:8px}
+.profile-grid{display:flex;flex-wrap:wrap;gap:18px;justify-content:center;margin:20px 0}
+.profile-card{display:grid;justify-items:center;gap:6px;background:transparent;border:2px solid transparent;border-radius:18px;padding:14px;color:#fff;cursor:pointer;min-width:128px}
+.profile-card:hover{background:#ffffff0d}
+.profile-card.picked{border-color:#2dd4bf}
+.profile-face{width:84px;height:84px;border-radius:18px;background:linear-gradient(135deg,#7c3aed,#ef233c);display:grid;place-items:center;font-size:46px;overflow:hidden;color:#fff;font-weight:800}
+.profile-face.small{width:48px;height:48px;font-size:26px;border-radius:12px;flex:none}
+.profile-list{display:grid;gap:10px}
+.profile-row{display:flex;gap:14px;align-items:center;background:#ffffff08;border-radius:16px;padding:12px}
+.profile-fields{display:flex;flex-wrap:wrap;gap:10px;align-items:center;flex:1;min-width:0}
+.profile-fields input[data-pf-name]{max-width:180px}
+.profile-row-actions{display:flex;gap:8px;align-items:center;flex:none}
+@media(max-width:640px){.profile-row{flex-wrap:wrap}}
