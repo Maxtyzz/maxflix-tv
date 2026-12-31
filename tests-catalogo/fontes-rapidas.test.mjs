@@ -55,4 +55,4 @@ test("catalogos do addon e ficha em paralelo", () => {
 });
 
 test("cache v108", () =>
-  assert.match(sw, /maxflix-v108-fontes-rapidas|109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site|113-history-pc|114-windows-libvlc|115-tela-preta|116-layout-sem-rolagem|117-desktop-inicio|118-versoes-atuais/));
+  assert.match(sw, /maxflix-v108-fontes-rapidas|109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site|113-history-pc|114-windows-libvlc|115-tela-preta|116-layout-sem-rolagem|117-desktop-inicio|118-versoes-atuais|119-interface-moderna/));

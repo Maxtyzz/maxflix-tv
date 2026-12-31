@@ -22,6 +22,6 @@ test("auto-site v112: ponte que aparece no meio refaz sozinha", () => {
 test("auto-site v112: canal fonte unica ganha segunda passada com proxy novo", () => {
   assert.match(app, /order\.length === 1 \|\| fastBlock/);
   assert.match(app, /\["rede", "autenticacao", "manifesto", "segmento"\]/);
-  assert.match(sw, /maxflix-v112-auto-site|maxflix-v113-history-pc|maxflix-v114-windows-libvlc|115-tela-preta|maxflix-v115-tela-preta|maxflix-v116-layout-sem-rolagem|maxflix-v117-desktop-inicio|118-versoes-atuais/);
-  assert.match(index, /20261230autosite1|20261230historypc1|20261230windows1|20261230telapreta1|20261230semrolagem1|20261231desktopinicio1|20261231versoes1/);
+  assert.match(sw, /maxflix-v112-auto-site|maxflix-v113-history-pc|maxflix-v114-windows-libvlc|115-tela-preta|maxflix-v115-tela-preta|maxflix-v116-layout-sem-rolagem|maxflix-v117-desktop-inicio|118-versoes-atuais|119-interface-moderna/);
+  assert.match(index, /20261230autosite1|20261230historypc1|20261230windows1|20261230telapreta1|20261230semrolagem1|20261231desktopinicio1|20261231versoes1|20261231interface1/);
 });

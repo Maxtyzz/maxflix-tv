@@ -54,7 +54,7 @@ test("imagens e nomes: logo legivel, nome limpo, subtitulo curto",()=>{
  assert.match(app,/display_name: cleanDisplayName\(i\.name\)/);
  assert.match(app,/cleanLogoUrl = \(url\)[\s\S]*replace\(\/\^http:/);
  assert.match(app,/\$\{esc\(e\.display_name \|\| e\.name\)\}/);
- assert.match(app,/"Demo liberada"/);
+ assert.match(app,/"Liberado para conhecer"/);
  assert.doesNotMatch(app,/e\.category \+ \(e\.provider/);
  assert.match(css,/\.tv-row-logo img\{[^}]*radial-gradient[^}]*drop-shadow/);
  assert.match(app,/filtered\.length === base\.length \? ""/);

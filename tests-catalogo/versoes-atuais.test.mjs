@@ -19,14 +19,14 @@ test("site aponta para o APK mais recente (1.2.6) com SHA certo", () => {
   assert.doesNotMatch(app + appHtml, /1\.2\.5/);
 });
 
-test("site aponta para o desktop mais recente (1.0.3) com SHA certo", () => {
-  assert.match(app, /WIN_VERSION = "1\.0\.3"/);
-  assert.match(app, /WIN_SHA256 = "eb3e91823f94bd5adf5f04636be3979888f8a4d01a864bb12f9c5d792286d5eb"/);
-  assert.match(appHtml, /Baixar para Windows 10\/11 · v1\.0\.3 · 80,9 MB/);
-  assert.match(appHtml, /eb3e91823f94bd5adf5f04636be3979888f8a4d01a864bb12f9c5d792286d5eb/);
-  assert.doesNotMatch(app + appHtml, /7ce20f65|2bb61f7f/);
+test("site aponta para o desktop mais recente (1.0.4) com SHA certo", () => {
+  assert.match(app, /WIN_VERSION = "1\.0\.4"/);
+  assert.match(app, /WIN_SHA256 = "3c14da24e40fecd9f81d77ec75118b44f5d58110b192274e83ba86f5389f82ee"/);
+  assert.match(appHtml, /Baixar para Windows 10\/11 · v1\.0\.4 · 80,9 MB/);
+  assert.match(appHtml, /3c14da24e40fecd9f81d77ec75118b44f5d58110b192274e83ba86f5389f82ee/);
+  assert.doesNotMatch(app + appHtml, /7ce20f65|2bb61f7f|eb3e9182/);
 });
 
-test("cache v118 versoes atuais", () => {
-  assert.match(sw, /maxflix-v118-versoes-atuais/);
+test("cache v119 interface moderna", () => {
+  assert.match(sw, /maxflix-v119-interface-moderna/);
 });

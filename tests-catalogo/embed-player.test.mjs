@@ -92,7 +92,7 @@ test("canal TV embed sem proxy; APK embed-only cai p/ iframe", () => {
 test("tela cheia e responsivo; cache v106; pagamento intocado", () => {
   assert.match(css, /\.embed-player-frame\{position:absolute;inset:0/);
   assert.match(css, /:fullscreen \.embed-player-frame/);
-  assert.match(sw, /maxflix-v106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site|113-history-pc|114-windows-libvlc|115-tela-preta|116-layout-sem-rolagem|117-desktop-inicio|118-versoes-atuais/);
+  assert.match(sw, /maxflix-v106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site|113-history-pc|114-windows-libvlc|115-tela-preta|116-layout-sem-rolagem|117-desktop-inicio|118-versoes-atuais|119-interface-moderna/);
   assert.match(app, /price_cents: 999/);
   assert.doesNotMatch(app, /mountEmbedPlayer[\s\S]{0,300}mercado/i);
 });
