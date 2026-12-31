@@ -1227,9 +1227,10 @@ function saveSourcePref(item, sourceId) {
     safeSetLocal("maxflix_source_pref", JSON.stringify(pref));
   } catch { /* preferência é só otimização */ }
 }
-// Canal de evento/PPV fora do ar responde com a tela "Stream Not on
-// Air" e atrapalha a lista com opção que não roda (ordem dele
-// 31/12/2026 14:24). PPV só aparece na grade do cliente com
+// Canal fora do ar responde com a tela "Stream Not on Air" e
+// atrapalha a lista com opção que não roda (ordens dele 31/12/2026
+// 14:24 PPV e 14:34 TODOS os canais, ex. Futura). Offline provado
+// sai da grade do cliente (buildGrade); PPV só aparece com
 // disponibilidade ONLINE provada pela checagem periódica
 // (verificar-canais); unknown/offline fica fora, sem apagar o
 // cadastro — quando a fonte voltar, a checagem marca online e o
@@ -2821,7 +2822,16 @@ window.MaxFlixNativeResult = (r) => {
 async function playChannelInline(id) {
   if (tvGuide && $("#channel-video")) return tvGuide.playCatalog(id);
   location.hash = "#/canais";
-  setTimeout(() => tvGuide?.playCatalog(id), 700);
+  // Guia ainda carregando (ex.: veio da aba Jogos): tenta ate os
+  // canais entrarem, sem o cliente ter que tocar de novo.
+  let tries = 0;
+  const go = () => {
+    if (!["canais", "tv"].includes(route())) return;
+    if (tvGuide?.hasCatalog?.(id)) return tvGuide.playCatalog(id);
+    if (++tries < 14) setTimeout(go, 700);
+    else tvGuide?.playCatalog(id);
+  };
+  setTimeout(go, 500);
 }
 async function openChannelDemo(item) {
   // Demo controlada no servidor (uma por aparelho/canal, tempo do canal).
@@ -3287,6 +3297,8 @@ function mountCatalog(kind) {
           .filter(Boolean))].sort(),
         channels_total: pool.length };
     },
+    hasCatalog: (id) =>
+      entries.some((x) => !x.demo && String(x.id) === String(id)),
     playCatalog: (id) => {
       const e = entries.find((x) => !x.demo && String(x.id) === String(id));
       if (e) select(e, true);
@@ -8150,8 +8162,167 @@ async function mountEmbedAdmin() {
   } catch (e) { box.innerHTML = `<p class="muted">Publique a Edge Function embeds e rode a migração de embeds. (${esc(e.message)})</p>`; }
 }
 
+/* ---------- Jogos (ordem dele 31/12 14:32) ----------
+   Pagina antes de Configuracoes com os jogos de hoje e dos proximos
+   dias e o canal que vai passar, sempre atualizada da Guia de Jogos
+   (canais "15:45 Braga x Academico") + EPG esportiva. Sem inventar
+   jogo nem canal: sem dado na guia/EPG, a pagina diz sem dado. */
+const normGame = (v) => String(v || "").toLowerCase().normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+function parseGameChannel(i, nowMs = Date.now()) {
+  const where = normGame(`${i?.group_name || ""} ${i?.category || ""}`);
+  if (!where.includes("guia de jogos")) return null;
+  const m = String(i.name || "").match(/(\d{1,2}):(\d{2})\s*[^\p{L}\p{N}]*\s*(.+)$/u);
+  if (!m) return null;
+  const title = m[3].replace(/^[^\p{L}\p{N}]+/u, "").trim();
+  if (!title) return null;
+  const start = new Date(nowMs);
+  start.setHours(Number(m[1]), Number(m[2]), 0, 0);
+  return { title, start: start.getTime(), end: start.getTime() + 150 * 60000,
+    channels: [{ id: i.id, name: "Guia de Jogos", logo_url: i.logo_url || "",
+      availability: i.availability || "unknown", accessible: i.accessible }],
+    source: "Guia de Jogos" };
+}
+const isSportsChannel = (i) => /esporte|sport|premiere|espn|combate|band ?sports|xsports|caze|goat|nba|tnt sports|fox sports/.test(
+  normGame(`${i?.category || ""} ${i?.group_name || ""} ${i?.name || ""}`));
+const isGameTitle = (t) => !/^vt\b/i.test(t || "") &&
+  (/\sx\s/i.test(t || "") ||
+   /^(nfl|nba|nhl|ufc|formula|f1|gp |corrida|boxe|mma)\b/i.test(normGame(t)));
+function buildGames(channels, guide, nowMs = Date.now()) {
+  const horizon = nowMs + 7 * 24 * 3600e3, byKey = new Map();
+  const add = (g) => {
+    if (!g || g.end < nowMs - 3 * 3600e3 || g.start > horizon) return;
+    const k = normGame(g.title) + "|" + Math.round(g.start / 600000);
+    const old = byKey.get(k);
+    if (!old) { byKey.set(k, g); return; }
+    for (const c of g.channels)
+      if (!old.channels.some((x) => String(x.id) === String(c.id)))
+        old.channels.push(c);
+    if (g.source === "Guia de Jogos") old.source = g.source;
+  };
+  for (const i of channels || []) {
+    if (!i || i.adult || i.availability === "offline") continue;
+    add(parseGameChannel(i, nowMs));
+    if (!isSportsChannel(i)) continue;
+    const rows = [i.epg_id, i.tvg_id, i.display_name, i.name]
+      .map(epgKeyOf).map((k) => guide?.[k]).find((r) => r?.length) || [];
+    for (const [title, startMin, endMin] of rows) {
+      if (!isGameTitle(title) || (endMin - startMin) < 45) continue;
+      add({ title: String(title).trim(), start: startMin * 60000,
+        end: endMin * 60000, source: "Programação esportiva",
+        channels: [{ id: i.id,
+          name: i.display_name || cleanDisplayName(i.name),
+          logo_url: i.logo_url || "",
+          availability: i.availability || "unknown",
+          accessible: i.accessible }] });
+    }
+  }
+  return [...byKey.values()].sort((a, b) => a.start - b.start).slice(0, 140);
+}
+function pageJogos() {
+  return `<section class="page games-page">
+    <div class="games-hero">
+      <p class="eyebrow">⚽ Guia de Jogos · sempre atualizada</p>
+      <h1>Jogos de hoje e da semana</h1>
+      <p>Horário, times e o canal que vai passar. Tocou no jogo, abre o canal.</p>
+      <div class="games-tools">
+        <div class="chips" id="games-filters" role="tablist" aria-label="Filtrar jogos">
+          <button class="chip on" data-games-filter="todos">Todos</button>
+          <button class="chip" data-games-filter="hoje">Hoje</button>
+          <button class="chip" data-games-filter="aovivo">🔴 Ao vivo</button>
+        </div>
+        <button class="outline small" id="games-refresh" type="button">↻ Atualizar</button>
+      </div>
+      <p class="games-updated" id="games-updated" role="status">Carregando a guia de jogos…</p>
+    </div>
+    <div id="games-list"><div class="games-empty">Carregando jogos…</div></div>
+  </section>`;
+}
+async function mountJogos() {
+  const box = $("#games-list"); if (!box) return;
+  let games = [], filter = "todos";
+  const dayKey = (t) => new Date(t).toLocaleDateString("en-CA");
+  const dayLabel = (t) => {
+    const today = dayKey(Date.now()), tomorrow = dayKey(Date.now() + 86400e3);
+    if (dayKey(t) === today) return "Hoje";
+    if (dayKey(t) === tomorrow) return "Amanhã";
+    const s = new Date(t).toLocaleDateString("pt-BR",
+      { weekday: "long", day: "2-digit", month: "2-digit" });
+    return s[0].toUpperCase() + s.slice(1);
+  };
+  const hm = (t) => new Date(t).toLocaleTimeString("pt-BR",
+    { hour: "2-digit", minute: "2-digit" });
+  const draw = () => {
+    if (!box.isConnected) return;
+    const now = Date.now();
+    const list = games.filter((g) => filter === "todos" ? true
+      : filter === "hoje" ? dayKey(g.start) === dayKey(now)
+      : g.start <= now && now < g.end);
+    if (!list.length) {
+      box.innerHTML = `<div class="games-empty"><b>Sem dado de jogo ${
+        filter === "aovivo" ? "ao vivo agora" : "neste filtro"}</b>
+        <p>A guia ainda não publicou partida aqui. Atualiza sozinha quando entrar jogo novo.</p></div>`;
+      return;
+    }
+    let html = "", lastDay = "";
+    for (const g of list) {
+      const day = dayLabel(g.start);
+      if (day !== lastDay) { lastDay = day;
+        html += `<h2 class="games-day">${esc(day)}</h2><div class="games-grid">`; }
+      const live = g.start <= now && now < g.end, done = now >= g.end;
+      const [home, away] = g.title.split(/\s+x\s+/i);
+      const main = g.channels.find((c) => c.availability === "online")
+        || g.channels[0];
+      html += `<article class="game-card ${live ? "live" : ""} ${done ? "done" : ""}">
+        <div class="game-top"><span class="game-time">${hm(g.start)}</span>
+          <span class="game-status">${live ? "🔴 AO VIVO" : done ? "Encerrado" : esc(day)}</span></div>
+        <div class="game-teams">${away
+          ? `<b>${esc(home)}</b><span class="game-vs">×</span><b>${esc(away)}</b>`
+          : `<b>${esc(g.title)}</b>`}</div>
+        <p class="game-channel">📺 ${g.channels.map((c) => esc(c.name)).join(" · ")}</p>
+        <button class="btn small game-play" data-game-channel="${esc(main.id)}"
+          ${done ? "disabled" : ""}>${live ? "▶ Assistir ao vivo"
+            : done ? "Jogo encerrado" : "▶ Abrir canal"}</button>
+      </article>`;
+      const next = list[list.indexOf(g) + 1];
+      if (!next || dayLabel(next.start) !== day) html += "</div>";
+    }
+    box.innerHTML = html;
+    box.querySelectorAll("[data-game-channel]").forEach((b) =>
+      b.onclick = () => playChannelInline(b.dataset.gameChannel));
+  };
+  const load = async (force = false) => {
+    const note = $("#games-updated");
+    if (note) note.textContent = "Atualizando a guia de jogos…";
+    try {
+      if (force) { epgGuidePromise = null; channelCatalog = null;
+        catalog = catalog.filter((i) => i.kind !== "channel"); }
+      const [channels, guide] = await Promise.all([
+        ensureChannels(), loadEpgGuide().catch(() => ({}))]);
+      games = buildGames(channels, guide);
+      if (note) note.textContent = games.length
+        ? `${games.length} jogos na guia · atualizado às ${hm(Date.now())} · além da programação publicada, sem dado ainda`
+        : "Sem dado de jogo publicado na guia agora.";
+    } catch {
+      games = [];
+      if (note) note.textContent = "Não consegui carregar a guia agora.";
+    }
+    draw();
+  };
+  document.querySelectorAll("[data-games-filter]").forEach((b) =>
+    b.onclick = () => { filter = b.dataset.gamesFilter;
+      document.querySelectorAll("[data-games-filter]").forEach((x) =>
+        x.classList.toggle("on", x === b)); draw(); });
+  $("#games-refresh").onclick = () => load(true);
+  await load();
+  const timer = setInterval(() => {
+    if (!box.isConnected || route() !== "jogos") { clearInterval(timer); return; }
+    load(true);
+  }, 5 * 60000);
+}
+
 /* ---------- roteador SPA ---------- */
-const ROUTES = ["inicio","area-cliente","tv","canais","filmes","series","download","favoritos","configuracoes","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
+const ROUTES = ["inicio","area-cliente","tv","canais","filmes","series","download","favoritos","jogos","configuracoes","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
   "aplicativos","duvidas","suporte","revendedores","revendedor","cliente","checkout","teste","adulto","termos","privacidade","cancelamento"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
@@ -8193,6 +8364,7 @@ async function render() {
   } else if (r === "tv" || r === "canais" || r === "favoritos") {
     if (r === "favoritos") pendingTvGuide = "Favoritos";
     app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
+  else if (r === "jogos") { app.innerHTML = pageJogos(); mountJogos(); }
   else if (r === "filmes") { app.innerHTML = showcaseSection("Filmes"); mountShowcase("Filmes"); }
   else if (r === "series") { app.innerHTML = showcaseSection("Séries"); mountShowcase("Séries"); }
   else if (r === "plataformas") app.innerHTML = pagePlataformas();
@@ -8258,7 +8430,7 @@ $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", nativePlayer() ? "#/tv" : "#/inicio");
 render();
 loadRefPrices();
-ensureMe().then(() => { if (!["inicio","cliente","configuracoes","revendedor","checkout","area-cliente","tv","canais","favoritos","download","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) return;
+ensureMe().then(() => { if (!["inicio","cliente","configuracoes","revendedor","checkout","area-cliente","tv","canais","favoritos","jogos","download","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) return;
   // Re-render inicial não apaga o que ele já digitou na busca enquanto o
   // perfil carregava: o texto volta pelo pendingSearch da guia nova.
   const typed = ($("#show-search")?.value || $("#cat-search")?.value || "").trim();

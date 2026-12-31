@@ -994,7 +994,7 @@ html.low-end .tv-spinner{animation:tvspin .8s linear infinite!important}
 /* Celular 9:16 em pé / Smart TV 16:9 deitada (referência Saimo, 30/12 19:40).
    Navegação principal: TV, Filmes, Séries, Download, Favoritos, Configurações. */
 @media(max-width:1023px){
-  .mobile-nav{grid-template-columns:repeat(7,1fr)}
+  .mobile-nav{grid-template-columns:repeat(8,1fr)}
 }
 @media(orientation:portrait) and (max-width:900px){
   body{padding-bottom:78px}
@@ -1260,7 +1260,7 @@ html.low-end .tv-controls{backdrop-filter:none}
    menu de baixo do celular fecha a grade em 5 itens. */
 .native-app [data-app-download]{display:none!important}
 @media(max-width:1023px){
-  .native-app .mobile-nav{grid-template-columns:repeat(6,1fr)}
+  .native-app .mobile-nav{grid-template-columns:repeat(7,1fr)}
 }
 @media(orientation:landscape) and (max-height:540px) and (max-width:1023px){
   .native-app .mobile-nav{grid-template-columns:1fr}
@@ -1429,3 +1429,28 @@ dialog:has(.cine-modal){max-height:calc(100dvh - 20px);overflow:hidden}
   .cine-actions{margin-top:12px}
   .cine-btn{padding:12px 20px;font-size:14px}
 }
+
+/* Jogos (dono 31/12 14:32): pagina modelada antes de Configuracoes */
+.games-page{padding:22px clamp(14px,3vw,40px) 90px;max-width:1280px;margin:0 auto;width:100%}
+.games-hero{background:radial-gradient(720px 300px at 18% 0,#16a34a33,transparent 65%),linear-gradient(150deg,#171b26,#0b0d12);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,3vw,34px);margin-bottom:22px}
+.games-hero h1{font-family:Outfit,Inter,sans-serif;font-size:clamp(30px,4.4vw,52px);line-height:1.02;margin:6px 0 8px}
+.games-hero p{color:var(--muted);margin:0}
+.games-tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:18px}
+.games-updated{font-size:13px;margin-top:12px!important}
+.games-day{font-family:Outfit,Inter,sans-serif;font-size:24px;margin:24px 2px 12px}
+.games-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+.game-card{background:linear-gradient(160deg,#ffffff12,#ffffff05);border:1px solid var(--line);border-radius:20px;padding:18px;display:grid;gap:12px;align-content:start}
+.game-card.live{border-color:#ef233c88;box-shadow:0 10px 34px #ef233c22}
+.game-card.done{opacity:.55}
+.game-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.game-time{font-family:Outfit,Inter,sans-serif;font-size:28px;font-weight:900}
+.game-status{font-size:12px;font-weight:800;letter-spacing:.06em;color:#7ee2a8;background:#16a34a22;border:1px solid #16a34a55;padding:5px 10px;border-radius:999px;white-space:nowrap}
+.game-card.live .game-status{color:#fff;background:#ef233c;border-color:#ef233c}
+.game-teams{display:flex;align-items:center;gap:10px;font-size:18px;line-height:1.25;min-height:46px}
+.game-vs{color:#ef4055;font-weight:900}
+.game-channel{color:var(--muted);margin:0;font-size:14px}
+.game-play{justify-self:start}
+.game-play:disabled{opacity:.5;cursor:default}
+.games-empty{border:1px dashed var(--line);border-radius:20px;padding:28px;text-align:center;color:var(--muted)}
+.games-empty b{color:#fff;font-size:18px}
+@media(max-width:900px){.games-page{padding:14px 12px 130px}.games-grid{grid-template-columns:1fr}.game-time{font-size:24px}}
