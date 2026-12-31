@@ -700,7 +700,7 @@ function drawDemoScene(ctx, w, h, demo, t) {
   ctx.fillText("Demonstração MAXFLIX TV", cx, cy + h * .15); ctx.globalAlpha = 1;
 }
 function openDemo(demo) {
-  stopDemo(); window.scrollTo(0, 0);
+  stopDemo(); window.scrollTo(0, 0); const appEl = $("#app"); if (appEl) appEl.scrollTop = 0;
   const demoSeconds = Math.min(3600, Math.max(10, Number(demo.seconds) || DEMO_SECONDS));
   const used = !demoUnlimited() && demoUsed(demo.id);
   $("#app").innerHTML = `<section class="page wrap section">
@@ -7101,7 +7101,7 @@ async function render() {
   const activeRoute = { canais: "tv", aplicativos: "download", cliente: "configuracoes" }[r] || r;
   document.querySelectorAll("[data-route]").forEach(a =>
     a.classList.toggle("active", a.dataset.route === activeRoute));
-  window.scrollTo({ top: 0 });
+  window.scrollTo({ top: 0 }); app.scrollTop = 0; // v116: rolagem e dentro do #app
   if (r === "inicio") { app.innerHTML = pageInicio();
     document.querySelectorAll("[data-demo]").forEach(b =>
       b.onclick = () => openDemo(demoChannels.find(d => d.id === b.dataset.demo)));

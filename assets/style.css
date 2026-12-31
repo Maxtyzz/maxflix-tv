@@ -1146,3 +1146,43 @@ img{content-visibility:auto}
 #adult-player{position:relative;min-height:320px}
 @media(max-width:560px){.stream-loading-logo{width:min(300px,82vw);max-height:120px}}
 
+/* ===== v116: layout de aplicativo, sem rolagem da pagina (30/12 23:54) =====
+   Desktop/Smart TV/Windows: a tela nao rola pra baixo igual site. Topo fixo,
+   conteudo rola so por dentro do #app (filmes/series/planos) e a guia TV
+   cabe inteira numa tela: lista de canais rola por dentro, player preenche
+   o resto, controles sempre visiveis, sem nota/rodape empurrando pra baixo.
+   Celular em pe continua como estava (menu embaixo, rolagem normal). */
+@media(min-width:901px){
+  html,body{height:100dvh;overflow:hidden}
+  .shell{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+  .top{flex:0 0 auto;position:relative}
+  #app{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+    overscroll-behavior:contain;scrollbar-width:thin;
+    scrollbar-color:#ffffff2e transparent}
+  #app::-webkit-scrollbar{width:8px}
+  #app::-webkit-scrollbar-thumb{background:#ffffff2e;border-radius:99px}
+  #app::-webkit-scrollbar-track{background:transparent}
+  .footer{display:none}
+  .page{min-height:100%;animation:none}
+  /* TV: uma tela so, sem rolar pra baixo */
+  .tv-page{height:100%;display:flex;padding:14px clamp(14px,2.4vw,34px)}
+  .tv-layout{flex:1 1 auto;min-width:0;min-height:0;align-items:stretch}
+  .tv-guide{position:relative;top:auto;height:100%;min-height:0}
+  .tv-stage{position:relative;top:auto;height:100%;min-height:0;
+    display:flex;flex-direction:column}
+  .tv-player-wrap{flex:1 1 auto;min-height:0}
+  .tv-player-wrap video{width:100%;height:100%;max-height:none}
+  .tv-controls{flex:0 0 auto;margin-top:10px}
+  .tv-note{display:none}
+}
+/* Janela baixa (720p do Windows dele): aperta topo/guia/controles pra
+   caber sem espremer a lista de canais. */
+@media(min-width:901px) and (max-height:760px){
+  .nav{min-height:56px}
+  .tv-guide{gap:8px;padding:14px 14px 10px}
+  .tv-guide-head h2{font-size:26px}
+  .tv-search input{padding:10px 0}
+  .tv-guide select{padding:9px 12px}
+  .tv-controls{padding:7px 12px}
+  .tv-controls button{min-height:42px}
+}
