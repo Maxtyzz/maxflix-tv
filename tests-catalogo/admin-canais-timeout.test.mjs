@@ -48,5 +48,5 @@ test("migração: índice kind+id e RLS initplan sem mudar a regra", () => {
   assert.match(migration, /materials_kind_id_idx/);
   assert.match(migration, /\(select public\.is_admin\(\)\)/);
   assert.match(migration, /import_status <> 'pending_authorization'/);
-  assert.match(sw, /maxflix-v82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk|88-player-sobre-info|89-player-universal/);
+  assert.match(sw, /maxflix-v82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player/);
 });

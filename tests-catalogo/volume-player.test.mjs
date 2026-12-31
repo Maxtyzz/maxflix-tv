@@ -1,0 +1,25 @@
+// Volume na barra do player (foto 30/12 21:31: "faltou apenas onde
+// aumentar e diminuir volume"). A barra propria cobre os controles
+// nativos, entao ela mesma ganha botao de silenciar + barrinha.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const app = readFileSync(new URL("../maxflix-publish/assets/app.js", import.meta.url), "utf8");
+const css = readFileSync(new URL("../maxflix-publish/assets/style.css", import.meta.url), "utf8");
+const sw = readFileSync(new URL("../maxflix-publish/sw.js", import.meta.url), "utf8");
+test("barra tem silenciar e barrinha de volume", () => {
+  assert.match(app, /data-volume-mute/);
+  assert.match(app, /data-volume-range min="0" max="100"/);
+  assert.match(app, /video\.volume = Number\(volRange\.value\) \/ 100/);
+  assert.match(app, /video\.muted = !video\.muted/);
+  assert.match(app, /addEventListener\("volumechange", syncVolume\)/);
+});
+test("nivel de volume lembrado no aparelho", () => {
+  assert.match(app, /localStorage\.getItem\("maxflix-volume"\)/);
+  assert.match(app, /localStorage\.setItem\("maxflix-volume"/);
+});
+test("barrinha de volume nao rouba a barra de selecionar parte", () => {
+  assert.match(css, /\.seekbar \[data-volume-range\]\{flex:0 1 90px/);
+  assert.match(app, /data-seek-range/);
+  assert.match(sw, /maxflix-v90-volume-player/);
+});

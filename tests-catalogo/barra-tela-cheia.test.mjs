@@ -19,5 +19,5 @@ test("duplo clique e video sozinho em fullscreen vao pro conteiner", () => {
 test("CSS fixa barra visivel no fullscreen, ao vivo escondida", () => {
   assert.match(css, /\.stream-player-box:fullscreen \.seekbar:not\(\[hidden\]\)/);
   assert.match(css, /\.player-wrap:fullscreen \.seekbar:not\(\[hidden\]\)\{position:fixed/);
-  assert.match(sw, /maxflix-v(6[4-9]|7[0-9]|8[0-9])-/);
+  assert.match(sw, /maxflix-v(6[4-9]|7[0-9]|8[0-9]|9[0-9])-/);
 });
