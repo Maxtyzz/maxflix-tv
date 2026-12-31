@@ -1595,11 +1595,13 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
     video.addEventListener("playing", () => {
       clearTimeout(stallTimer); stallRetries = 0;
     });
-    let deadline = null, deadlineAt = 0;
+    let deadline = null, deadlineAt = 0, deadlineExtensions = 0,
+      deadlineExpire = null;
     // Prazo TOTAL da fonte/rota, compartilhado entre os motores: antes
     // cada motor que falhava ganhava o prazo cheio de novo e uma fonte
     // morta segurava o play por minutos (cadeia de 4 motores).
     const armDeadline = (ms, onExpire) => { clearTimeout(deadline);
+      deadlineExpire = onExpire;
       if (!deadlineAt) deadlineAt = Date.now() + ms;
       const left = deadlineAt - Date.now();
       if (left <= 0) { if (!settled && video.readyState < 2) onExpire(); return; }
@@ -1607,6 +1609,22 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
         if (settled || video.readyState >= 2) return;
         onExpire();
       }, left); };
+    // History no PC (30/12 23:10, toca no cel e nao no PC): a rota do
+    // proxy e uma cadeia (master -> variante -> fragmento, cada um
+    // uma ida ao servidor) e o prazo fixo de 9s matava a rota VIVA no
+    // meio, declarando indisponivel. Erro explicito continua caindo
+    // na hora (routeDead); progresso real (manifesto/fragmento
+    // chegou) estende o prazo, no maximo 2x.
+    const extendDeadline = () => {
+      if (settled || !deadlineAt || deadlineExtensions >= 2) return;
+      deadlineExtensions++;
+      deadlineAt = Math.max(deadlineAt, Date.now() + 10000);
+      clearTimeout(deadline);
+      deadline = setTimeout(() => {
+        if (settled || video.readyState >= 2) return;
+        deadlineExpire?.();
+      }, deadlineAt - Date.now());
+    };
 
     const startHls = (src, nextEngine) => {
       ensureHls().then(() => {
@@ -1628,11 +1646,11 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
           backBufferLength: perfProfile.lowEnd ? 15 : 30,
           maxBufferHole: 0.5,
           abrEwmaDefaultEstimate: perfProfile.abrEstimate,
-          manifestLoadingTimeOut: opts.live ? 6000 : 8000,
+          manifestLoadingTimeOut: opts.live ? 9000 : 8000,
           manifestLoadingMaxRetry: 0,
-          levelLoadingTimeOut: opts.live ? 6000 : 8000,
+          levelLoadingTimeOut: opts.live ? 9000 : 8000,
           levelLoadingMaxRetry: 1,
-          fragLoadingTimeOut: opts.live ? 8000 : 10000,
+          fragLoadingTimeOut: opts.live ? 12000 : 10000,
           fragLoadingMaxRetry: 1,
           fragLoadingRetryDelay: 500 });
         hls = inst;
@@ -1640,7 +1658,10 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
           recover: () => { inst.startLoad(); inst.recoverMediaError(); } };
         inst.loadSource(src); inst.attachMedia(video);
         tryPlay(); // play ja enfileirado: nao espera o MANIFEST_PARSED
+        inst.on(window.Hls.Events.LEVEL_LOADED, () => extendDeadline());
+        inst.on(window.Hls.Events.FRAG_LOADED, () => extendDeadline());
         inst.on(window.Hls.Events.MANIFEST_PARSED, (e, d) => {
+          extendDeadline();
           const levels = d?.levels || inst.levels || [];
           // Desktop sem H.265 (Chrome/Edge sem extensao HEVC, Firefox):
           // nivel HEVC so da tela preta/erro de decode. Se TODOS os
@@ -1856,7 +1877,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
     const starters = { hls: startHls, shaka: startShaka,
       mpegts: startMpegts, native: startNative };
     const loadRoute = (src) => {
-      currentSrc = src; deadlineAt = 0; // rota reserva: prazo novo
+      currentSrc = src; deadlineAt = 0; deadlineExtensions = 0; // rota reserva: prazo novo
       const format = detectStreamFormat(src, type);
       let chain = engineChain(format, video, caps);
       // Rota da extensao: HLS busca pelo loader da extensao; DASH/
@@ -2313,14 +2334,26 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
         deliveryCache.delete(String(sources[idx].id)));
       return attemptPass(order);
     }
-    // Canal de fonte unica que morreu na rede/proxy: uma segunda
-    // passada automatica com entrega/proxy novos (token/sessao
-    // queimados nao condenam o canal na primeira). Fonte morta de
+    // Canal que morreu na rede/proxy: uma segunda passada automatica
+    // com entrega/proxy novos (token/sessao queimados nao condenam o
+    // canal na primeira). Vale tambem p/ 2 fontes (History 30/12
+    // 23:10: as 2 falharam no PC e no cel tocava): a pausa curta
+    // deixa o provedor de conexao unica liberar a sessao anterior
+    // (proxy/celular) antes de tentar de novo. Fonte morta de
     // verdade continua falhando -- so nao mostra erro antes disso.
     const kind = firstErr?.diagnosis?.kind || "";
-    if (item?.kind === "channel" && order.length === 1 &&
+    // Multi-fonte so repete em bloqueio rapido (403/502/sessao): se
+    // foi timeout nas duas, repetir so dobrava a espera do cliente.
+    const fastBlock = (firstErr?.attempts || []).some((a) =>
+      a.kind === "autenticacao" || /\b(401|403|429|502)\b/
+        .test(a.error + " " + a.detail));
+    if (item?.kind === "channel" &&
+        (order.length === 1 || fastBlock) &&
         ["rede", "autenticacao", "manifesto", "segmento"].includes(kind)) {
-      deliveryCache.delete(String(sources[order[0]].id));
+      order.forEach((idx) =>
+        deliveryCache.delete(String(sources[idx].id)));
+      await new Promise((r) => setTimeout(r, 1500));
+      if (!isCurrent()) return null;
       return attemptPass(order);
     }
     throw firstErr;
