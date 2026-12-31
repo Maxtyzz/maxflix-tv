@@ -1326,6 +1326,12 @@ function isAdultMeta(m, context = "") {
   if ((m.genres || []).some(g => isAdultText(g))) return true;
   return isAdultText(m.name || m.title || "");
 }
+/* Dentro da area +18, separado (dono 31/12 15:58): hentai/anime de
+   um lado, porno normal do outro. Sinal de anime no addon, catalogo,
+   genero ou titulo manda pro lado hentai; o resto e porno normal. */
+const ADULT_ANIME_RE = /(hentai|anime|animação|animacao|animation|cartoon|desenho)/i;
+const adultKindOf = (...parts) =>
+  ADULT_ANIME_RE.test(parts.flat().filter(Boolean).join(" ")) ? "hentai" : "porno";
 const adultAddonContext = (a, manifest, c) =>
   [a?.name, manifest?.name, manifest?.id, c?.id, c?.name].filter(Boolean).join(" ");
 function normalizeChannel(i) {
@@ -4115,13 +4121,7 @@ function tmdbAttribution() {
 }
 function showcaseSection(kind) {
   const type = kind === "Filmes" ? "movie" : "tv";
-  // Entrada da area +18 no cantinho de Filmes/Series (dono 31/12
-  // 15:50): so assinante logado ve, nunca no perfil infantil nem
-  // visitante; dentro continua exigindo o PIN.
-  const adultCorner = user && (activeSub() || isAdmin()) && !kidsActive()
-    ? '<a class="adult-corner" href="#/adulto" title="Área +18 (com PIN)">🔞 +18</a>' : "";
   return `<section class="page wrap section showcase" data-showcase="${type}">
-    ${adultCorner}
     <div class="page-head"><h2>${kind}</h2>
     <p>Capas, sinopses, notas e gêneros para você escolher. Assistir é liberado nos títulos da lista autorizada do seu plano.</p></div>
     <div id="show-hero"></div>
@@ -4279,8 +4279,15 @@ async function mountShowcase(kind) {
     ...new Set(items.filter(i => titleKidsOk(i.genres)).flatMap(i => i.genres))]
     .filter(g => !kidsActive() || ["Todos","Animação","Família","Infantil","Aventura","Comédia","Fantasia"].includes(g))
     .slice(0, 15);
-  chipsEl.innerHTML = genres.map((g, i) =>
-    `<button class="chip ${genre === g ? "on" : ""}" data-genre="${esc(g)}">${esc(g)}</button>`).join("");
+  // Entrada da area +18 do lado do chip Crime (dono 31/12 15:58):
+  // so assinante logado ve, nunca no perfil infantil nem visitante;
+  // dentro continua exigindo o PIN. Sem Crime na lista, vai no fim.
+  const adultChip = user && (activeSub() || isAdmin()) && !kidsActive()
+    ? '<a class="chip adult-chip" href="#/adulto" title="Área +18 (com PIN)">🔞 +18</a>' : "";
+  chipsEl.innerHTML = genres.map(g =>
+    `<button class="chip ${genre === g ? "on" : ""}" data-genre="${esc(g)}">${esc(g)}</button>`
+    + (g === "Crime" ? adultChip : "")).join("")
+    + (genres.includes("Crime") ? "" : adultChip);
   bindChips();
   const featured = items.filter(i => titleKidsOk(i.genres)).sort((a, b) => (b.popularity || 0) - (a.popularity || 0))[0];
   if (featured) heroEl.innerHTML = `<a class="show-hero" href="#/${type === "movie" ? "filme" : "serie"}?id=${featured.id}">
@@ -8847,24 +8854,39 @@ async function mountAdultCatalog(box) {
     adultRails = r.rails || [];
   } catch { lockAdult(true); toast("Sessão +18 expirada. Digite o PIN de novo."); render(); return; }
   const cats = ["Todas", ...new Set(adultRails.map(x => x.category))];
-  let activeCat = "Todas", query = "";
+  // Separado (dono 31/12 15:58): porno normal de um lado, hentai/
+  // anime do outro, com filtro e secao propria pra cada um.
+  const kinds = [["todos", "Todos"], ["porno", "Pornô"], ["hentai", "Hentai (Anime)"]];
+  let activeCat = "Todas", activeKind = "todos", query = "";
   const draw = () => {
-    $("#adult-cats").innerHTML = cats.map(c =>
-      `<button class="chip ${c === activeCat ? "active" : ""}" data-adult-cat="${esc(c)}">${esc(c)}</button>`).join("");
+    $("#adult-cats").innerHTML = kinds.map(([k, label]) =>
+      `<button class="chip ${k === activeKind ? "on" : ""}" data-adult-kind="${k}">${label}</button>`).join("")
+      + cats.map(c =>
+      `<button class="chip ${c === activeCat ? "on" : ""}" data-adult-cat="${esc(c)}">${esc(c)}</button>`).join("");
+    document.querySelectorAll("[data-adult-kind]").forEach(b =>
+      b.onclick = () => { activeKind = b.dataset.adultKind; draw(); });
     document.querySelectorAll("[data-adult-cat]").forEach(b =>
       b.onclick = () => { activeCat = b.dataset.adultCat; draw(); });
     const rails = adultRails
       .filter(x => activeCat === "Todas" || x.category === activeCat)
-      .map(x => ({ ...x, metas: x.metas.filter(m =>
-        !query || String(m.name || "").toLowerCase().includes(query)) }))
-      .filter(x => x.metas.length);
-    $("#adult-rails").innerHTML = rails.length ? rails.map(x =>
+      .flatMap(x => ["porno", "hentai"].map(kind => ({ ...x, kind,
+        metas: x.metas.filter(m =>
+          adultKindOf(x.addon, x.category, m.name, m.genres) === kind &&
+          (!query || String(m.name || "").toLowerCase().includes(query))) })))
+      .filter(x => x.metas.length && (activeKind === "todos" || x.kind === activeKind));
+    const railHtml = (x) =>
       `<h4>${esc(x.category)}</h4><div class="rail">` + x.metas.map(m =>
         `<button class="poster" title="${esc(m.name || "")}" data-adult-meta="${esc(x.addon_id)}|${esc(x.type)}|${esc(m.id)}">
           <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
           <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
           <small>${esc(m.year || "")}${m.rating ? " · ★ " + esc(m.rating) : ""}</small></div>
-        </button>`).join("") + "</div>").join("")
+        </button>`).join("") + "</div>";
+    $("#adult-rails").innerHTML = rails.length
+      ? kinds.slice(1).map(([kind, label]) => {
+          const group = rails.filter(x => x.kind === kind);
+          return group.length
+            ? `<h3 class="rail-title">${label}</h3>` + group.map(railHtml).join("") : "";
+        }).join("")
       : `<div class="panel"><h3>Nenhum conteúdo +18 autorizado ainda</h3>
          <p class="muted">O catálogo aparece aqui quando o administrador ativar um addon adulto autorizado no painel.</p></div>`;
     document.querySelectorAll("[data-adult-meta]").forEach(b => b.onclick = async () => {
@@ -8902,8 +8924,14 @@ async function mountAdultCatalog(box) {
     const embeds = er.items || [];
     if (embeds.length && $("#adult-rails")) {
       const sec = document.createElement("div");
-      sec.innerHTML = `<h4>Vídeos incorporados +18</h4><div class="rail embed-rail">` +
-        embeds.map(m => embedPoster(m, true)).join("") + "</div>";
+      sec.innerHTML = [["porno", "Pornô"], ["hentai", "Hentai (Anime)"]]
+        .map(([kind, label]) => {
+          const group = embeds.filter(m =>
+            adultKindOf(m.title, m.category, m.provider) === kind);
+          return group.length
+            ? `<h4>Vídeos incorporados +18 — ${label}</h4><div class="rail embed-rail">` +
+              group.map(m => embedPoster(m, true)).join("") + "</div>" : "";
+        }).join("");
       box.appendChild(sec); bindEmbedPosters(sec);
     }
   } catch { /* sem embeds +18 ou função em ativação: catálogo de addons segue */ }

@@ -1614,10 +1614,8 @@ html.remote-nav .game-card:focus-within{transform:scale(1.05)}
 @media(max-width:640px){.games-grid{grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:12px}
   .game-time{font-size:28px}.game-teams{font-size:16px}}
 
-/* Entrada +18 no cantinho de Filmes/Series (dono 31/12 15:50) */
-.showcase{position:relative}
-.adult-corner{position:absolute;top:26px;right:0;z-index:5;display:inline-flex;
-  align-items:center;gap:4px;padding:6px 12px;border-radius:999px;
+/* Entrada +18 do lado do chip Crime em Filmes/Series (dono 31/12 15:58) */
+.adult-chip{display:inline-flex;align-items:center;gap:4px;
   border:1px solid rgba(255,70,70,.55);color:#ff8a8a;background:rgba(60,8,12,.55);
-  font-size:13px;font-weight:700;text-decoration:none}
-.adult-corner:hover{background:rgba(120,12,20,.7);color:#fff}
+  text-decoration:none}
+.adult-chip:hover{background:rgba(120,12,20,.7);color:#fff}
