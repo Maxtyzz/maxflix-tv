@@ -765,7 +765,7 @@ function openDemo(demo) {
       <div class="player-state" id="player-state">${used
         ? convertHTML("Seu teste deste canal já foi usado.")
         : `<div>
-           <h2>${esc(demo.name)}</h2><p class="muted">${esc(demo.cat)} · canal liberado para você conhecer a MaxFlix.</p>
+           <h2>${esc(demo.name)}</h2><p class="muted">${esc(demo.cat)}</p>
            <button class="btn" id="demo-start">▶ Assistir agora</button></div>`}</div>
       <div class="player-bar">
         <button id="p-play" aria-label="Play/Pause">▶</button>
@@ -2874,11 +2874,16 @@ function mountCatalog(kind) {
     setGuideHidden(!$("#tv-layout")?.classList.contains("guide-hidden"));
   const favorites = tvFavorites();
   const demoEntries = demoChannels.map((d) => ({
-    uid: "demo:" + d.id, demo: true, id: d.id, name: d.name, display_name: d.name,
+    uid: "demo:" + d.id, demo: true, kind: "channel", id: d.id, name: d.name, display_name: d.name,
     category: "Demonstração", group_name: d.cat, logo_url: d.logo || "",
     accessible: true, availability: "online", demo_enabled: true,
     demo_seconds: DEMO_SECONDS, epg: [], stream: d.stream, raw: d }));
   let entries = clientArea ? [] : [...demoEntries];
+  // Demo tambem mostra o programa atual na linha (dono 31/12 14:57:
+  // sem "Liberado para conhecer"); EPG casa pelo nome do canal.
+  if (!clientArea) attachEpg(demoEntries).then(() => {
+    if (!grid.isConnected) return; draw();
+    if (current?.demo) updateInfo(current); }).catch(() => {});
   let catalogItems = [], loadFailed = false, loaded = false;
   let guide = clientArea ? "Todos" : (pendingTvGuide || "Todos"),
     query = normTv(pendingSearch);
@@ -2938,9 +2943,8 @@ function mountCatalog(kind) {
   function rowSub(e) {
     const now = epgNowNext(e)[0];
     if (now) return "Agora: " + now.title;
-    if (e.demo) return demoUnlimited() ? "Liberado para conhecer"
-      : demoUsed(e.id) ? "Teste já usado"
-      : "Liberado para conhecer";
+    if (e.demo) return !demoUnlimited() && demoUsed(e.id)
+      ? "Teste já usado" : (e.group_name || e.category || "Canal ao vivo");
     if (channelLocked(e)) return "🔒 Assinante";
     return e.category +
       ((e.source_count || 1) > 1 ? ` · ${e.source_count} fontes` : "");
@@ -3053,9 +3057,8 @@ function mountCatalog(kind) {
     $("#tv-info-logo").innerHTML = tvLogoHTML(e, "tv-info-logo");
     $("#tv-info-title").innerHTML =
       `<span class="tv-info-num">${e.number}</span> ${esc(e.display_name || e.name)}`;
-    $("#channel-epg").innerHTML = e.demo
-      ? esc(e.group_name || "Canal demonstrativo")
-      : epgLine(e) || "Sem programação publicada";
+    $("#channel-epg").innerHTML =
+      epgLine(e) || esc(e.group_name || e.category || "Sem programação publicada");
     updateFavBtn();
   }
   function stopPlayback() {
@@ -3079,7 +3082,7 @@ function mountCatalog(kind) {
           ? `<button class="outline" data-tv-demo-cat="1">Conhecer grátis</button>` : ""}</p></div>`;
     return `<div><h3>${esc(e.display_name || e.name)}</h3>
       <p class="muted">${e.demo
-        ? `${esc(e.group_name || "Canal ao vivo")} · liberado para você conhecer a MaxFlix.`
+        ? esc(epgLine(e) || e.group_name || "Canal ao vivo")
         : esc(e.category || "Canal ao vivo")}</p>
       <button class="btn" data-tv-play="1">▶ Assistir</button></div>`;
   }
@@ -8423,6 +8426,248 @@ async function mountJogos() {
     load(true);
   }, 5 * 60000);
 }
+
+/* ===== Controle da TV 100% (dono 31/12/2026 14:53) =====
+   Navegacao completa so com setas + OK + Voltar, sem mouse/toque:
+   guias do topo, guia de canais, busca, ficha, Jogos, Area do
+   Cliente e player. O foco anda pelo elemento visivel mais proximo
+   na direcao da seta (navegacao espacial), sempre com anel visivel
+   (html.remote-nav). Vale no APK (WebView), Smart TV e teclado.
+   Pontes pro nativo: MaxFlixRemoteOk/Menu/Search/Back. */
+const remoteNav = (() => {
+  let active = false, lastFocus = null, opener = null;
+  const SEL = "a[href],button:not([disabled]),input:not([type=hidden])"
+    + ":not([disabled]),select:not([disabled]),textarea:not([disabled])"
+    + ",summary,[tabindex]:not([tabindex='-1'])";
+  const isTv = () => window.MaxFlixDeviceMode === "tv"
+    || /MaxFlixTV\/[\d.]+ \(tv\)/.test(navigator.userAgent || "");
+  const visible = (el) => {
+    if (!el || el.disabled || el.closest("[hidden],[aria-hidden='true']"))
+      return false;
+    if (el.classList.contains("rail-arrow")) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) return false;
+    const cs = getComputedStyle(el);
+    return cs.display !== "none" && cs.visibility !== "hidden"
+      && cs.opacity !== "0";
+  };
+  const scope = () => {
+    const dlg = $("dialog[open]");
+    if (dlg) return dlg;
+    const cine = $(".cine-player:not([hidden])");
+    if (cine && visible(cine)) return cine;
+    return document;
+  };
+  const candidates = () =>
+    [...scope().querySelectorAll(SEL)].filter(visible);
+  const focusEl = (el) => {
+    if (!el) return false;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: "nearest", inline: "nearest",
+      behavior: "smooth" });
+    lastFocus = el;
+    return document.activeElement === el;
+  };
+  const activate = () => {
+    if (!active) {
+      active = true;
+      document.documentElement.classList.add("remote-nav");
+    }
+  };
+  const preferred = () => {
+    const r = typeof route === "function" ? route() : "";
+    const sels = r === "tv" || r === "canais" || r === "favoritos"
+      || r === "area-cliente"
+      ? [".tv-row.on [data-tv-uid]", "[data-tv-uid]", "#cat-search"]
+      : r === "jogos"
+        ? ["[data-game-channel]", "[data-games-filter]"]
+        : r === "filmes" || r === "series"
+          ? [".show-card", ".poster", "#show-search"]
+          : ["#app .btn", "#app .poster", "#app a[href]", "#app button"];
+    for (const s of sels) {
+      const el = [...document.querySelectorAll(s)].find(visible);
+      if (el) return el;
+    }
+    return candidates()[0] || null;
+  };
+  const ensureFocus = () => {
+    const cur = document.activeElement;
+    if (cur && cur !== document.body && visible(cur)
+        && scope().contains(cur)) { lastFocus = cur; return cur; }
+    if (lastFocus?.isConnected && visible(lastFocus)
+        && scope().contains(lastFocus)) { focusEl(lastFocus); return lastFocus; }
+    const el = preferred();
+    if (el) focusEl(el);
+    return el;
+  };
+  const move = (dir) => {
+    activate();
+    const cur = ensureFocus();
+    if (!cur) return;
+    const a = cur.getBoundingClientRect();
+    const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    let best = null, bestScore = Infinity;
+    for (const el of candidates()) {
+      if (el === cur || cur.contains(el) || el.contains(cur)) continue;
+      const b = el.getBoundingClientRect();
+      const bx = b.left + b.width / 2, by = b.top + b.height / 2;
+      const dx = bx - ax, dy = by - ay;
+      let primary, perp;
+      if (dir === "left") { primary = -dx; perp = Math.abs(dy); }
+      else if (dir === "right") { primary = dx; perp = Math.abs(dy); }
+      else if (dir === "up") { primary = -dy; perp = Math.abs(dx); }
+      else { primary = dy; perp = Math.abs(dx); }
+      if (primary <= 4) continue;
+      // Sobreposicao no eixo perpendicular = mesma linha/coluna: bonus.
+      const overlap = (dir === "left" || dir === "right")
+        ? Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
+        : Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+      const score = primary + perp * 2.2 - overlap * 1.5;
+      if (score < bestScore) { bestScore = score; best = el; }
+    }
+    if (best) focusEl(best);
+    else if (dir === "down" || dir === "up") {
+      // Sem candidato na direcao: rola a pagina e tenta de novo,
+      // pra alcancar o que esta fora da tela (rodape, mais capas).
+      const scroller = $("#app");
+      const before = scroller ? scroller.scrollTop : window.scrollY;
+      const delta = (dir === "down" ? 1 : -1)
+        * Math.round(innerHeight * 0.7);
+      if (scroller && scroller.scrollHeight > scroller.clientHeight + 8)
+        scroller.scrollBy({ top: delta, behavior: "smooth" });
+      else window.scrollBy({ top: delta, behavior: "smooth" });
+      setTimeout(() => {
+        const after = scroller ? scroller.scrollTop : window.scrollY;
+        if (Math.abs(after - before) > 4) move(dir);
+      }, 280);
+    }
+  };
+  const typingEl = (el) => el && (el.tagName === "TEXTAREA"
+    || el.tagName === "SELECT"
+    || (el.tagName === "INPUT"
+      && !["button", "submit", "checkbox", "radio", "range"]
+        .includes(el.type)));
+  const ok = () => {
+    activate();
+    const cur = document.activeElement;
+    if (!cur || cur === document.body) { ensureFocus(); return true; }
+    if (typingEl(cur)) return false; // teclado/lista nativa do Android
+    if (cur.tagName === "INPUT" && cur.type === "range") return false;
+    cur.click();
+    return true;
+  };
+  const back = () => {
+    const dlg = $("dialog[open]");
+    if (dlg) { dlg.close(); return true; }
+    const cineBack = $("[data-cine-back]");
+    const cine = $(".cine-player:not([hidden])");
+    if (cine && visible(cine) && cineBack) { cineBack.click(); return true; }
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {}); return true;
+    }
+    const cur = document.activeElement;
+    if (typingEl(cur)) {
+      cur.blur();
+      const nav = document.querySelector(
+        ".top-nav a.active,.mobile-nav a.active,#main-nav a.active")
+        || preferred();
+      if (nav) focusEl(nav);
+      return true;
+    }
+    return false;
+  };
+  const menu = () => {
+    activate();
+    const nav = document.querySelector(
+      ".top-nav a.active,.mobile-nav a.active,#main-nav a.active")
+      || document.querySelector(".top-nav a,.mobile-nav a,#main-nav a");
+    if (nav) focusEl(nav);
+    return true;
+  };
+  const search = () => {
+    activate();
+    const input = ["#cat-search", "#show-search", "#top-search-input"]
+      .map((s) => $(s)).find(visible);
+    if (input) focusEl(input);
+    return true;
+  };
+  document.addEventListener("keydown", (ev) => {
+    const dir = { ArrowLeft: "left", ArrowRight: "right",
+      ArrowUp: "up", ArrowDown: "down" }[ev.key];
+    const cur = document.activeElement;
+    if (dir) {
+      // Digitando: esquerda/direita move o cursor; cima/baixo sai
+      // do campo pra lista/guias. Volume (range): esq/dir ajusta.
+      if (typingEl(cur) && (dir === "left" || dir === "right")) return;
+      if (cur?.tagName === "INPUT" && cur.type === "range"
+          && (dir === "left" || dir === "right")) return;
+      if (cur?.tagName === "SELECT" && ev.altKey) return;
+      ev.preventDefault();
+      move(dir);
+      return;
+    }
+    if (ev.key === "Enter" && cur && cur !== document.body
+        && !typingEl(cur)
+        && !["BUTTON", "A", "INPUT", "SELECT", "TEXTAREA"]
+          .includes(cur.tagName)) {
+      ev.preventDefault(); cur.click();
+    } else if (ev.key === "Escape") {
+      if (back()) ev.preventDefault();
+    } else if (ev.key === " " && active && cur
+        && !typingEl(cur)
+        && !["BUTTON", "A", "INPUT", "SELECT", "TEXTAREA"]
+          .includes(cur.tagName)) {
+      ev.preventDefault(); cur.click();
+    }
+  }, true);
+  document.addEventListener("focusin", (e) => {
+    if (e.target && e.target !== document.body) lastFocus = e.target;
+  });
+  // Ficha/modal: foco entra no Assistir (ou 1o botao) e volta pra
+  // capa que abriu quando fecha.
+  const modal = $("#modal");
+  if (modal) {
+    new MutationObserver(() => {
+      if (modal.open) {
+        opener = document.activeElement !== document.body
+          ? document.activeElement : opener;
+        setTimeout(() => {
+          const el = [...modal.querySelectorAll(
+            ".cine-btn.primary,#adult-play,.btn,button,a[href],input")]
+            .find(visible);
+          if (el && (active || isTv())) { activate(); focusEl(el); }
+        }, 60);
+      } else if ((active || isTv()) && opener?.isConnected) {
+        focusEl(opener);
+      }
+    }).observe(modal, { attributes: true, attributeFilter: ["open"] });
+  }
+  // Troca de guia: foco vai pro conteudo da guia nova (canal atual,
+  // 1a capa, 1o banner de jogo), sem precisar de mouse.
+  addEventListener("hashchange", () => {
+    if (!active && !isTv()) return;
+    activate();
+    setTimeout(ensureFocus, 120);
+    setTimeout(ensureFocus, 600);
+  });
+  // TV: ja abre com foco visivel. O modo chega async da ponte
+  // nativa (MaxFlixDeviceMode), entao confere por alguns segundos.
+  let tries = 0;
+  const boot = setInterval(() => {
+    tries++;
+    if (isTv()) {
+      activate(); ensureFocus();
+      if (document.activeElement !== document.body) clearInterval(boot);
+    }
+    if (tries > 24) clearInterval(boot);
+  }, 500);
+  window.MaxFlixRemoteOk = ok;
+  window.MaxFlixRemoteBack = back;
+  window.MaxFlixRemoteMenu = menu;
+  window.MaxFlixRemoteSearch = search;
+  return { move, ok, back, menu, search, ensureFocus,
+    get active() { return active; } };
+})();
 
 /* ---------- roteador SPA ---------- */
 const ROUTES = ["inicio","area-cliente","tv","canais","filmes","series","download","favoritos","jogos","configuracoes","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
