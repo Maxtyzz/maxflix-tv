@@ -1352,3 +1352,25 @@ html.low-end .tv-controls{backdrop-filter:none}
 .trial-remaining{margin:16px 0 0;font-size:16px;color:#e7e7ee}
 .trial-remaining b{color:#fff}
 .demo-warn a{color:#fff;text-decoration:underline}
+
+/* v131: busca antes do teste + iPhone/Smart TV no navegador */
+.home-title-search{margin-top:36px}
+.title-search-form{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
+.title-search-form input{flex:1 1 260px;background:#ffffff12;border:1px solid #ffffff2c;
+  border-radius:99px;padding:15px 22px;color:#fff;font-size:16px}
+.title-search-form .btn{border-radius:99px;padding:14px 28px}
+#title-search-results{margin-top:16px}
+#title-search-results .panel{padding:22px}
+#title-search-results h3{margin:0 0 12px;font-family:Outfit,Inter,sans-serif}
+.title-search-list{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:10px}
+.title-search-list li{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  background:#ffffff08;border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+.title-search-list span{color:var(--muted)}
+.home-browser-devices{margin-top:36px}
+.browser-devices-card{display:flex;flex-direction:column;gap:12px;
+  background:linear-gradient(160deg,#ffffff0d,#ffffff04);border:1px solid var(--line);
+  border-radius:22px;padding:26px}
+.browser-devices-card h2{font-size:clamp(24px,2.6vw,34px);line-height:1.12;margin:6px 0 8px}
+.browser-devices-card .home-quick-actions{margin-top:6px}
+@media(max-width:560px){.title-search-form .btn{flex:1 1 100%}
+  .browser-devices-card{padding:22px}}

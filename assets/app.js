@@ -3772,6 +3772,7 @@ function pageInicio() {
   </div>
   <div class="home-body">
     ${member ? "" : howItWorksSection()}
+    ${member ? "" : titleSearchSection()}
     <div id="home-rails"></div>
     ${platformsSection()}
     <div class="wrap home-benefits">
@@ -3832,6 +3833,7 @@ function pageInicio() {
         <a class="outline" href="#/configuracoes">Minha assinatura</a></div>
       </article>
     </div>
+    ${member ? "" : browserDevicesSection()}
     ${trustSection()}
     ${member ? "" : `<div class="wrap"><div class="home-final-cta">
       <h2>Pronto para assistir?</h2>
@@ -3940,7 +3942,7 @@ function trustFaqSection() {
     ["Preciso de cadastro para testar?", "Não. O teste de 1 hora é sem cadastro e sem cartão: toque em Teste grátis, escolha um canal e aperte o play. Cadastro só na hora de assinar."],
     ["Como recebo o acesso depois de pagar?", "Pagou no Pix pelo Mercado Pago, o acesso libera sozinho em instantes na sua conta, sem mandar comprovante. É só entrar com o e-mail e a senha criados na compra."],
     ["A renovação é automática?", "Não. A renovação é manual: nada cobra sozinho quando o período vence. Você renova só se quiser continuar, sem multa e sem pegadinha."],
-    ["Em quais aparelhos funciona?", "Celular Android, TV Box e Smart TV Android (pelo APK), computador Windows (pelo programa) e também direto no navegador, sem instalar nada. A mesma conta vale em todos."],
+    ["Em quais aparelhos funciona?", "Celular Android, TV Box e Smart TV Android (pelo APK), computador Windows (pelo programa) e direto no navegador, sem instalar nada — inclusive iPhone e Smart TV sem Android. A mesma conta vale em todos."],
     ["Onde baixo o aplicativo?", "Aqui no site, na guia Download, com passo a passo para celular, TV Box e Windows. Dentro do aplicativo não precisa baixar nada de novo: ele avisa e atualiza por dentro."],
     ["O que acontece quando vence?", "O acesso vale até o fim do período pago e depois pausa, sem cobrança nova. Para voltar, é só renovar o plano quando quiser."],
   ];
@@ -3984,6 +3986,134 @@ function whatYouWatchSection() {
         Instalar é só pra quem prefere o app na tela inicial.</p></article>
     </div>
   </div>`;
+}
+
+
+/* ---------- busca antes do teste + navegador iPhone/TV (v131) ----------
+   Visitante procura filme/série/canal pelo nome sem cadastro e sem
+   pagar. A resposta separa o que está na lista publicada da MaxFlix
+   (nomes públicos da grade, sem URL de transmissão) do que só aparece
+   na vitrine de referência (TMDB): referência não vira promessa de
+   título/canal fechado sem licença. Adulto nunca aparece aqui. */
+function titleSearchSection() {
+  return `<div class="wrap section home-title-search" aria-label="Procurar título antes do teste">
+    <div class="rail-head"><div><div class="eyebrow">Antes de testar</div>
+    <h2>Procure o que você quer assistir</h2>
+    <p>Digite o nome do filme, da série ou do canal e veja se ele está na lista
+    da MaxFlix — sem cadastro e sem pagar nada pra procurar.</p></div></div>
+    <form class="title-search-form" id="title-search-form" role="search">
+      <input id="title-search-input" type="search" autocomplete="off"
+        placeholder="Ex.: nome do filme, série ou canal"
+        aria-label="Procurar filme, série ou canal pelo nome">
+      <button class="btn" type="submit">Procurar</button>
+    </form>
+    <div id="title-search-results" aria-live="polite"></div>
+    <p class="fine">A busca mostra o que está na lista autorizada da assinatura.
+    Título que só aparece na vitrine de referência não é promessa de reprodução:
+    você assiste ao que estiver na lista autorizada do seu plano.</p>
+  </div>`;
+}
+function browserDevicesSection() {
+  return `<div class="wrap section home-browser-devices" aria-label="iPhone e Smart TV pelo navegador">
+    <article class="browser-devices-card">
+      <span class="benefit-ico">◎</span>
+      <div><div class="eyebrow">Sem instalar</div>
+      <h2>Tem iPhone ou Smart TV? Assista direto no navegador, sem instalar</h2>
+      <ol class="install-steps">
+        <li>Abra <b>este site</b> no navegador do iPhone ou da Smart TV, mesmo sem Android</li>
+        <li>Faça o <b>teste grátis de 1 hora</b>, sem cadastro</li>
+        <li>Assinou? Entre com a <b>mesma conta</b> no navegador do aparelho e assista</li>
+      </ol>
+      <p class="fine">Não precisa baixar aplicativo nenhum nesses aparelhos.</p></div>
+      <div class="home-quick-actions">
+        <button class="btn" data-trial>▶ Teste grátis 1h</button>
+        <a class="outline" href="#/download">Ver outros aparelhos</a>
+      </div>
+    </article>
+  </div>`;
+}
+function mountTitleSearch() {
+  const form = $("#title-search-form"), input = $("#title-search-input"),
+    box = $("#title-search-results");
+  if (!form || !input || !box) return;
+  let seq = 0;
+  const kindLabel = (k) => k === "movie" ? "Filme" : k === "series" ? "Série" : "Canal";
+  const trialInvite = (text) => `<p>${text}</p>
+    <div class="hero-actions"><button class="btn" data-title-trial>▶ Teste grátis 1h, sem cadastro</button>
+    <a class="outline" href="#/planos">Ver planos</a></div>`;
+  const bindTrial = () => box.querySelectorAll("[data-title-trial]")
+    .forEach(b => b.onclick = openTrialSignup);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const q = input.value.trim();
+    if (q.length < 2) {
+      box.innerHTML = `<div class="panel"><p class="muted">Digite pelo menos 2 letras do nome que você procura.</p></div>`;
+      return;
+    }
+    const my = ++seq;
+    box.innerHTML = `<div class="panel"><p class="muted">Procurando “${esc(q)}” na lista da MaxFlix…</p></div>`;
+    const like = "%" + q.replace(/[%_\\]/g, "\\$&") + "%";
+    let inList = [], listError = false;
+    try {
+      const { data, error } = await supa.from("materials")
+        .select("id,name,group_name,category,kind,access_level,availability,enabled")
+        .eq("enabled", true).ilike("name", like).limit(60);
+      if (error) throw error;
+      const seen = new Set();
+      inList = (data || []).map(normalizeChannel).filter(i =>
+        ["subscriber", "free"].includes(i.access_level) &&
+        i.availability !== "offline" && !isAdultChannel(i) &&
+        !DEMO_BLOCKED.test(i.name || ""))
+        .filter(i => { const k = i.kind + "|" + normTitle(i.display_name || i.name);
+          if (seen.has(k)) return false; seen.add(k); return true; })
+        .slice(0, 12);
+    } catch { listError = true; }
+    // Vitrine de referência (TMDB): só pra pessoa reconhecer o título;
+    // nunca conta como "tem na MaxFlix" sozinha.
+    let reference = [];
+    try {
+      const [movies, series] = await Promise.all([tmdbItems("movie"), tmdbItems("tv")]);
+      const nq = normTitle(q);
+      reference = [...movies, ...series]
+        .filter(i => normTitle(i.title + " " + (i.originalTitle || "")).includes(nq))
+        .slice(0, 6);
+      if (!reference.length && tmdbKey() && tmdbLicensed()) {
+        const found = await Promise.all(["movie", "tv"].map(async (type) => {
+          try {
+            const d = await tmdbFetch("/search/" + type,
+              { query: q, include_adult: "false", page: 1 });
+            return (d.results || []).map(x => tmdbNormalize(x, type));
+          } catch { return []; }
+        }));
+        reference = found.flat().slice(0, 6);
+      }
+    } catch { /* referência é opcional; a lista manda */ }
+    if (my !== seq || !box.isConnected) return;
+    if (inList.length) {
+      box.innerHTML = `<div class="panel title-search-found">
+        <h3>✓ Está na lista da MaxFlix</h3>
+        <ul class="title-search-list">${inList.map(i =>
+          `<li><b>${esc(i.display_name || i.name)}</b>
+           <span>${kindLabel(i.kind)}${i.category ? " · " + esc(i.category) : ""}</span></li>`).join("")}</ul>
+        ${trialInvite("Achou o que procurava. Faça o teste grátis pra conhecer o serviço e, assinando, você assiste ao que estiver na lista autorizada do seu plano.")}
+      </div>`;
+    } else if (reference.length) {
+      box.innerHTML = `<div class="panel">
+        <h3>“${esc(q)}” aparece na vitrine de referência, mas não confirmamos na lista</h3>
+        <ul class="title-search-list">${reference.map(i =>
+          `<li><b>${esc(i.title)}</b><span>${i.type === "movie" ? "Filme" : "Série"}${i.year ? " · " + i.year : ""} · referência</span></li>`).join("")}</ul>
+        ${trialInvite("Não prometemos título fora da lista autorizada. Faça o teste grátis de 1 hora pra ver o que tem pra assistir antes de pagar.")}
+      </div>`;
+    } else {
+      box.innerHTML = `<div class="panel">
+        <h3>Não achamos “${esc(q)}” na lista</h3>
+        ${trialInvite(listError
+          ? "A busca na lista não respondeu agora. Faça o teste grátis de 1 hora, sem cadastro, pra conhecer o que tem pra assistir."
+          : "Esse título ou canal não apareceu na lista autorizada. Faça o teste grátis de 1 hora, sem cadastro, pra ver o que tem pra assistir antes de pagar.")}
+      </div>`;
+    }
+    bindTrial();
+  };
 }
 
 /* ---------- confiança de marca (v129): só prova verdadeira ---------- */
@@ -4149,10 +4279,11 @@ function pageApps() {
     assinatura são as mesmas do site — quem já assina não paga de novo. E se
     não quiser instalar nada, <b>dá pra assistir direto no navegador</b>, sem
     baixar aplicativo nenhum.</p></div>
-    <div class="panel install-browser"><h3>Sem instalar nada (navegador)</h3>
-    <p>Abra este site no celular, na TV ou no computador e entre com sua conta.
-    O teste grátis de 1 hora também funciona no navegador, sem cadastro.
-    Instalar o aplicativo é opcional, só pra quem prefere o app na tela inicial.</p>
+    <div class="panel install-browser"><h3>Tem iPhone ou Smart TV? Assista direto no navegador, sem instalar</h3>
+    <p>Abra este site no navegador do iPhone ou da Smart TV (mesmo sem Android),
+    faça o teste grátis de 1 hora sem cadastro e, depois de assinar, entre com
+    sua conta no mesmo navegador. Não precisa baixar aplicativo nenhum —
+    instalar é opcional, só pra quem prefere o app na tela inicial.</p>
     <a class="outline" href="#/cliente">Entrar na minha conta</a></div>
     <div class="steps install-grid">
     <article><h3>Celular Android — APK v1.3.0 · 4,0 MB</h3>
@@ -7498,7 +7629,7 @@ async function render() {
     document.querySelectorAll("[data-trial]").forEach(b => b.onclick = openTrialSignup);
     const homeApk = $("#home-apk-btn");
     if (homeApk) homeApk.onclick = () => downloadApk(homeApk);
-    bindPlans(); bindCatalog(); mountHome();
+    bindPlans(); bindCatalog(); mountTitleSearch(); mountHome();
   } else if (r === "tv" || r === "canais" || r === "favoritos") {
     if (r === "favoritos") pendingTvGuide = "Favoritos";
     app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
