@@ -14,11 +14,11 @@
     }
   },
   "windows": {
-    "version": "1.0.12",
+    "version": "1.0.13",
     "file": "MaxFlix-TV-Setup.exe",
-    "size": 132157306,
-    "sha256": "986e2055b83ec6136954f97cbca0aa0d41f3a942e292b997c44b8e1a972eb47a",
-    "notes": "Filme/serie so em portugues, anime com legenda PT, 1080p leve primeiro e botao Audio com idiomas (PT ja selecionado).",
+    "size": 132158588,
+    "sha256": "73f2a210cbafab237354164dd863e3995cc8d451674cd82e8a0457757110339e",
+    "notes": "Memoria estavel assistindo/trocando de canal; se a pagina cair, o app recarrega sozinho sem tela de erro.",
     "download": {
       "type": "url",
       "url": "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe"

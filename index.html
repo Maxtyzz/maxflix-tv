@@ -6,12 +6,12 @@
 <meta name="description" content="MAXFLIX TV: explore, experimente 1 hora grátis e assine a partir de R$ 9,99/mês.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://rampcaaoeaadhvgrmqbm.supabase.co" crossorigin><link rel="dns-prefetch" href="https://media.themoviedb.org"><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Outfit:wght@600;800;900&display=swap" rel="stylesheet">
 <link rel="manifest" href="manifest.webmanifest?v=20261231addons141"><link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=tv1"><link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=logo1"><link rel="apple-touch-icon" href="assets/icon-192.png?v=logo1">
-<link rel="stylesheet" href="assets/style.css?v=20261231cliente149">
+<link rel="stylesheet" href="assets/style.css?v=20261231jogos150">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
 <script src="assets/config.js?v=20261231addons141" defer></script>
 <script src="assets/tmdb-cache.js?v=20261231addons141" defer></script>
 <script src="assets/tela-real.js?v=20261231addons141" defer></script>
-<script src="assets/app.js?v=20261231cliente149" defer></script>
+<script src="assets/app.js?v=20261231oom150" defer></script>
 <style>
 /* v137: WhatsApp fixo pequeno só no desktop/site grande; some no player; celular/Android sem flutuante */
 .whatsapp-float{position:fixed;right:16px;bottom:16px;z-index:70;display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#2ee06f,#128c4a);color:#fff;text-decoration:none;box-shadow:0 8px 22px #0009,0 4px 16px #25d36644;transition:opacity .18s ease,transform .18s ease,visibility .18s,bottom .18s ease}
@@ -38,6 +38,7 @@ html.is-android .whatsapp-float{display:none!important}
 <a href="#/series" data-route="series"><span class="side-ico">▤</span>Séries</a>
 <a href="#/download" data-route="download" data-app-download><span class="side-ico">↓</span>Download</a>
 <a href="#/favoritos" data-route="favoritos"><span class="side-ico">★</span>Favoritos</a>
+<a href="#/jogos" data-route="jogos"><span class="side-ico">⚽</span>Jogos</a>
 <a href="#/configuracoes" data-route="configuracoes"><span class="side-ico">⚙</span>Configurações</a>
 <p class="side-label">Explorar</p>
 <a href="#/inicio" data-route="inicio"><span class="side-ico">⌂</span>Início</a>
@@ -58,7 +59,7 @@ html.is-android .whatsapp-float{display:none!important}
 <header class="top"><div class="nav">
 <a href="#/inicio" class="logo top-logo" data-home-link><span class="logo-icon" aria-hidden="true"><svg viewBox="0 0 64 64" focusable="false"><path d="M22 8l10 10L42 8" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="10" y="20" width="44" height="32" rx="7" fill="#09090B" stroke="currentColor" stroke-width="5"/><path d="M27 28v16l14-8z" fill="#FF4055"/><path d="M22 59h20" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg></span>MAX<span>FLIX</span><small>TV</small></a>
 <nav class="top-nav" aria-label="Navegação principal">
-<a href="#/inicio" data-route="inicio">Início</a><a href="#/area-cliente" data-route="area-cliente">Área do Cliente</a><a href="#/tv" data-route="tv">TV</a><a href="#/filmes" data-route="filmes">Filmes</a><a href="#/series" data-route="series">Séries</a><a href="#/download" data-route="download" data-app-download>Download</a><a href="#/favoritos" data-route="favoritos">★ Favoritos</a><a href="#/configuracoes" data-route="configuracoes">⚙ Configurações</a></nav>
+<a href="#/inicio" data-route="inicio">Início</a><a href="#/area-cliente" data-route="area-cliente">Área do Cliente</a><a href="#/tv" data-route="tv">TV</a><a href="#/filmes" data-route="filmes">Filmes</a><a href="#/series" data-route="series">Séries</a><a href="#/download" data-route="download" data-app-download>Download</a><a href="#/favoritos" data-route="favoritos">★ Favoritos</a><a href="#/jogos" data-route="jogos">⚽ Jogos</a><a href="#/configuracoes" data-route="configuracoes">⚙ Configurações</a></nav>
 <form class="top-search" id="top-search" role="search">
 <input type="search" id="top-search-input" placeholder="Buscar filmes, séries, canais..." aria-label="Buscar filmes, séries e canais" autocomplete="off">
 </form>
@@ -92,6 +93,7 @@ html.is-android .whatsapp-float{display:none!important}
 <a href="#/series" data-route="series"><span>▤</span>Séries</a>
 <a href="#/download" data-route="download" data-app-download><span>↓</span>Download</a>
 <a href="#/favoritos" data-route="favoritos"><span>★</span>Favoritos</a>
+<a href="#/jogos" data-route="jogos"><span>⚽</span>Jogos</a>
 <a href="#/configuracoes" data-route="configuracoes" aria-label="Configurações"><span>⚙</span>Configurações</a></nav>
 <a class="whatsapp-float" href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener" aria-label="Falar com o suporte no WhatsApp" title="Suporte no WhatsApp">
 <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M16 3.2A12.7 12.7 0 0 0 5.2 22.6L3.6 28.4l6-1.5A12.8 12.8 0 1 0 16 3.2Z" fill="#fff"/><path d="M11.2 9.4c.2-.5.5-.5.8-.5h.7c.2 0 .5 0 .7.6l1 2.3c.1.2 0 .5-.1.7l-.7.8c-.1.2-.2.4 0 .7a11.8 11.8 0 0 0 4.6 4.1c.3.1.5.1.7-.1l.8-.9c.2-.2.4-.3.7-.2l2.3 1.1c.5.3.6.5.5.8-.1 1.2-.9 2.2-1.9 2.5-.8.2-1.9.3-4.2-.7-3.4-1.5-6.2-4.6-7.1-7-.5-1.5-.3-2.7.2-3.5.3-.5.8-.9 1.2-1.1Z" fill="#128c4a"/></svg>

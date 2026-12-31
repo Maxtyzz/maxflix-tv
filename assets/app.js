@@ -4404,7 +4404,7 @@ function trustSection() {
         <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
         simplesmente para — sem multa e sem pegadinha.</p></article>
       <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
-        <p>APK v1.3.3 para celular/TV e programa Windows v1.0.12, os dois com
+        <p>APK v1.3.3 para celular/TV e programa Windows v1.0.13, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
         <p>Dúvida ou problema de acesso? Fale com uma pessoa no <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a>,
@@ -4518,9 +4518,9 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.12";
+const WIN_VERSION = "1.0.13";
 const WIN_SIZE = "132,2 MB";
-const WIN_SHA256 = "986e2055b83ec6136954f97cbca0aa0d41f3a942e292b997c44b8e1a972eb47a";
+const WIN_SHA256 = "73f2a210cbafab237354164dd863e3995cc8d451674cd82e8a0457757110339e";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
