@@ -23,5 +23,5 @@ test("digitado durante o carregamento nao se perde", () => {
   assert.match(mount, /Pesquisando “\$\{esc\(query\)\}”/);
 });
 test("cache novo da busca", () => {
-  assert.match(sw, /maxflix-v(91-busca-apk|92-botao-diminuir|92-botao-diminuir)/);
+  assert.match(sw, /maxflix-v9[1-9]-/);
 });

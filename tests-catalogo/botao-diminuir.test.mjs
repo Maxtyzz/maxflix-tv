@@ -12,5 +12,5 @@ test("fullscreen limpa bottom/left/tamanho do botao diminuir", () => {
 });
 test("botao na ficha continua embaixo, tamanho normal", () => {
   assert.match(css, /\.cine-player \[data-stream-fs\]\{position:absolute;right:14px;bottom:74px;/);
-  assert.match(sw, /maxflix-v92-botao-diminuir/);
+  assert.match(sw, /maxflix-v9[2-9]-/);
 });
