@@ -41,5 +41,5 @@ test("home sem demonstracao de 60s; teste de 1 hora continua", () => {
 });
 
 test("cache v100 plataformas demo", () => {
-  assert.match(sw, /maxflix-v(100-plataformas-demo|101-logo-pc)/);
+  assert.match(sw, /maxflix-v(100-plataformas-demo|101-logo-pc|102-sem-globoplay)/);
 });

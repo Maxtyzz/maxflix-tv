@@ -21,5 +21,5 @@ test("clique rola quase uma tela e some no comeco/fim", () => {
   assert.match(css, /\.rail-arrow:disabled\{opacity:0!important/);
 });
 test("cache v95 setinhas", () => {
-  assert.match(sw, /maxflix-(?:v9[5-9]|v10[01])-/);
+  assert.match(sw, /maxflix-(?:v9[5-9]|v10[0-2])-/);
 });
