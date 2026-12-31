@@ -673,7 +673,154 @@ const channelLocked = (i) => !i.accessible && !isAdmin() && !activeSub();
 // Assinatura ativa (paga vigente ou Admin/Vitalicia): some todo convite de
 // teste gratis (topo/home), no APK, desktop e site. Visitante/sem plano ve.
 const memberActive = () => activeSub() || isAdmin();
+
+/* ---------- perfil: bonequinho ou foto (dono 31/12 15:13) ----------
+   Guardado neste aparelho, por conta. Foto reduzida pra 256px. */
+const AVATARS = ["🦊","🐼","🦁","🐸","🐱","🐶","🤖","👾","🦉","🐯","🦄","🐺"];
+const avatarKey = () => "maxflix_avatar_" + (user?.id || "visitante");
+function savedAvatar() {
+  try { return JSON.parse(localStorage.getItem(avatarKey()) || "null"); }
+  catch { return null; }
+}
+function avatarHTML(size) {
+  const a = savedAvatar();
+  if (a?.type === "photo" && /^data:image\//.test(a.value || ""))
+    return `<img class="avatar-img" src="${a.value}" alt="" width="${size}" height="${size}">`;
+  if (a?.type === "emoji" && AVATARS.includes(a.value)) return esc(a.value);
+  const name = (profile?.name || user?.email || "").trim();
+  return name ? esc(name[0].toUpperCase()) : "👤";
+}
+function syncTopAccount() {
+  const box = document.querySelector("#top-avatar");
+  if (box) box.innerHTML = avatarHTML(38);
+  const side = document.querySelector(".side-avatar");
+  if (side) side.innerHTML = avatarHTML(36);
+}
+function tickTopClock() {
+  const el = document.querySelector("#top-clock");
+  if (el) el.textContent = new Date().toLocaleTimeString("pt-BR",
+    { hour: "2-digit", minute: "2-digit" });
+}
+setInterval(tickTopClock, 20000);
+
+/* Ajustes organizados como referencia do dono (31/12 15:13): lista
+   de opcoes, cada uma abre so o que ja existe/funciona. */
+function settingsMenuHTML() {
+  const item = (id, ico, title, sub, body) => `
+    <div class="set-item">
+      <button class="set-row" data-set-toggle="${id}" aria-expanded="false">
+        <span class="set-ico" aria-hidden="true">${ico}</span>
+        <span class="set-txt"><b>${title}</b><small>${sub}</small></span>
+        <span class="set-arrow" aria-hidden="true">›</span></button>
+      <div class="set-body" id="set-body-${id}" hidden>${body}</div>
+    </div>`;
+  const a = savedAvatar();
+  return `<div class="settings-layout">
+    <div class="settings-intro">
+      <div class="settings-avatar-big" id="settings-avatar">${avatarHTML(96)}</div>
+      <h3>${esc(profile?.name || user.email)}</h3>
+      <p class="muted">${isAdmin() ? "Admin · Vitalícia" : activeSub() ? "Assinatura ativa" : "Sem assinatura ativa"}</p>
+      <p class="muted">Escolha um bonequinho ou uma foto para o seu perfil. Fica guardado neste aparelho.</p>
+      <div class="avatar-grid" role="group" aria-label="Escolher bonequinho">
+        ${AVATARS.map(e => `<button class="avatar-pick${a?.type === "emoji" && a.value === e ? " picked" : ""}" data-avatar-emoji="${e}" aria-label="Usar ${e} como perfil">${e}</button>`).join("")}
+      </div>
+      <p><label class="outline avatar-upload">📷 Usar uma foto<input type="file" id="avatar-file" accept="image/*" hidden></label>
+      ${a ? '<button class="outline" id="avatar-clear">Tirar foto/bonequinho</button>' : ""}</p>
+    </div>
+    <div class="settings-menu">
+    ${item("conta","👤","Conta","Assinatura, pagamento e histórico", `
+      <p class="settings-actions"><a class="btn" href="#/planos">${activeSub() ? "Renovar assinatura" : "Assinar agora"}</a>
+      <button class="outline" id="btn-reseller">Revendedor</button>
+      ${isAdmin() ? '<button class="outline" id="btn-clients">Clientes e revendedores</button>' : ""}
+      <button class="outline" id="logout">Sair</button></p>
+      <div id="pay-history"></div>`)}
+    ${item("suporte","💬","Suporte","Conte um problema ou mande uma sugestão", `
+      <p class="settings-actions"><a class="btn" href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">Falar no WhatsApp</a>
+      <a class="outline" href="#/suporte">Perguntar ao Muse</a></p>`)}
+    ${item("listas","☰","Listas e conteúdo","Favoritos, canais e o que você assiste", `
+      <p class="settings-actions"><a class="outline" href="#/favoritos">★ Favoritos</a>
+      <a class="outline" href="#/tv">TV ao vivo</a>
+      <a class="outline" href="#/area-cliente">Área do Cliente</a>
+      <a class="outline" href="#/jogos">⚽ Jogos</a></p>
+      ${isAdmin() ? '<p class="muted">Listas, addons e canais você gerencia no painel administrativo abaixo.</p>' : ""}`)}
+    ${item("reproducao","▶","Reprodução","Continuar de onde parou e próximo episódio", `
+      <p class="muted">Filme e episódio voltam de onde você parou, sozinhos. No player tem o botão <b>Próximo episódio</b>. A fonte é sempre em português, 1080p dublado leve quando houver.</p>`)}
+    ${item("legendas","💬","Legendas e áudio","Idioma da legenda e da faixa de áudio", `
+      <p class="muted">No player, os botões <b>Áudio</b> e <b>Legendas</b> trocam a faixa na hora, com o idioma escrito. Português já vem selecionado quando existe.</p>`)}
+    ${item("aparencia","✦","Aparência e acessibilidade","Foto de perfil, foco do controle e hora", `
+      <p class="muted">Bonequinho ou foto você escolhe aqui do lado. Na TV, as setas do controle movem um foco bem visível. A hora fica no topo, do lado da engrenagem.</p>`)}
+    ${item("perfis","👥","Perfis","Sua conta neste aparelho", `
+      <p class="muted">Conta: <b>${esc(user.email)}</b>. O bonequinho/foto escolhido aparece no quadro da conta, no topo.</p>`)}
+    ${item("celular","📱","Controle pelo celular","Assista no celular, TV e computador", `
+      <p class="settings-actions"><a class="outline" href="#/download" data-app-download>Baixar aplicativo</a></p>
+      <p class="muted">Mesma conta no celular, na TV e no computador. Na TV dá para usar só o controle: setas, OK e voltar.</p>`)}
+    ${item("aplicativo","⬇","Aplicativo","Atualização, atalhos e tela cheia", nativePlayer() ? `
+      <p class="muted">Versão instalada: <b>${esc(nativePlayer().version?.() || "?")}</b>. Versão nova o aplicativo avisa e atualiza por aqui, mantendo seu login.</p>
+      <button class="btn" id="btn-check-update">Verificar atualização</button>` : `
+      <p class="settings-actions"><a class="outline" href="#/download" data-app-download>Baixar aplicativo</a></p>
+      <p class="muted">No aplicativo, a atualização avisa sozinha dentro dele.</p>`)}
+    ${item("parental","🔒","Controle parental","Conteúdo adulto e senha (PIN)", `
+      <p class="settings-actions"><a class="outline" href="#/adulto">Área +18 com PIN</a></p>
+      <p class="muted">Conteúdo adulto fica separado e só abre com seu PIN de 4 dígitos.</p>`)}
+    ${item("conexao","🔗","Verificar conexão","Internet e velocidade deste aparelho", `
+      <p><button class="btn" id="btn-check-conn">Testar agora</button>
+      <span class="muted" id="conn-status"></span></p>`)}
+    </div>
+  </div>`;
+}
+function mountSettingsMenu() {
+  document.querySelectorAll("[data-set-toggle]").forEach(btn => {
+    btn.onclick = () => {
+      const body = document.querySelector("#set-body-" + btn.dataset.setToggle);
+      const open = body.hidden;
+      document.querySelectorAll(".set-body").forEach(b => b.hidden = true);
+      document.querySelectorAll("[data-set-toggle]").forEach(b =>
+        b.setAttribute("aria-expanded", "false"));
+      body.hidden = !open;
+      btn.setAttribute("aria-expanded", String(open));
+    };
+  });
+  const refreshAvatar = () => { syncTopAccount(); render(); };
+  document.querySelectorAll("[data-avatar-emoji]").forEach(b => b.onclick = () => {
+    safeSetLocal(avatarKey(), JSON.stringify({ type: "emoji", value: b.dataset.avatarEmoji }));
+    toast("Bonequinho salvo no seu perfil."); refreshAvatar(); });
+  const clear = document.querySelector("#avatar-clear");
+  if (clear) clear.onclick = () => { localStorage.removeItem(avatarKey());
+    toast("Perfil voltou ao padrão."); refreshAvatar(); };
+  const file = document.querySelector("#avatar-file");
+  if (file) file.onchange = () => {
+    const f = file.files?.[0]; if (!f) return;
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas"); c.width = c.height = 256;
+      const side = Math.min(img.width, img.height);
+      c.getContext("2d").drawImage(img, (img.width - side) / 2,
+        (img.height - side) / 2, side, side, 0, 0, 256, 256);
+      URL.revokeObjectURL(img.src);
+      if (safeSetLocal(avatarKey(), JSON.stringify(
+          { type: "photo", value: c.toDataURL("image/jpeg", 0.85) }))) {
+        toast("Foto salva no seu perfil."); refreshAvatar();
+      } else toast("Não coube guardar a foto neste aparelho.");
+    };
+    img.onerror = () => toast("Não consegui ler essa imagem.");
+    img.src = URL.createObjectURL(f);
+  };
+  const conn = document.querySelector("#btn-check-conn");
+  if (conn) conn.onclick = async () => {
+    const st = document.querySelector("#conn-status");
+    st.textContent = " Testando…";
+    const t0 = performance.now();
+    try {
+      const r = await fetch("versoes.json?conn=" + Date.now(), { cache: "no-store" });
+      const ms = Math.round(performance.now() - t0);
+      st.textContent = r.ok ? ` Internet ok — respondeu em ${ms} ms.`
+        : " Servidor respondeu com erro " + r.status + ".";
+    } catch { st.textContent = " Sem internet neste aparelho agora."; }
+  };
+}
+
 function syncTrialButtons() {
+  syncTopAccount(); tickTopClock();
   document.body.classList.toggle("member-active", memberActive());
   document.querySelectorAll("[data-trial-top]").forEach((b) => {
     b.hidden = memberActive();
@@ -6962,28 +7109,8 @@ function adminPanelHTML() {
   </div>`;
 }
 
-async function pageCliente() {
-  const settings = route() === "configuracoes";
-  if (!user) return `<section class="page wrap section settings-page"><div class="section-head settings-head">
-    <div class="eyebrow">${settings ? "Configurações" : "Área do cliente"}</div><h2>${settings ? "Configurações" : "Minha conta"}</h2>
-    <p>Entre ou crie sua conta para gerenciar sua assinatura e assistir.</p></div>
-    <p><button class="btn" id="cli-login">Entrar</button>
-    <button class="outline" id="cli-signup">Criar conta</button></p></section>`;
-  const exp = subscription?.expires_at ? new Date(subscription.expires_at) : null;
-  const days = exp ? Math.max(0, Math.ceil((exp - Date.now()) / 864e5)) : 0;
-  const plan = planById(subscription?.plan_id);
-  return `<section class="page wrap section settings-page">
-    <div class="section-head settings-head"><div class="eyebrow">${settings ? "Configurações · Conta e pagamento" : "Área do cliente"}</div>
-    <h2>${settings ? "Configurações" : "Olá, " + esc(profile?.name || user.email)}</h2>
-    ${settings ? `<p>Olá, ${esc(profile?.name || user.email)} · assinatura, pagamento e histórico.</p>` : ""}</div>
-    <div class="dash dash-compact">
-      <div class="stat"><small>Plano</small><b>${esc(plan?.name || "—")}</b></div>
-      <div class="stat"><small>Status</small><b class="${activeSub()||isAdmin() ? "ok" : "bad"}">${isAdmin() ? "Admin · Vitalícia" : activeSub() ? "Ativa" : "Inativa/vencida"}</b></div>
-      <div class="stat"><small>Dias restantes</small><b>${isAdmin() ? "∞" : activeSub() ? days : 0}</b></div>
-      <div class="stat"><small>Ativação</small><b>${isAdmin() ? "Vitalícia" : dateBR(subscription?.starts_at)}</b></div>
-      <div class="stat"><small>Vencimento</small><b>${isAdmin() ? "Nunca" : dateBR(subscription?.expires_at)}</b></div>
-    </div>
-    <p class="settings-actions"><a class="btn" href="#/planos">${activeSub() ? "Renovar assinatura" : "Assinar agora"}</a>
+function clienteActionsHTML() {
+  return `    <p class="settings-actions"><a class="btn" href="#/planos">${activeSub() ? "Renovar assinatura" : "Assinar agora"}</a>
     <a class="outline" href="#/download" data-app-download>Download</a>
     <a class="outline" href="#/favoritos">★ Favoritos</a>
     <button class="outline" id="btn-reseller">Revendedor</button>
@@ -6996,9 +7123,33 @@ async function pageCliente() {
       Versão nova o aplicativo avisa e atualiza por aqui, mantendo seu login.</p>
       <button class="btn" id="btn-check-update">Verificar atualização</button>
     </div>` : ""}
+`;
+}
+async function pageCliente() {
+  const settings = route() === "configuracoes";
+  if (!user) return `<section class="page wrap section settings-page"><div class="section-head settings-head">
+    <div class="eyebrow">${settings ? "Configurações" : "Área do cliente"}</div><h2>${settings ? "Configurações" : "Minha conta"}</h2>
+    <p>Entre ou crie sua conta para gerenciar sua assinatura e assistir.</p></div>
+    <p><button class="btn" id="cli-login">Entrar</button>
+    <button class="outline" id="cli-signup">Criar conta</button></p></section>`;
+  const exp = subscription?.expires_at ? new Date(subscription.expires_at) : null;
+  const days = exp ? Math.max(0, Math.ceil((exp - Date.now()) / 864e5)) : 0;
+  const plan = planById(subscription?.plan_id);
+  return `<section class="page wrap section settings-page">
+    <div class="section-head settings-head"><div class="eyebrow">${settings ? "Configurações · Conta e pagamento" : "Área do cliente"}</div>
+    <h2>${settings ? "Ajustes" : "Olá, " + esc(profile?.name || user.email)}</h2>
+    ${settings ? `<p>Olá, ${esc(profile?.name || user.email)} · assinatura, pagamento e histórico.</p>` : ""}</div>
+    <div class="dash dash-compact">
+      <div class="stat"><small>Plano</small><b>${esc(plan?.name || "—")}</b></div>
+      <div class="stat"><small>Status</small><b class="${activeSub()||isAdmin() ? "ok" : "bad"}">${isAdmin() ? "Admin · Vitalícia" : activeSub() ? "Ativa" : "Inativa/vencida"}</b></div>
+      <div class="stat"><small>Dias restantes</small><b>${isAdmin() ? "∞" : activeSub() ? days : 0}</b></div>
+      <div class="stat"><small>Ativação</small><b>${isAdmin() ? "Vitalícia" : dateBR(subscription?.starts_at)}</b></div>
+      <div class="stat"><small>Vencimento</small><b>${isAdmin() ? "Nunca" : dateBR(subscription?.expires_at)}</b></div>
+    </div>
+    ${settings ? settingsMenuHTML() : clienteActionsHTML()}
     ${!isAdmin() && activeSub() && days <= 7 ? `<div class="pay-status wait"><b>Sua assinatura vence em ${days} ${days === 1 ? "dia" : "dias"}.</b> Renove quando quiser; o novo período soma ao que ainda resta.</div>` : ""}
     ${!isAdmin() && !activeSub() && subscription?.expires_at ? `<div class="pay-status bad"><b>Assinatura vencida.</b> Sua conta e histórico estão preservados; renove para liberar de novo.</div>` : ""}
-    <div id="pay-history"></div>
+    ${settings ? "" : '<div id="pay-history"></div>'}
     ${isAdmin() ? adminPanelHTML() : ""}
     ${activeSub() || isAdmin() ? `
       <h3 style="margin-top:18px">Assistir agora</h3>
@@ -7018,6 +7169,7 @@ async function mountCliente() {
   const su = $("#cli-signup"); if (su) su.onclick = () => openAccount("signup");
   const lo = $("#logout"); if (lo) lo.onclick = async () => {
     await supa.auth.signOut(); user = profile = subscription = null; catalog = []; channelCatalog = null; syncTrialButtons(); render(); };
+  mountSettingsMenu();
   mountPayHistory();
   const br = $("#btn-reseller"); if (br) br.onclick = openReseller;
   const bu = $("#btn-check-update");
