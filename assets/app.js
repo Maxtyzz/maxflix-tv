@@ -924,6 +924,10 @@ function cleanDisplayName(name) {
 }
 const cleanLogoUrl = (url) => {
   const u = String(url || "").trim().replace(/^http:\/\//i, "https://");
+  // Logo do imgur morto volta como imagem preta "The image you are
+  // requesting does not exist" (print 31/12 14:34, Futura) e o
+  // onerror nao dispara: sem logo, cai na letra do canal.
+  if (/^https:\/\/i\.imgur\.com\//i.test(u)) return "";
   try { return encodeURI(u); } catch { return u; }
 };
 // Titulo do player (30/12 20:35): a fonte do addon manda nome com
@@ -1238,15 +1242,75 @@ const buildGrade = (items) => dedupeChannels(items.filter(i =>
   !(i.import_status === "pending_authorization" && !i.rights_verified_at) &&
   i.enabled !== false));
 let channelCatalog = null, channelCatalogPromise = null;
+// Limpeza "Stream Not on Air" (14:34): a maioria dos canais nunca foi
+// checada (unknown) e a tela de fora do ar só aparece tocando. Como a
+// verificar-canais exige admin/cron, quando o DONO (admin) abre o app
+// a checagem roda sozinha em segundo plano, em lotes, fontes visíveis
+// primeiro; quem cair offline/slate sai da grade na hora (cadastro
+// intacto no admin) e volta sozinho quando a checagem marcar online.
+// No máximo uma varredura a cada 6h por aparelho.
+let autoVerifyRunning = false;
+async function autoVerifyChannels() {
+  if (autoVerifyRunning || !isAdmin() || !channelCatalog?.length) return;
+  try {
+    const last = Number(localStorage.getItem("maxflix_auto_verify_at") || 0);
+    if (Date.now() - last < 6 * 3600e3) return;
+  } catch { /* sem storage: roda mesmo assim uma vez */ }
+  autoVerifyRunning = true;
+  safeSetLocal("maxflix_auto_verify_at", String(Date.now()));
+  try {
+    const stale = (i) => i.availability !== "online" ||
+      !i.last_checked_at || Date.now() - Date.parse(i.last_checked_at) > 6 * 3600e3;
+    const best = [], reserves = [], seen = new Set();
+    for (const ch of channelCatalog) {
+      const srcs = (ch.sources && ch.sources.length) ? ch.sources : [ch];
+      srcs.forEach((src, idx) => {
+        if (!src.id || seen.has(src.id) || !stale(src)) return;
+        seen.add(src.id); (idx === 0 ? best : reserves).push(src.id);
+      });
+    }
+    const queue = [...best, ...reserves];
+    let removed = 0;
+    for (let i = 0; i < queue.length; i += 100) {
+      if (!isAdmin()) break;
+      const batch = queue.slice(i, i + 100);
+      let r;
+      try { r = await fn("verificar-canais", { ids: batch, limit: batch.length }); }
+      catch { break; }
+      const byId = new Map((r.results || []).map((x) => [String(x.id), x.status]));
+      if (!byId.size) break;
+      const apply = (list) => (list || []).map((ch) => {
+        const srcs = (ch.sources && ch.sources.length) ? ch.sources : [ch];
+        let touched = false;
+        const next = srcs.map((src) => byId.has(String(src.id))
+          ? (touched = true, { ...src, availability: byId.get(String(src.id)),
+              last_checked_at: new Date().toISOString() }) : src);
+        return touched ? { ...ch, sources: next,
+          availability: next.some((x) => x.availability === "online") ? "online"
+            : next[0].availability } : ch;
+      });
+      const before = channelCatalog.length;
+      channelCatalog = buildGrade(apply(channelCatalog));
+      removed += Math.max(0, before - channelCatalog.length);
+      if (catalog.length) catalog = [
+        ...catalog.filter((x) => x.kind !== "channel"), ...channelCatalog];
+      const playing = [...document.querySelectorAll("video")]
+        .some((v) => !v.paused && v.currentSrc);
+      if (!playing && ["tv", "canais", "area-cliente", "favoritos"].includes(route()))
+        render();
+    }
+    if (removed) toast(`🧹 ${removed} canal(is) fora do ar saíram da lista.`);
+  } finally { autoVerifyRunning = false; }
+}
 async function ensureChannels() {
   // Guia de TV pede SO canais: a lista nova tem 21.618 itens
   // (17.962 filmes, 12 MB na funcao catalogo) e esperar tudo
   // estourava os prazos dos dois caminhos — sobrava so a demo.
   await ensureMe();
-  if (channelCatalog?.length) return channelCatalog;
+  if (channelCatalog?.length) { autoVerifyChannels(); return channelCatalog; }
   if (catalog.length) {
     channelCatalog = catalog.filter((i) => i.kind === "channel");
-    if (channelCatalog.length) return channelCatalog;
+    if (channelCatalog.length) { autoVerifyChannels(); return channelCatalog; }
   }
   if (!channelCatalogPromise) channelCatalogPromise = (async () => {
     // Filtro kind tambem aqui: funcao catalogo antiga (antes do
@@ -1259,6 +1323,7 @@ async function ensureChannels() {
       items = onlyChannels(await fetchGrade("channel"));
     }
     channelCatalog = items;
+    autoVerifyChannels();
     return items;
   })().finally(() => { channelCatalogPromise = null; });
   return channelCatalogPromise;
