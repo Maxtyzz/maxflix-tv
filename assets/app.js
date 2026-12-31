@@ -166,6 +166,26 @@ const lazyLib = (get, src) => {
     return promise;
   };
 };
+/* Inicio rapido (30/12 22:28: "adianta o player... demorando muito
+   para iniciar"): a biblioteca HLS (406 KB) baixava so no clique do
+   play e somava na espera. Agora ela pre-carrega no tempo ocioso
+   (sem saveData/2G) e na intencao (passar o mouse/focar/tocar num
+   botao de assistir, episodio ou canal) -- no clique ja esta pronta.
+   Shaka/MPEGTS continuam sob demanda (formato raro, lib pesada). */
+function preloadPlayerLib() { if (!perfProfile.slow) ensureHls().catch(() => {}); }
+if (typeof window !== "undefined") {
+  const idle = window.requestIdleCallback
+    || ((cb) => setTimeout(cb, 2500));
+  idle(preloadPlayerLib, { timeout: 4000 });
+  const intent = (e) => {
+    if (e.target?.closest?.("[data-addon-stream],[data-cat-id],"
+        + ".tv-row,.episode-row,.cine-btn,[data-channel-demo]"))
+      preloadPlayerLib();
+  };
+  document.addEventListener("pointerover", intent, { passive: true });
+  document.addEventListener("focusin", intent);
+  document.addEventListener("pointerdown", intent, { passive: true });
+}
 const ensureShaka = lazyLib(() => window.shaka,
   "https://cdn.jsdelivr.net/npm/shaka-player@4.10.9/dist/shaka-player.compiled.js");
 const ensureMpegts = lazyLib(() => window.mpegts,
@@ -1339,12 +1359,18 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
     video.addEventListener("playing", () => {
       clearTimeout(stallTimer); stallRetries = 0;
     });
-    let deadline = null;
+    let deadline = null, deadlineAt = 0;
+    // Prazo TOTAL da fonte/rota, compartilhado entre os motores: antes
+    // cada motor que falhava ganhava o prazo cheio de novo e uma fonte
+    // morta segurava o play por minutos (cadeia de 4 motores).
     const armDeadline = (ms, onExpire) => { clearTimeout(deadline);
+      if (!deadlineAt) deadlineAt = Date.now() + ms;
+      const left = deadlineAt - Date.now();
+      if (left <= 0) { if (!settled && video.readyState < 2) onExpire(); return; }
       deadline = setTimeout(() => {
         if (settled || video.readyState >= 2) return;
         onExpire();
-      }, ms); };
+      }, left); };
 
     const startHls = (src, nextEngine) => {
       ensureHls().then(() => {
@@ -1366,14 +1392,15 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
           backBufferLength: perfProfile.lowEnd ? 15 : 30,
           maxBufferHole: 0.5,
           abrEwmaDefaultEstimate: perfProfile.abrEstimate,
-          manifestLoadingTimeOut: 12000, manifestLoadingMaxRetry: 0,
-          levelLoadingTimeOut: 12000, levelLoadingMaxRetry: 1,
-          fragLoadingTimeOut: 15000, fragLoadingMaxRetry: 1,
+          manifestLoadingTimeOut: 8000, manifestLoadingMaxRetry: 0,
+          levelLoadingTimeOut: 8000, levelLoadingMaxRetry: 1,
+          fragLoadingTimeOut: 10000, fragLoadingMaxRetry: 1,
           fragLoadingRetryDelay: 500 });
         hls = inst;
         universalEngine = { kind: "hls", destroy: () => inst.destroy(),
           recover: () => { inst.startLoad(); inst.recoverMediaError(); } };
         inst.loadSource(src); inst.attachMedia(video);
+        tryPlay(); // play ja enfileirado: nao espera o MANIFEST_PARSED
         inst.on(window.Hls.Events.MANIFEST_PARSED, (e, d) => {
           const levels = d?.levels || inst.levels || [];
           let start = -1;
@@ -1435,9 +1462,9 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
             destroy: () => player.destroy(),
             recover: () => player.retryStreaming?.() };
           player.configure({
-            streaming: { retryParameters: { maxAttempts: 3,
+            streaming: { retryParameters: { maxAttempts: 2,
               baseDelay: 500, backoffFactor: 2 },
-              bufferingGoal: perfProfile.bufferGoal, rebufferingGoal: 2 },
+              bufferingGoal: perfProfile.bufferGoal, rebufferingGoal: 1 },
             manifest: { retryParameters: { maxAttempts: 2,
               baseDelay: 500, backoffFactor: 2 } },
             abr: { enabled: true,
@@ -1460,6 +1487,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
             if (!settled) nextEngine(new Error("shaka-" + (detail.code || "")));
             else if (detail.severity === 2) fail(new Error("shaka"));
           });
+          tryPlay(); // enfileira o play enquanto o manifesto carrega
           await player.load(src);
           mountUniversalControls(video, {
             qualities: () => {
@@ -1563,7 +1591,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
     const starters = { hls: startHls, shaka: startShaka,
       mpegts: startMpegts, native: startNative };
     const loadRoute = (src) => {
-      currentSrc = src;
+      currentSrc = src; deadlineAt = 0; // rota reserva: prazo novo
       const format = detectStreamFormat(src, type);
       let chain = engineChain(format, video);
       // Rota da extensao: so o Hls.js busca por ela; os outros
@@ -4441,7 +4469,9 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
         referer: stream.behaviorHints?.proxyHeaders?.request?.Referer || "",
         userAgent: stream.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "",
       },
-      timeoutMs: 20000,
+      // Com outra fonte esperando, fonte morta troca em 10s; sozinha
+      // ganha 20s (fonte lenta mas viva nao e declarada morta a toa).
+      timeoutMs: candidates.length > 1 ? 10000 : 20000,
       onFatal: () => next("caiu-depois-de-tocar"),
     }).then(() => {
       if (done) return;
@@ -4780,6 +4810,39 @@ function bindAddonMetaButtons(rails, addons) {
         $("#addon-player-body").innerHTML = "";
         cinePlayer.hidden = true; };
       cinePlayer.querySelector("[data-cine-back]").onclick = closeCinePlayer;
+      // Pre-busca das fontes ao abrir a ficha: clicar em Assistir nao
+      // espera a ida e volta ao addon (cache 5min com dedupe). So addon
+      // autorizado/liberado, igual ao clique; episodio pre-busca no hover.
+      const streamCache = new Map();
+      const fetchStreams = (streamId) => {
+        const key = String(streamId);
+        if (!streamCache.has(key)) {
+          const promise = (async () => {
+            if (a.searchOnly) {
+              const liberados = addons.filter(x => !x.searchOnly && !addonBlockReason(x));
+              const achadas = await Promise.all(liberados.map(x =>
+                addonFetch(x, `/stream/${mtype}/${encodeURIComponent(streamId)}.json`)
+                  .then(sd => sd.streams || []).catch(() => [])));
+              return achadas.flat();
+            }
+            const sd = await addonFetch(a, `/stream/${mtype}/${encodeURIComponent(streamId)}.json`);
+            return sd.streams || [];
+          })();
+          streamCache.set(key, promise);
+          promise.catch(() => streamCache.delete(key));
+          setTimeout(() => streamCache.delete(key), 5 * 60 * 1000);
+        }
+        return streamCache.get(key);
+      };
+      if (!reason) {
+        const mainBtn = document.querySelector("[data-addon-stream]");
+        if (mainBtn && !videos.length) fetchStreams(mainBtn.dataset.addonStream).catch(() => {});
+        document.querySelectorAll("[data-addon-stream]").forEach(btn => {
+          const warm = () => fetchStreams(btn.dataset.addonStream).catch(() => {});
+          btn.addEventListener("pointerover", warm, { passive: true });
+          btn.addEventListener("focus", warm);
+        });
+      }
       document.querySelectorAll("[data-addon-stream]").forEach(btn => btn.onclick = async () => {
         const box = $("#addon-player-body");
         cinePlayer.hidden = false;
@@ -4787,20 +4850,11 @@ function bindAddonMetaButtons(rails, addons) {
           "Buscando transmissão autorizada…");
         bindStreamLoadingLogo(box, m);
         try {
-          if (a.searchOnly) {
-            // Título achado na busca: transmissão só de addon autorizado
-            // e liberado para a conta, procurada pelo id do título.
-            const liberados = addons.filter(x => !x.searchOnly && !addonBlockReason(x));
-            const achadas = await Promise.all(liberados.map(x =>
-              addonFetch(x, `/stream/${mtype}/${encodeURIComponent(btn.dataset.addonStream)}.json`)
-                .then(sd => sd.streams || []).catch(() => [])));
-            const streams = achadas.flat();
-            if (streams.length) playStreamCandidates(box, streams, { meta: { ...m, type: mtype } });
-            else box.innerHTML = `<p class="muted cine-player-msg">Este título ainda não está nos addons autorizados da MAXFLIX TV.</p>`;
-          } else {
-            const sd = await addonFetch(a, `/stream/${mtype}/${encodeURIComponent(btn.dataset.addonStream)}.json`);
-            playStreamCandidates(box, sd.streams || [], { meta: { ...m, type: mtype } });
-          }
+          // Fontes pre-buscadas ao abrir a ficha (fetchStreams): o
+          // clique vai direto pro player, sem esperar o addon.
+          const streams = await fetchStreams(btn.dataset.addonStream);
+          if (streams.length) playStreamCandidates(box, streams, { meta: { ...m, type: mtype } });
+          else box.innerHTML = `<p class="muted cine-player-msg">Este título ainda não está nos addons autorizados da MAXFLIX TV.</p>`;
         } catch (e) { box.innerHTML = `<p class="muted cine-player-msg">Falha: ${esc(e.message)}</p>`; }
       });
     } catch (e) { openModal(`<div class="panel"><h3>Detalhes indisponíveis</h3>
