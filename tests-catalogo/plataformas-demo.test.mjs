@@ -41,5 +41,5 @@ test("home sem demonstracao de 60s; teste de 1 hora continua", () => {
 });
 
 test("cache v100 plataformas demo", () => {
-  assert.match(sw, /maxflix-v(100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site|113-history-pc|114-windows-libvlc)/);
+  assert.match(sw, /maxflix-v(100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site|113-history-pc|114-windows-libvlc|115-tela-preta)/);
 });

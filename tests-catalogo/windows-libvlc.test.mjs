@@ -6,12 +6,12 @@ const app = readFileSync(new URL("../maxflix-publish/assets/app.js", import.meta
 const appHtml = readFileSync(new URL("../maxflix-publish/app.html", import.meta.url), "utf8");
 const sw = readFileSync(new URL("../maxflix-publish/sw.js", import.meta.url), "utf8");
 
-test("cache v114", () => assert.match(sw, /maxflix-v114-windows-libvlc/));
+test("cache v114+", () => assert.match(sw, /maxflix-v114-windows-libvlc|115-tela-preta|maxflix-v115-tela-preta/));
 
 test("card Windows na guia Download com versao, tamanho e SHA", () => {
   assert.match(app, /Windows 10\/11 \(PC\)/);
   assert.match(app, /Baixar para Windows/);
-  assert.match(app, /WIN_SHA256 = "d38f5531[0-9a-f]{56}"/);
+  assert.match(app, /WIN_SHA256 = "7ce20f65[0-9a-f]{56}"/);
   assert.match(app, /releases\/latest\/download\/MaxFlix-TV-Setup\.exe/);
   assert.match(app, /quem já assina não paga de novo/);
   // Cards existentes preservados.
@@ -20,9 +20,9 @@ test("card Windows na guia Download com versao, tamanho e SHA", () => {
 });
 
 test("app.html tem botao Windows e SHA", () => {
-  assert.match(appHtml, /Baixar para Windows 10\/11 · v1\.0\.0/);
+  assert.match(appHtml, /Baixar para Windows 10\/11 · v1.0.1/);
   assert.match(appHtml, /MaxFlix-TV-Setup\.exe/);
-  assert.match(appHtml, /d38f5531[0-9a-f]{56}/);
+  assert.match(appHtml, /7ce20f65[0-9a-f]{56}/);
   assert.match(appHtml, /Baixar o APK v1\.2\.5/);
 });
 

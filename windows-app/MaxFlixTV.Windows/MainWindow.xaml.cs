@@ -252,6 +252,13 @@ public partial class MainWindow : Window
         _round = 0;
         _attemptErrors.Clear();
         _playerOpen = true;
+        // Airspace (tela preta 30/12 23:47): o WebView2 e uma janela
+        // nativa (HWND) e renderiza POR CIMA de qualquer conteudo WPF
+        // irmao -- o player abria e tocava escondido atras do site, e
+        // o cliente via so o video web preto pausado. Esconder o site
+        // enquanto o player esta aberto e a correcao; ele volta no
+        // ClosePlayer com login/guia intactos.
+        Web.Visibility = Visibility.Collapsed;
         PlayerLayer.Visibility = Visibility.Visible;
         ErrorBox.Visibility = Visibility.Collapsed;
         ChannelPanel.Visibility = Visibility.Collapsed;
@@ -408,6 +415,7 @@ public partial class MainWindow : Window
         _playerOpen = false;
         if (_fullscreen) ToggleFullscreen();
         PlayerLayer.Visibility = Visibility.Collapsed;
+        Web.Visibility = Visibility.Visible;
         Cursor = Cursors.Arrow;
         var js = "window.MaxFlixNativeResult&&window.MaxFlixNativeResult(" +
                  $"{{position_ms:{pos},duration_ms:{dur}}})";

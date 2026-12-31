@@ -7,7 +7,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
 !define APPNAME "MaxFlix TV"
-!define APPVERSION "1.0.0"
+!define APPVERSION "1.0.1"
 !define PUBLISHER "MaxFlix TV"
 !define EXENAME "MaxFlixTV.exe"
 
@@ -17,7 +17,7 @@ InstallDir "$LOCALAPPDATA\Programs\MaxFlixTV"
 InstallDirRegKey HKCU "Software\MaxFlixTV" "InstallDir"
 Icon "..\MaxFlixTV.Windows\maxflix.ico"
 UninstallIcon "..\MaxFlixTV.Windows\maxflix.ico"
-VIProductVersion "1.0.0.0"
+VIProductVersion "1.0.1.0"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "FileVersion" "${APPVERSION}"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"

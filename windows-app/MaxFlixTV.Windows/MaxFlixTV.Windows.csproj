@@ -16,9 +16,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MaxFlixTV</AssemblyName>
     <RootNamespace>MaxFlixTV.Windows</RootNamespace>
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
+    <Version>1.0.1</Version>
+    <AssemblyVersion>1.0.1.0</AssemblyVersion>
+    <FileVersion>1.0.1.0</FileVersion>
     <Product>MaxFlix TV</Product>
     <Company>MaxFlix TV</Company>
     <Description>MaxFlix TV para Windows — canais, filmes e series com player LibVLC</Description>

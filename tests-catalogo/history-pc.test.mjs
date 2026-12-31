@@ -47,4 +47,4 @@ test("proxy: variantes UA/Referer em bloqueio, corpo com prazo", () => {
   }
 });
 
-test("cache v113", () => assert.match(sw, /maxflix-v113-history-pc|maxflix-v114-windows-libvlc/));
+test("cache v113", () => assert.match(sw, /maxflix-v113-history-pc|maxflix-v114-windows-libvlc|115-tela-preta|maxflix-v115-tela-preta/));

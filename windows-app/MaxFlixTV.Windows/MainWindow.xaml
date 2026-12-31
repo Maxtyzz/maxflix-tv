@@ -11,9 +11,15 @@
     <!-- Site oficial (mesmo login, catalogo, assinatura e pagamento) -->
     <wv2:WebView2 x:Name="Web"/>
 
-    <!-- Player LibVLC embutido na janela, por cima do site -->
+    <!-- Player LibVLC embutido na janela. WebView2 e VideoView sao
+         HWND (airspace): conteudo WPF irmao renderiza ATRAS deles.
+         Por isso o site e escondido ao abrir o player (code-behind) e
+         os controles vao no Foreground do VideoView, unica camada
+         que fica por cima do video. Sem isso: tela preta (30/12). -->
     <Grid x:Name="PlayerLayer" Visibility="Collapsed" Background="Black">
-      <vlc:VideoView x:Name="Video"/>
+      <vlc:VideoView x:Name="Video">
+        <vlc:VideoView.Foreground>
+          <Grid>
 
       <!-- Logo brilhando enquanto carrega (igual ao APK) -->
       <StackPanel x:Name="LoadingBox" HorizontalAlignment="Center"
@@ -112,6 +118,9 @@
           </StackPanel>
         </StackPanel>
       </Border>
+          </Grid>
+        </vlc:VideoView.Foreground>
+      </vlc:VideoView>
     </Grid>
 
     <!-- Aviso de versao nova (GitHub Releases) -->
