@@ -2545,38 +2545,26 @@ function showcaseSection(kind) {
 }
 async function mountShowcase(kind) {
   const type = kind === "Filmes" ? "movie" : "tv";
-  // A busca vale para a vitrine E para os catálogos dos addons (que ficam
-  // logo abaixo da barra): antes ela só filtrava a vitrine pequena, lá
-  // embaixo, e parecia que pesquisar não fazia nada.
-  mountAddonCatalog(type === "movie" ? "movie" : "series", pendingSearch,
-    String(pendingSearch || "").trim().length >= 2 ? "year" : "pop", false).catch(() => {});
-  let items = await tmdbItems(type);
-  { const seen = new Set(); items = items.filter(i => {
-      const k = i.id + "|" + normTitle(i.title);
-      if (seen.has(k)) return false; seen.add(k); return true; }); }
-  if ((activeSub() || isAdmin()) && !catalog.length) {
-    try { await ensureCatalog(); } catch { /* vitrine segue informativa */ } }
+  const body = $("#show-body"), chipsEl = $("#show-chips"), heroEl = $("#show-hero");
+  if (!body) return;
+  /* Busca ligada ANTES de carregar vitrine/catálogo (print dele 30/12
+     21:28, APK: digitou "Dragon ball" em Séries e nada pesquisou, sort
+     continuou "Mais populares" e addons seguiram nos populares). Causa:
+     o oninput só era ligado depois de await tmdbItems + ensureCatalog
+     (grade inteira, milhares de itens) — quem digitava nesse intervalo
+     perdia a busca, sem hero/chips na tela ainda. Agora estado e
+     handlers nascem na hora; vitrine e catálogo chegam atrás e
+     redesenham sem apagar o que foi digitado. */
+  let items = [], genres = ["Todos", ...(type === "tv" ? ["Animes"] : [])];
   let genre = "Todos", query = pendingSearch,
     sort = String(pendingSearch || "").trim().length >= 2 ? "year" : "pop",
     anime = false, searchResults = null, debounce = null, addonDebounce = null;
   if (pendingSearch && $("#show-search")) { $("#show-search").value = pendingSearch; pendingSearch = ""; }
-  const body = $("#show-body"), chipsEl = $("#show-chips"), heroEl = $("#show-hero");
-  if (!body) return;
   if ($("#show-sort")) $("#show-sort").value = sort;
-  // Guia de Animes dentro de Séries (pedido dele): chip próprio logo após
-  // Todos; o conteúdo vem dos catálogos de animação/anime dos addons.
-  const genres = ["Todos", ...(type === "tv" ? ["Animes"] : []),
-    ...new Set(items.flatMap(i => i.genres))].slice(0, 15);
-  chipsEl.innerHTML = genres.map((g, i) =>
-    `<button class="chip ${i === 0 ? "on" : ""}" data-genre="${esc(g)}">${esc(g)}</button>`).join("");
-  const featured = [...items].sort((a, b) => (b.popularity || 0) - (a.popularity || 0))[0];
-  if (featured) heroEl.innerHTML = `<a class="show-hero" href="#/${type === "movie" ? "filme" : "serie"}?id=${featured.id}">
-    <img src="${esc(tmdbBackdrop(featured))}" alt="" onerror="this.remove()">
-    <span class="show-hero-shade"></span><span class="show-hero-copy">
-    <span class="eyebrow">Destaque</span><b>${esc(featured.title)}</b>
-    <small>${featured.year || ""}${featured.rating ? " · ★ " + String(featured.rating).replace(".", ",") : ""}${featured.genres.length ? " · " + esc(featured.genres.join(", ")) : ""}</small>
-    <span class="show-hero-overview">${esc(featured.overview)}</span>
-    <span class="btn small">Ver detalhes</span></span></a>`;
+  // A busca vale para a vitrine E para os catálogos dos addons (que ficam
+  // logo abaixo da barra): antes ela só filtrava a vitrine pequena, lá
+  // embaixo, e parecia que pesquisar não fazia nada.
+  mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, false).catch(() => {});
   const itemReleaseTime = (i) => { const t = Date.parse(i.releaseDate || "");
     return Number.isFinite(t) ? t : (i.year ? Date.UTC(i.year, 0, 1) : null); };
   const sortItems = (list) => [...list].sort((a, b) =>
@@ -2591,6 +2579,12 @@ async function mountShowcase(kind) {
     // Pesquisando, o destaque sai da frente: resultado aparece logo abaixo
     // da barra (addons primeiro, vitrine em seguida), sem rolar a página.
     if (heroEl) heroEl.style.display = query ? "none" : "";
+    if (!items.length && !searchResults) {
+      // Vitrine ainda carregando: não dizer "nada encontrado" pra quem
+      // já digitou; o resultado dos addons aparece acima daqui.
+      if (query) body.innerHTML = `<div class="panel"><h3>Pesquisando “${esc(query)}”…</h3>
+        <p class="muted">Resultados dos catálogos logo acima; a vitrine entra em seguida.</p></div>`;
+      return; }
     const base = searchResults || items;
     const filtered = sortItems(base.filter(i =>
       (genre === "Todos" || (anime ? i.genres.includes("Animação") : i.genres.includes(genre))) &&
@@ -2623,7 +2617,7 @@ async function mountShowcase(kind) {
       + `<h3 class="rail-title">Todos os ${kind.toLowerCase()}</h3>
          <div class="show-grid">${filtered.map(showcaseCard).join("")}</div>`;
   }
-  chipsEl.querySelectorAll("[data-genre]").forEach(ch => ch.onclick = () => {
+  const bindChips = () => chipsEl.querySelectorAll("[data-genre]").forEach(ch => ch.onclick = () => {
     chipsEl.querySelectorAll("[data-genre]").forEach(x => x.classList.remove("on"));
     ch.classList.add("on"); genre = ch.dataset.genre;
     const wasAnime = anime; anime = genre === "Animes";
@@ -2663,6 +2657,35 @@ async function mountShowcase(kind) {
     }
   };
   draw();
+  /* Vitrine chega atrás da busca já ligada. Catálogo da assinatura idem:
+     ele só decide o selo "Na sua lista", nunca segura a pesquisa. */
+  items = await tmdbItems(type);
+  { const seen = new Set(); items = items.filter(i => {
+      const k = i.id + "|" + normTitle(i.title);
+      if (seen.has(k)) return false; seen.add(k); return true; }); }
+  if (!body.isConnected) return;
+  // Guia de Animes dentro de Séries (pedido dele): chip próprio logo após
+  // Todos; o conteúdo vem dos catálogos de animação/anime dos addons.
+  genres = ["Todos", ...(type === "tv" ? ["Animes"] : []),
+    ...new Set(items.flatMap(i => i.genres))].slice(0, 15);
+  chipsEl.innerHTML = genres.map((g, i) =>
+    `<button class="chip ${genre === g ? "on" : ""}" data-genre="${esc(g)}">${esc(g)}</button>`).join("");
+  bindChips();
+  const featured = [...items].sort((a, b) => (b.popularity || 0) - (a.popularity || 0))[0];
+  if (featured) heroEl.innerHTML = `<a class="show-hero" href="#/${type === "movie" ? "filme" : "serie"}?id=${featured.id}">
+    <img src="${esc(tmdbBackdrop(featured))}" alt="" onerror="this.remove()">
+    <span class="show-hero-shade"></span><span class="show-hero-copy">
+    <span class="eyebrow">Destaque</span><b>${esc(featured.title)}</b>
+    <small>${featured.year || ""}${featured.rating ? " · ★ " + String(featured.rating).replace(".", ",") : ""}${featured.genres.length ? " · " + esc(featured.genres.join(", ")) : ""}</small>
+    <span class="show-hero-overview">${esc(featured.overview)}</span>
+    <span class="btn small">Ver detalhes</span></span></a>`;
+  // Digitou enquanto carregava (ou o campo veio preenchido): vale o que
+  // está no campo agora, nunca o estado velho de quando a guia abriu.
+  const typed = $("#show-search")?.value.trim() || "";
+  if (typed !== query) $("#show-search").dispatchEvent(new Event("input", { bubbles: true }));
+  else draw();
+  if ((activeSub() || isAdmin()) && !catalog.length)
+    ensureCatalog().then(() => { if (body.isConnected) draw(); }).catch(() => {});
 }
 async function pageShowcaseDetail(type, id) {
   let items = await tmdbItems(type);
