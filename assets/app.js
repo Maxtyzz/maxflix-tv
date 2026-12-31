@@ -1045,12 +1045,13 @@ async function loadDemoConfig() {
 const DEMO_BLOCKED = /cartoon[\s_-]*network|\bcartoon\b|history\s*channel|discovery|globo/i;
 function applyDemoConfig(c) {
   if (Number(c.seconds) >= 10 && Number(c.seconds) <= 3600) DEMO_SECONDS = Number(c.seconds);
-  if (Array.isArray(c.channels) && c.channels.length) {
+  // Lista vazia e escolha do dono (31/12 15:45): nenhum canal
+  // demonstrativo. Nao ressuscita os padroes por cima da remocao.
+  if (Array.isArray(c.channels)) {
     demoChannels = c.channels.filter(x => x && x.name && /^https:\/\//.test(x.stream || "")
       && !DEMO_BLOCKED.test(x.name + " " + (x.stream || "") + " " + (x.logo || "")))
       .map((x,i)=>({ id: x.id || "demo-custom-"+i, name:x.name, cat:x.cat||"Demonstração",
         hue: x.hue ?? 348, label:(x.name||"M")[0], logo:x.logo||"", stream:x.stream }));
-    if (!demoChannels.length) demoChannels=[...DEMOS];
   }
 }
 let demoTimer = null, demoAnim = null;
@@ -3227,7 +3228,9 @@ function mountCatalog(kind) {
     (clientArea ? isClientAreaChannel(e) : !isClientAreaChannel(e)) &&
     (adultToken || !e.adult) && channelKidsOk(e));
   const guides = () => clientArea ? ["Todos", "Favoritos"]
-    : ["Todos", "Favoritos", "Conhecer grátis",
+    : ["Todos", "Favoritos",
+    // Sem demonstrativo na guia, sem o chip "Conhecer gratis" vazio.
+    ...(entries.some((e) => e.demo) ? ["Conhecer grátis"] : []),
     ...new Set(visibleEntries().filter((e) => !e.demo)
       .map((e) => e.category).filter(Boolean)),
     ...(!kidsActive() && entries.some((e) => e.adult) ? [ADULT_GUIDE] : [])];
@@ -3791,7 +3794,11 @@ function mountCatalog(kind) {
     catch { catalogItems = []; loadFailed = true; }
     if (!$("#cat-grid")) return; // trocou de guia enquanto carregava
     loaded = true;
-    entries = [...(clientArea ? [] : demoEntries), ...catalogItems.map((i) => ({
+    // Dono 31/12 15:45: sincronizou a grade real, o canal
+    // demonstrativo sai da guia (ele so segura a tela enquanto
+    // sincroniza, ou se a grade falhar/vier vazia).
+    const syncedReal = !loadFailed && catalogItems.length > 0;
+    entries = [...(clientArea || syncedReal ? [] : demoEntries), ...catalogItems.map((i) => ({
       uid: "cat:" + i.id, demo: false, id: i.id, name: i.name,
       display_name: i.display_name || cleanDisplayName(i.name),
       category: i.category, group_name: i.group_name, provider: i.provider,
@@ -3821,6 +3828,11 @@ function mountCatalog(kind) {
     } else note.hidden = true;
     drawGuides(); draw();
     if (clientArea) startClientAuto();
+    // Preview estava num demonstrativo que saiu da guia: passa pro
+    // primeiro canal real, sem dar play sozinho e sem interromper
+    // quem ja estava assistindo a demonstracao.
+    else if (syncedReal && current?.demo && (video.paused || video.ended))
+      select(filtered[0] || visibleEntries()[0], false);
     else if (query && filtered.length && current?.demo) select(filtered[0], false);
     else if (current) updateInfo(current);
   })();
@@ -8036,7 +8048,8 @@ async function mountCliente() {
         cat:String(f.get("extra_cat")||"Demonstração"), hue:348, label:extraName[0],
         logo:String(f.get("extra_logo")||""), stream:extraStream });
     }
-    if (!selected.length) return toast("Selecione ao menos um canal demonstrativo.");
+    // Nenhum selecionado tambem salva (dono 31/12 15:45): e assim
+    // que ele tira os canais demonstrativos, sem o aviso travando.
     const config = { seconds: Math.min(3600, Math.max(10, Number(f.get("seconds"))||60)),
       channels: selected };
     applyDemoConfig(config);
@@ -8044,7 +8057,8 @@ async function mountCliente() {
     const { error } = await supa.from("settings")
       .upsert({ key:"demo_config", value:JSON.stringify(config) }, { onConflict:"key" });
     toast(error ? "Salvo neste navegador. Para valer para todos, rode a migração demo no Supabase."
-                : "Demonstração salva para todos os visitantes.");
+                : selected.length ? "Demonstração salva para todos os visitantes."
+                : "Canais demonstrativos removidos para todos os visitantes.");
     render();
   };
   if (activeSub() || isAdmin()) mountClienteGrid();
@@ -8449,13 +8463,16 @@ async function mountTrial() {
       st.status === "converted" ? "Você já assinou. Obrigado!" : "Seu teste grátis terminou.")}</div></div>`;
     return;
   }
-  let remaining = st.remaining_seconds, begun = !!st.first_play_at, current = demoChannels[0];
+  // Teste de 1h nao quebra se o dono tirou os demonstrativos da
+  // guia: sem lista configurada, ele usa os canais publicos padrao.
+  const trialChannels = demoChannels.length ? demoChannels : DEMOS;
+  let remaining = st.remaining_seconds, begun = !!st.first_play_at, current = trialChannels[0];
   // Alvo vindo da busca "esta na lista": mira o canal do teste quando
   // ele corresponde; senao mostra o caminho da guia certa, sem
   // prometer reproducao de titulo so de vitrine/assinatura no teste.
   let trialTarget = null;
   try { trialTarget = JSON.parse(sessionStorage.getItem("maxflix_trial_target") || "null"); } catch {}
-  const targetDemo = trialTarget && demoChannels.find(d =>
+  const targetDemo = trialTarget && trialChannels.find(d =>
     normTitle(d.name) === normTitle(trialTarget.name) ||
     normTitle(trialTarget.name).includes(normTitle(d.name)));
   if (targetDemo) current = targetDemo;
@@ -8482,7 +8499,7 @@ async function mountTrial() {
     <p class="trial-remaining" id="trial-remaining" role="status">${begun
       ? `Tempo restante do teste: <b>${fmtCountdown(remaining)}</b>`
       : `Sua 1 hora <b>ainda não começou</b> — pode ler com calma. O relógio só começa na primeira reprodução.`}</p>
-    <div class="demo-grid" style="margin-top:20px">${demoChannels.map((d, i) =>
+    <div class="demo-grid" style="margin-top:20px">${trialChannels.map((d, i) =>
       `<article class="demo-card"><b>${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
        <button class="outline" data-trial-ch="${i}">Assistir este canal</button></article>`).join("")}</div>
     <p class="fine">Somente canais autorizados entram no teste de 1 hora. Gostou? <a href="#/planos">Assine a partir de R$ 9,99/mês</a> — cadastro só na compra.</p>`;
@@ -8549,7 +8566,7 @@ async function mountTrial() {
       <p class="muted">Tente outro canal do teste; seu tempo não começou e só conta quando reproduzir de verdade.</p></div>`; }); };
   $("#trial-play").onclick = play;
   document.querySelectorAll("[data-trial-ch]").forEach(b => b.onclick = () => {
-    current = demoChannels[Number(b.dataset.trialCh)];
+    current = trialChannels[Number(b.dataset.trialCh)];
     $("#trial-now").textContent = current.name; play();
   });
 }
