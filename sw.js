@@ -1,7 +1,7 @@
 // Service worker MaxFlix: cache só da casca do site. Nunca cacheia API, login,
 // checkout nem URL de material (lista continua só pra assinante ativo).
 // v46: atualização forçada — rede sempre primeiro, sem HTTP cache velho do Pages.
-const CACHE = "maxflix-v93-vitalicia";
+const CACHE = "maxflix-v94-otimizacao";
 const SHELL = ["./", "./index.html", "./app.html", "./manifest.webmanifest",
   "./assets/style.css", "./assets/app.js", "./assets/config.js",
   "./assets/tmdb-cache.js", "./assets/icon-192.png", "./assets/icon-512.png"];
@@ -26,6 +26,23 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== self.location.origin) return; // rede direta
   if (url.pathname.includes("/downloads/")) return; // APK: rede direta, nunca cache
+  // Asset com ?v= (versao sobe a cada publicacao): cache primeiro e
+  // revalida atras (stale-while-revalidate) — revisita abre na hora
+  // sem risco de codigo velho, porque versao nova = URL nova.
+  // HTML/navegacao: rede primeiro, como antes.
+  const versioned = url.searchParams.has("v") &&
+    /\.(?:js|css|png|svg|webmanifest)$/.test(url.pathname);
+  if (versioned) {
+    e.respondWith(caches.match(e.request).then((hit) => {
+      const net = fetch(e.request).then((r) => {
+        if (r.ok) { const copy = r.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+        return r;
+      }).catch(() => hit);
+      return hit || net;
+    }));
+    return;
+  }
   const fresh = e.request.mode === "navigate" || /\.(?:html|js|css|webmanifest)$/.test(url.pathname);
   e.respondWith(fetch(e.request, fresh ? { cache: "no-cache" } : undefined).then((r) => {
     if (r.ok) {

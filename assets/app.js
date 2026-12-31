@@ -72,8 +72,27 @@ async function fn(name, body = {}) {
 const withTimeout = (promise, ms, label = "timeout") => Promise.race([promise,
   new Promise((_, r) => setTimeout(() => r(new Error(label)), ms))]);
 // Busca sem travar: espera parar de digitar p/ redesenhar lista grande.
-const debounce = (fn2, ms = 180) => { let t = null;
+const debounce = (fn2, ms = 250) => { let t = null;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn2(...a), ms); }; };
+/* Perfil do aparelho (otimizacao 30/12): PC modesto/celular/Smart TV
+   com pouca RAM/CPU, economia de dados ou conexao lenta ganha buffer
+   menor, teto de qualidade menor e sem blur/animacao (html.low-end).
+   Decodificacao continua por hardware (MSE/nativo do navegador). */
+const perfProfile = (() => {
+  const nav = typeof navigator !== "undefined" ? navigator : {};
+  const conn = nav.connection || {};
+  const slow = !!conn.saveData || /(^|-)2g$/.test(conn.effectiveType || "");
+  const lowEnd = slow || (nav.deviceMemory && nav.deviceMemory <= 4) ||
+    (nav.hardwareConcurrency && nav.hardwareConcurrency <= 4);
+  if (lowEnd && typeof document !== "undefined")
+    document.documentElement.classList.add("low-end");
+  return { lowEnd: !!lowEnd, slow,
+    startHeight: lowEnd ? 480 : 720,
+    startBitrate: lowEnd ? 1500000 : 3500000,
+    maxHeight: lowEnd ? 720 : 1080,
+    bufferGoal: lowEnd ? 12 : 20,
+    abrEstimate: lowEnd ? 1200000 : 2500000 };
+})();
 // hls.min.js (406 KB) só baixa quando alguém dá play — fora do caminho
 // da abertura da página (antes carregava em toda visita, até na home).
 let hlsLibPromise = null;
@@ -1052,7 +1071,7 @@ function mountImportReport(r) {
         .includes(q)).slice(0, 200);
     listEl.innerHTML = list.map(i => `<article class="import-item">
       <div class="channel-logo small-logo">${i.logo_url
-        ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy" onerror="this.remove()">`
+        ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
         : `<span>${esc((i.name || "C")[0])}</span>`}</div>
       <div><b>${esc(i.name)}</b> <span class="status-tag st-${esc(i.status)}">${esc(IMPORT_STATUS[i.status] || i.status)}</span>
       <br><small class="muted">${esc(i.category)}</small>
@@ -1303,9 +1322,12 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
           capLevelOnFPSDrop: true, enableWorker: true,
           lowLatencyMode: false, startFragPrefetch: true,
           liveSyncDurationCount: 2, liveMaxLatencyDurationCount: 5,
-          maxLiveSyncPlaybackRate: 1.5, maxBufferLength: 20,
-          maxMaxBufferLength: 40, backBufferLength: 30,
-          maxBufferHole: 0.5, abrEwmaDefaultEstimate: 2500000,
+          maxLiveSyncPlaybackRate: 1.5,
+          maxBufferLength: perfProfile.bufferGoal,
+          maxMaxBufferLength: perfProfile.bufferGoal * 2,
+          backBufferLength: perfProfile.lowEnd ? 15 : 30,
+          maxBufferHole: 0.5,
+          abrEwmaDefaultEstimate: perfProfile.abrEstimate,
           manifestLoadingTimeOut: 12000, manifestLoadingMaxRetry: 0,
           levelLoadingTimeOut: 12000, levelLoadingMaxRetry: 1,
           fragLoadingTimeOut: 15000, fragLoadingMaxRetry: 1,
@@ -1318,7 +1340,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
           const levels = d?.levels || inst.levels || [];
           let start = -1;
           levels.forEach((l, i) => {
-            if ((l.height || 0) <= 720 && (l.bitrate || 0) <= 3500000 &&
+            if ((l.height || 0) <= perfProfile.startHeight && (l.bitrate || 0) <= perfProfile.startBitrate &&
                 (start < 0 || (l.bitrate || 0) > (levels[start].bitrate || 0)))
               start = i;
           });
@@ -1377,11 +1399,12 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
           player.configure({
             streaming: { retryParameters: { maxAttempts: 3,
               baseDelay: 500, backoffFactor: 2 },
-              bufferingGoal: 20, rebufferingGoal: 2 },
+              bufferingGoal: perfProfile.bufferGoal, rebufferingGoal: 2 },
             manifest: { retryParameters: { maxAttempts: 2,
               baseDelay: 500, backoffFactor: 2 } },
             abr: { enabled: true,
-              restrictions: { maxHeight: 1080 } },
+              defaultBandwidthEstimate: perfProfile.abrEstimate,
+              restrictions: { maxHeight: perfProfile.maxHeight } },
           });
           if (opts.headers && (opts.headers.referer || opts.headers.userAgent)
               && !opts.useExtension) {
@@ -1448,7 +1471,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
         const player = mpegts.createPlayer(
           { type: isFlv ? "flv" : "mpegts", isLive: !!opts.live, url: src },
           { enableWorker: true, enableStashBuffer: true,
-            stashInitialSize: 384 * 1024, lazyLoad: false,
+            stashInitialSize: (perfProfile.lowEnd ? 192 : 384) * 1024, lazyLoad: false,
             liveBufferLatencyChasing: true,
             liveBufferLatencyMaxLatency: 5,
             liveBufferLatencyMinRemain: 1 });
@@ -1849,7 +1872,7 @@ function channelCard(i) {
   const locked = channelLocked(i);
   return `<article class="channel-card">
     <div class="channel-logo">${i.logo_url
-      ? `<img src="${esc(i.logo_url)}" alt="Logo ${esc(i.name)}" loading="lazy" onerror="this.remove()">`
+      ? `<img src="${esc(i.logo_url)}" alt="Logo ${esc(i.name)}" loading="lazy" decoding="async" onerror="this.remove()">`
       : `<span>${esc((i.name || "C")[0])}</span>`}
       ${locked ? '<span class="lock">🔒 Assinante</span>' : ""}</div>
     <b>${esc(i.name)}</b>
@@ -1883,7 +1906,7 @@ const tvFavorites = () => {
   catch { return new Set(); }
 };
 const tvLogoHTML = (e, cls) => `<span class="${cls}"><span>${esc(((e.display_name || e.name) || "C")[0])}</span>${e.logo_url
-  ? `<img src="${esc(cleanLogoUrl(e.logo_url))}" alt="Logo ${esc(e.display_name || e.name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
+  ? `<img src="${esc(cleanLogoUrl(e.logo_url))}" alt="Logo ${esc(e.display_name || e.name)}" loading="lazy" decoding="async" onerror="this.remove()">` : ""}</span>`;
 function catalogSection(kind) {
   tvGuide = null;
   const isSub = activeSub() || isAdmin();
@@ -2486,16 +2509,23 @@ function tmdbCacheItems(type) {
   const c = window.MAXFLIX_TMDB_CACHE || {};
   return (type === "movie" ? c.movies || [] : c.series || []).map(x => tmdbNormalize(x, type));
 }
-async function tmdbFetch(path, params = {}) {
+const tmdbFetchCache = new Map();
+async function tmdbFetch(path, params = {}, signal) {
   const key = tmdbKey(); if (!key) throw new Error("sem chave TMDB");
   const qs = new URLSearchParams({ language: "pt-BR", ...params });
   const headers = {};
   if (key.startsWith("eyJ")) headers.Authorization = "Bearer " + key;
   else qs.set("api_key", key);
-  const r = await fetch("https://api.themoviedb.org/3" + path + "?" + qs, { headers });
+  const cacheKey = path + "?" + qs;
+  if (!signal && tmdbFetchCache.has(cacheKey)) return tmdbFetchCache.get(cacheKey);
+  const r = await fetch("https://api.themoviedb.org/3" + path + "?" + qs,
+    { headers, signal });
   if (!r.ok) throw new Error("TMDB respondeu " + r.status);
   const text = await r.text();
-  try { return JSON.parse(text); }
+  try { const data = JSON.parse(text);
+    if (!signal) { if (tmdbFetchCache.size > 60) tmdbFetchCache.clear();
+      tmdbFetchCache.set(cacheKey, data); }
+    return data; }
   catch { throw new Error("TMDB respondeu sem dados"); }
 }
 async function tmdbItems(type) {
@@ -2526,15 +2556,15 @@ function authorizedItem(item) {
 }
 const tmdbPoster = (item, size = "w342") => item.poster
   ? (item.poster.startsWith("http") ? item.poster : TMDB_IMG + size + item.poster) : "";
-const tmdbBackdrop = (item) => item.backdrop
-  ? (item.backdrop.startsWith("http") ? item.backdrop : TMDB_IMG + "w1280" + item.backdrop)
+const tmdbBackdrop = (item, size = "w1280") => item.backdrop
+  ? (item.backdrop.startsWith("http") ? item.backdrop : TMDB_IMG + size + item.backdrop)
   : tmdbPoster(item, "w500");
 function showcaseCard(item) {
   const auth = authorizedItem(item);
   return `<a class="show-card" href="#/${item.type === "movie" ? "filme" : "serie"}?id=${item.id}"
     aria-label="${esc(item.title)}">
     <span class="show-poster">${item.poster
-      ? `<img src="${esc(tmdbPoster(item))}" alt="Capa de ${esc(item.title)}" loading="lazy" onerror="this.parentElement.classList.add('no-img');this.remove()">`
+      ? `<img src="${esc(tmdbPoster(item, "w185"))}" srcset="${esc(tmdbPoster(item, "w185"))} 185w, ${esc(tmdbPoster(item))} 342w" sizes="(max-width:640px) 33vw, 200px" alt="Capa de ${esc(item.title)}" loading="lazy" decoding="async" onerror="this.parentElement.classList.add('no-img');this.remove()">`
       : ""}<span class="show-fallback">${esc(item.title)}</span>
       <span class="show-hd">HD</span>
       <span class="show-type">${item.type === "movie" ? "Filme" : "Série"}</span>
@@ -2578,7 +2608,7 @@ async function mountShowcase(kind) {
   let items = [], genres = ["Todos", ...(type === "tv" ? ["Animes"] : [])];
   let genre = "Todos", query = pendingSearch,
     sort = String(pendingSearch || "").trim().length >= 2 ? "year" : "pop",
-    anime = false, searchResults = null, debounce = null, addonDebounce = null;
+    anime = false, searchResults = null, debounce = null, addonDebounce = null, searchAbort = null;
   if (pendingSearch && $("#show-search")) { $("#show-search").value = pendingSearch; pendingSearch = ""; }
   if ($("#show-sort")) $("#show-sort").value = sort;
   // A busca vale para a vitrine E para os catálogos dos addons (que ficam
@@ -2662,18 +2692,21 @@ async function mountShowcase(kind) {
     clearTimeout(addonDebounce);
     addonDebounce = setTimeout(() =>
       mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, anime).catch(() => {}),
-      query ? 300 : 0);
+      query ? 250 : 0);
     clearTimeout(debounce);
+    searchAbort?.abort(); // pesquisa antiga cancelada ao digitar de novo
     if (query.length >= 2 && tmdbKey() && tmdbLicensed()) {
+      const q = query;
       debounce = setTimeout(async () => {
         try {
+          searchAbort = new AbortController();
           const data = await tmdbFetch(type === "movie" ? "/search/movie" : "/search/tv",
-            { query, include_adult: "false", page: 1 });
+            { query: q, include_adult: "false", page: 1 }, searchAbort.signal);
           const found = (data.results || []).map(x => tmdbNormalize(x, type)).filter(i => i.poster);
-          if (found.length && $("#show-search")?.value.trim() === query) {
+          if (found.length && $("#show-search")?.value.trim() === q) {
             searchResults = found; draw(); }
         } catch { /* busca local já está na tela */ }
-      }, 450);
+      }, 250);
     }
   };
   draw();
@@ -2693,7 +2726,7 @@ async function mountShowcase(kind) {
   bindChips();
   const featured = [...items].sort((a, b) => (b.popularity || 0) - (a.popularity || 0))[0];
   if (featured) heroEl.innerHTML = `<a class="show-hero" href="#/${type === "movie" ? "filme" : "serie"}?id=${featured.id}">
-    <img src="${esc(tmdbBackdrop(featured))}" alt="" onerror="this.remove()">
+    <img src="${esc(tmdbBackdrop(featured, "w780"))}" srcset="${esc(tmdbBackdrop(featured, "w780"))} 780w, ${esc(tmdbBackdrop(featured))} 1280w" sizes="100vw" alt="" decoding="async" onerror="this.remove()">
     <span class="show-hero-shade"></span><span class="show-hero-copy">
     <span class="eyebrow">Destaque</span><b>${esc(featured.title)}</b>
     <small>${featured.year || ""}${featured.rating ? " · ★ " + String(featured.rating).replace(".", ",") : ""}${featured.genres.length ? " · " + esc(featured.genres.join(", ")) : ""}</small>
@@ -2892,7 +2925,7 @@ async function platformTitles(platform) {
     const addons = (await loadAddons()).filter(a => a.enabled && !a.searchOnly);
     await Promise.all(addons.map(async (a) => {
       try {
-        const manifest = await addonManifest(a);
+        const manifest = await addonManifest(a, signal);
         const addonIsPlatform = platformMatches(platform, a.name);
         const cats = (manifest.catalogs || []).filter(c =>
           (c.type === "movie" || c.type === "series") &&
@@ -2944,7 +2977,7 @@ function platformCard(i) {
     ? '<span class="show-badge plat-badge ok-badge">▶ Na sua lista</span>'
     : '<span class="show-badge plat-badge discovery-badge">Descoberta</span>';
   const inner = `<span class="show-poster">${i.posterUrl
-      ? `<img src="${esc(i.posterUrl)}" alt="Capa de ${esc(i.title)}" loading="lazy" onerror="this.parentElement.classList.add('no-img');this.remove()">` : ""}
+      ? `<img src="${esc(i.posterUrl)}" alt="Capa de ${esc(i.title)}" loading="lazy" decoding="async" onerror="this.parentElement.classList.add('no-img');this.remove()">` : ""}
     <span class="show-fallback">${esc(i.title)}</span>${badge}</span>
     <span class="show-meta"><b>${esc(i.title)}</b>
     <small><span>${[i.year, i.type === "movie" ? "Filme" : "Série"].filter(Boolean).join(" · ")}</span>${i.rating ? `<span class="show-star">★ ${String(i.rating).replace(".", ",")}</span>` : ""}</small></span>`;
@@ -3654,7 +3687,7 @@ async function mountImportAdmin(container) {
         .includes(q)).slice(0, 200);
     listEl.innerHTML = list.map(i => `<article class="import-item">
       <div class="channel-logo small-logo">${i.logo_url
-        ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy" onerror="this.remove()">`
+        ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
         : `<span>${esc((i.name || "C")[0])}</span>`}</div>
       <div style="flex:1"><b>${esc(i.name)}</b>
         <span class="status-tag st-${esc(i.status)}">${esc(IMPORT_STATUS[i.status] || i.status)}</span>
@@ -3847,7 +3880,7 @@ async function mountAdminChannels() {
       const perms = adminPermsByChannel[i.id] || [];
       return `<article class="admin-channel" data-row="${esc(i.id)}">
       <div class="channel-logo small-logo">${i.logo_url
-        ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy" onerror="this.remove()">`
+        ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
         : `<span>${esc((i.name || "C")[0])}</span>`}</div>
       <div class="admin-channel-main">
         <div class="admin-channel-head"><b>${esc(i.name)}</b>
@@ -4148,8 +4181,11 @@ function addonBlockReason(a) {
     return "Seu plano não inclui este addon.";
   return "";
 }
-async function addonFetch(a, path) {
+async function addonFetch(a, path, signal) {
   const ctl = new AbortController();
+  const onAbort = () => ctl.abort();
+  if (signal) { if (signal.aborted) ctl.abort();
+    else signal.addEventListener("abort", onAbort, { once: true }); }
   const timer = setTimeout(() => ctl.abort(), 8000);
   try {
     const r = await fetch(addonBase(a) + path, { signal: ctl.signal });
@@ -4165,7 +4201,8 @@ async function addonFetch(a, path) {
     if (!data || typeof data !== "object")
       throw new Error("o addon respondeu uma página em vez de dados");
     return data;
-  } finally { clearTimeout(timer); }
+  } finally { clearTimeout(timer);
+    signal?.removeEventListener?.("abort", onAbort); }
 }
 /* Player de transmissão de addon autorizado. O addon costuma devolver VÁRIAS
    fontes e a primeira pode estar fora do ar, bloquear o site (hotlink) ou
@@ -4304,28 +4341,35 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
    no endpoint de busca do próprio addon (/catalog/tipo/id/search=...json);
    sem busca própria, filtra os títulos do catálogo já carregado. Manifest
    e catálogos ficam em cache na página p/ não baixar tudo a cada letra. */
-let addonCatalogSeq = 0;
+let addonCatalogSeq = 0, addonCatalogAbort = null;
+// Cache com dedupe de requisicao em voo + TTL 5min: digitar nao
+// dispara a mesma busca varias vezes nem baixa manifest repetido.
 const addonManifestCache = new Map(), addonMetasCache = new Map();
-async function addonManifest(a) {
-  if (!addonManifestCache.has(a.manifestUrl))
-    addonManifestCache.set(a.manifestUrl, await addonFetch(a, "/manifest.json"));
-  return addonManifestCache.get(a.manifestUrl);
+const ADDON_CACHE_TTL = 5 * 60 * 1000;
+function addonCached(cache, key, load) {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ADDON_CACHE_TTL) return hit.promise;
+  const promise = load().catch((e) => { cache.delete(key); throw e; });
+  cache.set(key, { at: Date.now(), promise });
+  if (cache.size > 120) cache.delete(cache.keys().next().value);
+  return promise;
 }
-async function addonMetas(a, c, query, genreExtra = "") {
+async function addonManifest(a, signal) {
+  return addonCached(addonManifestCache, a.manifestUrl,
+    () => addonFetch(a, "/manifest.json", signal));
+}
+async function addonMetas(a, c, query, genreExtra = "", signal) {
   const supportsSearch = (c.extra || []).some(e => e && e.name === "search")
     || (c.extraSupported || []).includes("search");
   const key = [a.manifestUrl, c.type, c.id, query && supportsSearch ? "q:" + query.toLowerCase() : "",
     genreExtra ? "g:" + genreExtra : ""].join("|");
-  if (!addonMetasCache.has(key)) {
-    const path = query && supportsSearch
-      ? `/catalog/${c.type}/${encodeURIComponent(c.id)}/search=${encodeURIComponent(query)}.json`
-      : genreExtra
-      ? `/catalog/${c.type}/${encodeURIComponent(c.id)}/genre=${encodeURIComponent(genreExtra)}.json`
-      : `/catalog/${c.type}/${encodeURIComponent(c.id)}.json`;
-    const data = await addonFetch(a, path);
-    addonMetasCache.set(key, data.metas || []);
-  }
-  let metas = addonMetasCache.get(key);
+  const path = query && supportsSearch
+    ? `/catalog/${c.type}/${encodeURIComponent(c.id)}/search=${encodeURIComponent(query)}.json`
+    : genreExtra
+    ? `/catalog/${c.type}/${encodeURIComponent(c.id)}/genre=${encodeURIComponent(genreExtra)}.json`
+    : `/catalog/${c.type}/${encodeURIComponent(c.id)}.json`;
+  let metas = await addonCached(addonMetasCache, key,
+    async () => (await addonFetch(a, path, signal)).metas || []);
   if (query && !supportsSearch) {
     const q = normTitle(query);
     metas = metas.filter(m => normTitle(m.name).includes(q));
@@ -4359,6 +4403,9 @@ const CINEMETA_SEARCH = { name: "Busca de títulos", searchOnly: true, enabled: 
 async function mountAddonCatalog(type, query = "", sort = "pop", anime = false) {
   const slot = $("#addon-catalog"); if (!slot) return;
   const seq = ++addonCatalogSeq;
+  addonCatalogAbort?.abort(); // cancela a pesquisa anterior
+  addonCatalogAbort = new AbortController();
+  const signal = addonCatalogAbort.signal;
   const searching = String(query || "").trim().length >= 2;
   const q = searching ? String(query).trim() : "";
   let addons = (await loadAddons()).filter(a => a.enabled);
@@ -4420,7 +4467,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false) 
       for (const c of cats) {
         let metas = [];
         const genreExtra = anime && !isAnimeCat(c) && hasAnimationGenre(c) ? "Animation" : "";
-        try { metas = await addonMetas(a, c, q, genreExtra); } catch { continue; }
+        try { metas = await addonMetas(a, c, q, genreExtra, signal); } catch { continue; }
         metas = metas.filter(m => m.name && String(m.name).trim()).filter(m => {
           const k = String(m.id || m.name || "").toLowerCase();
           if (!k || seenMeta.has(k)) return false; seenMeta.add(k); return true;
@@ -4430,7 +4477,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false) 
         if (!metas.length) continue;
         parts[ai] += `<h4>${esc(a.name)}${searching ? "" : anime ? " · Animes" : " · " + esc(c.name || c.id)}</h4><div class="${searching || anime ? "show-grid" : "rail"}">` +
           metas.map(m => `<button class="poster" title="${esc(m.name || "")}" data-addon-meta="${esc(a.manifestUrl)}|${esc(c.type)}|${esc(m.id)}">
-            <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}" loading="lazy" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
+            <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
             <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
             <small>${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}</small></div>
             ${!a.searchOnly && addonBlockReason(a) ? '<span class="lock">🔒</span>' : ""}</button>`).join("") + "</div>";
@@ -4520,7 +4567,7 @@ function bindAddonMetaButtons(rails, addons) {
               const epBtn = v => `<button class="episode-row" data-addon-stream="${esc(v.id)}"
                   data-ep-name="${esc(normTitle((v.title || v.name || "") + " " + (v.episode || "")))}"
                   ${reason || epUpcoming(v) ? "disabled" : ""}>
-                ${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="" loading="lazy" onerror="this.remove()">`
+                ${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
                   : `<span class="episode-thumb-fallback">▶</span>`}
                 <span class="episode-text"><b>${v.episode ? v.episode + ". " : ""}${esc(v.title || v.name || "Episódio")}</b>
                 <small>${esc(epDate(v))}${epUpcoming(v) ? ' <span class="upcoming-badge">EM BREVE</span>' : ""}</small></span>
@@ -5160,7 +5207,7 @@ async function mountClienteGrid() {
     const items = catalog.filter(i =>
       (i.name + " " + i.group_name).toLowerCase().includes(q)).slice(0, 160);
     grid.innerHTML = items.map(i => `<button class="catalog-item" data-id="${esc(i.id)}" data-name="${esc(i.name)}">
-      ${i.logo_url ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy">` : ""}
+      ${i.logo_url ? `<img src="${esc(i.logo_url)}" alt="" loading="lazy" decoding="async">` : ""}
       <span>${esc(i.name)}</span><small>${esc(i.group_name)}</small></button>`).join("")
       || "<p class='muted'>Nada encontrado.</p>";
     grid.querySelectorAll("[data-id]").forEach(b => b.onclick = async () => {
@@ -5872,7 +5919,7 @@ async function mountAdultCatalog(box) {
     $("#adult-rails").innerHTML = rails.length ? rails.map(x =>
       `<h4>${esc(x.category)}</h4><div class="rail">` + x.metas.map(m =>
         `<button class="poster" title="${esc(m.name || "")}" data-adult-meta="${esc(x.addon_id)}|${esc(x.type)}|${esc(m.id)}">
-          <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="" loading="lazy" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
+          <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
           <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
           <small>${esc(m.year || "")}${m.rating ? " · ★ " + esc(m.rating) : ""}</small></div>
         </button>`).join("") + "</div>").join("")
@@ -5968,7 +6015,7 @@ async function mountAdultAdmin() {
 // no +18, só após maioridade + PIN (sessão adulta), nunca antes.
 function embedPoster(m, adult) {
   return `<button class="poster" title="${esc(m.title || "")}" data-embed-open="${esc(m.id)}" data-embed-adult="${adult ? "1" : ""}">
-    <div class="poster-art">${m.poster_url ? `<img src="${esc(m.poster_url)}" alt="" loading="lazy" onerror="this.remove()">` : `<span>${esc(m.title || "")}</span>`}</div>
+    <div class="poster-art">${m.poster_url ? `<img src="${esc(m.poster_url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(m.title || "")}</span>`}</div>
     <div class="poster-meta"><b>${esc(m.title || "Sem título")}</b>
     <small>${esc(m.category || "Vídeos")}${m.provider ? " · " + esc(m.provider) : ""}</small></div></button>`;
 }
@@ -6057,7 +6104,7 @@ async function mountAssistir() {
     ${r.description ? `<p>${esc(r.description)}</p>` : ""}</div>
     <div class="player-wrap embed-wrap" id="embed-wrap">
       <iframe class="embed-frame" src="${esc(r.embed_url)}" title="${esc(r.title || "Vídeo incorporado")}"
-        loading="lazy" referrerpolicy="strict-origin-when-cross-origin"
+        loading="lazy" decoding="async" referrerpolicy="strict-origin-when-cross-origin"
         sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-popups"
         allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen"
         allowfullscreen></iframe>
