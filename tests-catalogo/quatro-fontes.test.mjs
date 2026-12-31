@@ -12,7 +12,7 @@ const proxy = readFileSync(new URL("../functions-bundle/stream-proxy.ts", import
 test("sem sondagem, uma rota por vez; rota provada entra primeiro", () => {
   assert.doesNotMatch(app, /probeManifest|raceRoute/);
   assert.match(app, /routeOrder\(d, src\.id\)/);
-  assert.match(app, /attachPlayer\(video, firstUrl, d\.type, fallbackUrl/);
+  assert.match(app, /attachPlayer\(video, firstUrl, d\.type, fallbackQueue/);
 });
 test("prazo por rota maior que a espera da playlist no proxy", () => {
   assert.match(app, /sources\.length > 1 \? 12000 : 16000[\s\S]{0,80}sources\.length > 1 \? 20000 : 30000/);

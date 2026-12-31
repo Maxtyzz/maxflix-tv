@@ -52,9 +52,9 @@ test("site: proxy assinado de reserva, HTTP entra, headers vao primeiro", () => 
   assert.match(app, /function addonProxyUrl\(stream\)/);
   assert.match(app, /fn\("entregar-material", \{\s*\n?\s*addon_url: stream\.url/);
   assert.match(app, /needsProxyFirst/);
-  assert.match(app, /startAttach\(stream\.url, proxyPromise, useExt\)/);
+  assert.match(app, /startAttach\(stream\.url, \[proxyPromise,[\s\S]{0,160}useExt\)/);
   assert.match(app, /\.filter\(st => \/\^https\?:\\\/\\\//);
-  assert.match(sw, /maxflix-v105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido|110-player-desktop|111-extensao-auto/);
+  assert.match(sw, /maxflix-v105-player-pc|106-embed-player|107-overlay-apk|108-fontes-rapidas|109-tv-rapido|110-player-desktop|111-extensao-auto|112-auto-site/);
 });
 
 test("servidor: so admin/assinante recebe proxy; token amarra a fonte", () => {
