@@ -23,8 +23,8 @@ test("sem sondagem: uma conexao por vez, proxy primeiro, direto reserva", () => 
   assert.match(app, /let \[firstUrl, fallbackUrl\] = await routeOrder\(d, src\.id\)/);
 });
 test("prazo estourado troca de rota em vez de declarar morto", () => {
-  assert.match(app, /armDeadline = \(ms\)/);
-  assert.match(app, /usedFallback = true; netRetries = 0; mediaRetries = 0;\n          load\(fallbackUrl\);\n        \} else fail\(\);/);
+  assert.match(app, /armDeadline = \(ms, onExpire\)/);
+  assert.match(app, /usedFallback = true; loadRoute\(fallbackUrl\);/);
   assert.match(app, /deliveryCache\.delete\(String\(src\.id\)\)/);
 });
 test("proxy pede .m3u8 antes de abrir o .ts", () => {
@@ -41,10 +41,13 @@ test(".ts e canal sem extensao tocam como HLS, nao no nativo", () => {
     assert.match(src, /kind === "channel"/);
     assert.match(src, /\? "hls" : streamType\(mat\.url\)/);
   }
-  assert.match(app, /type === "hls" \|\| type === "stream" \|\| isHlsUrl\(src\)/);
+  // player universal: .ts direto vai de MPEGTS.js, sem extensao tenta
+  // HLS -> MPEGTS -> Shaka -> nativo; proxy continua entregando playlist
+  assert.match(app, /case "mpegts": return \["mpegts", "hls", "native"\]/);
+  assert.match(app, /default: return \["hls", "mpegts", "shaka", "native"\]/);
 });
 test("erro do player nativo ainda tenta a outra rota", () => {
-  assert.match(app, /video\.onerror = \(\) => \{[\s\S]*?usedFallback = true; load\(fallbackUrl\)/);
+  assert.match(app, /video\.onerror = \(\) => \{[\s\S]*?if \(!settled\) nextEngine\(err\)/);
 });
 test("proxy pede como navegador/player e nao corta o corpo", () => {
   for (const src of [proxy, proxyBundle]) {
@@ -57,5 +60,5 @@ test("proxy pede como navegador/player e nao corta o corpo", () => {
   }
 });
 test("cache novo p/ entrega atualizar", () => {
-  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo|77-troca-canal-direto|79-imagens-nomes|80-inicio-site|81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk|88-player-sobre-info/);
+  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo|77-troca-canal-direto|79-imagens-nomes|80-inicio-site|81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk|88-player-sobre-info|89-player-universal/);
 });

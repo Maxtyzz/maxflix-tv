@@ -16,14 +16,14 @@ test("rota que funcionou entra primeiro e erro de rede cai já p/ proxy", () => 
   assert.doesNotMatch(app, /probeManifest|raceRoute/);
   assert.match(app, /return \[d\.proxy_url, d\.url\]/);
   assert.match(app, /saveRoutePref\(src\.id/);
-  assert.match(app, /NETWORK_ERROR && !settled/);
+  assert.match(app, /NETWORK_ERROR && netRetries < 1/); // rede: recupera/troca de motor-rota
   assert.match(app, /timeoutMs: sources\.length > 1 \? 20000 : 30000/);
 });
 test("HLS abre rápido e sobe qualidade sozinho", () => {
   assert.match(app, /liveSyncDurationCount: 2/);
   assert.match(app, /startFragPrefetch: true/);
   assert.match(app, /manifestLoadingTimeOut: 12000/);
-  assert.match(app, /hls\.nextLevel = start/);
+  assert.match(app, /inst\.nextLevel = start/);
   assert.match(app, /video\.oncanplay = ok/);
 });
 test("proxy não consulta banco por segmento e não pendura no fornecedor", () => {

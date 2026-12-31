@@ -16,7 +16,7 @@ test("sem sondagem, uma rota por vez; rota provada entra primeiro", () => {
 });
 test("prazo por rota maior que a espera da playlist no proxy", () => {
   assert.match(app, /timeoutMs: sources\.length > 1 \? 20000 : 30000/);
-  assert.match(app, /armDeadline\(fallbackUrl/);
+  assert.match(app, /armDeadline\(budget, \(\) => nextEngine/);
   assert.match(proxy, /setTimeout\(\(\) => ctrl\.abort\(\), u \? 30000 : 12000\)/);
 });
 test("entrega sempre manda proxy_url e proxy assina segmento de CDN", () => {
