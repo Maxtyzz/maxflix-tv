@@ -14,11 +14,11 @@
     }
   },
   "windows": {
-    "version": "1.0.9",
+    "version": "1.0.10",
     "file": "MaxFlix-TV-Setup.exe",
-    "size": 132155168,
-    "sha256": "d8276913c375a5ea4ba56cefd672db2d8e7cf77bbd9d8dcd8ff6274578258077",
-    "notes": "Continuar de onde parou: filme e episodio voltam da posicao salva.",
+    "size": 132155225,
+    "sha256": "803d3c753fa6196bb95c335dfe7ed0b36850da951c3a92614a28b1773a4f578d",
+    "notes": "Botao Tela cheia no canto inferior direito da barra do player.",
     "download": {
       "type": "url",
       "url": "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe"
