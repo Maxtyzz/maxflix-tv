@@ -15,7 +15,7 @@ const manifest = readFileSync(new URL("../apk-build-native/app/src/main/AndroidM
 
 test("ponte detectada sem quebrar navegador comum", () => {
   assert.match(app, /window\.MaxFlixNative\?\.isNative\?\.\(\)/);
-  assert.match(app, /if \(nativePlayer\(\) && order\.length\)\s*\n\s*return playNativeSources\(item, sources, order\)/);
+  assert.match(app, /if \(nativePlayer\(\) && order\.length\) \{\s*\n\s*try \{ return await playNativeSources\(item, sources, order\); \}/);
 });
 test("fontes vinculadas vao juntas pro nativo, com original_url", () => {
   assert.match(app, /original_url: d\.original_url/);
@@ -40,5 +40,5 @@ test("celular 9:16 em pe, Smart TV/player 16:9 deitados (30/12 19:40)", () => {
   assert.match(manifest, /versionName="1\.2\.4"/);
 });
 test("cache novo", () => {
-  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo|77-troca-canal-direto|79-imagens-nomes|80-inicio-site|81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais|100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc/);
+  assert.match(sw, /maxflix-v72-deitado-sem-espremer|73-cartao-escondido|74-apk-download|75-celular-tv-topo|76-player-lista-info-logo|77-troca-canal-direto|79-imagens-nomes|80-inicio-site|81-extensao-chrome|82-admin-canais-timeout|83-admin-canais-timeout|84-logo-filme-nomes|85-senha-adultos|86-senha-servidor|87-logo-apk|88-player-sobre-info|89-player-universal|90-volume-player|91-busca-apk|92-botao-diminuir|93-vitalicia|94-otimizacao|95-setinhas-trilhas|96-busca-site|97-generos-filmes|98-qualidade-audio|99-sincronizando-canais|100-plataformas-demo|101-logo-pc|102-sem-globoplay|103-player-rapido|104-plataformas-centradas|105-player-pc|106-embed-player/);
 });
