@@ -37,5 +37,5 @@ test("circulo girando de verdade no CSS", () => {
 });
 
 test("cache v99 sincronizando canais", () => {
-  assert.match(sw, /maxflix-v99-sincronizando-canais|100-plataformas-demo/);
+  assert.match(sw, /maxflix-v99-sincronizando-canais|100-plataformas-demo|101-logo-pc/);
 });
