@@ -6511,6 +6511,13 @@ function streamLoadingHTML(meta, fallbackTitle, text = "Carregando transmissão�
     <div class="stream-loading-letter" data-stream-loading-letter${hasLogo ? " hidden" : ""}>${letter}</div>
     <b>${esc(title)}</b><p class="muted">${esc(text)}</p></div>`;
 }
+/* Carregamento limpo ao clicar Assistir/episodio (dono 31/12 19:02:
+   tela preta feia embaixo da ficha +18, capa pequena e titulo
+   repetido): spinner discreto por cima da ficha, sem capa/titulo. */
+const cleanLoadingHTML = (text = "Buscando transmissão autorizada…") =>
+  `<div class="clean-loading" data-stream-status role="status"
+     aria-label="${esc(text)}"><div class="clean-spinner" aria-hidden="true"></div>
+     <p>${esc(text)}</p></div>`;
 function bindStreamLoadingLogo(root, meta) {
   const img = root?.querySelector?.("[data-stream-loading-logo]");
   const letter = root?.querySelector?.("[data-stream-loading-letter]");
@@ -6913,9 +6920,7 @@ function playStreamCandidates(box, streams,
       // Fontes rapidas falharam mas addon lento ainda pode trazer
       // reserva: espera ele (prazo dele e 5s) antes do "Nao deu play".
       if (morePending) {
-        box.innerHTML = streamLoadingHTML(meta, meta?.name,
-          "Buscando mais fontes autorizadas…");
-        bindStreamLoadingLogo(box, meta);
+        box.innerHTML = cleanLoadingHTML("Buscando mais fontes autorizadas…");
         Promise.resolve(moreStreams).catch(() => [])
           .then(() => setTimeout(attempt, 0));
         return;
@@ -7722,9 +7727,7 @@ function bindAddonMetaButtons(rails, addons) {
       document.querySelectorAll("[data-addon-stream]").forEach(btn => btn.onclick = async () => {
         const box = $("#addon-player-body");
         cinePlayer.hidden = false;
-        box.innerHTML = streamLoadingHTML(m, m.name,
-          "Buscando transmissão autorizada…");
-        bindStreamLoadingLogo(box, m);
+        box.innerHTML = cleanLoadingHTML();
         try {
           // Fontes pre-buscadas ao abrir a ficha (fetchStreams): o
           // clique vai direto pro player, sem esperar o addon.
@@ -9394,9 +9397,7 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
         btn.onclick = async () => {
         const slot = $("#adult-player-body");
         cinePlayer.hidden = false;
-        slot.innerHTML = streamLoadingHTML(meta, meta.name,
-          "Buscando transmissão autorizada…");
-        bindStreamLoadingLogo(slot, meta);
+        slot.innerHTML = cleanLoadingHTML();
         try {
           const streams = await fetchAdultStreams(btn.dataset.adultStream);
           // Contexto de episodio igual serie/anime: sem isto o
