@@ -6,7 +6,7 @@ const app = readFileSync(new URL("../maxflix-publish/assets/app.js", import.meta
 const appHtml = readFileSync(new URL("../maxflix-publish/app.html", import.meta.url), "utf8");
 const sw = readFileSync(new URL("../maxflix-publish/sw.js", import.meta.url), "utf8");
 
-test("cache v114+", () => assert.match(sw, /maxflix-v114-windows-libvlc|115-tela-preta|maxflix-v115-tela-preta/));
+test("cache v114+", () => assert.match(sw, /maxflix-v114-windows-libvlc|115-tela-preta|maxflix-v115-tela-preta|maxflix-v116-layout-sem-rolagem/));
 
 test("card Windows na guia Download com versao, tamanho e SHA", () => {
   assert.match(app, /Windows 10\/11 \(PC\)/);
