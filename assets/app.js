@@ -6381,7 +6381,20 @@ function orderedEpisodes(videos) {
     ((a.season || 9999) - (b.season || 9999))
     || ((a.episode || 0) - (b.episode || 0)));
 }
-const epPlayable = (v) => v && !(v.released && new Date(v.released) > new Date());
+/* Episodio placeholder de temporada anunciada (dono 31/12 15:26:
+   Dandadan T3E1 tocava Bakuman): Cinemeta/TVDB lista a temporada
+   futura como "Episode 1" sem data, e addon casa a fonte de outro
+   anime com esse rotulo. Sem data + titulo generico = ainda nao
+   lancou: nao toca, nao vira proximo episodio, ficha mostra EM
+   BREVE. Extra (temporada 0) e episodio com titulo de verdade sem
+   data continuam tocando. */
+const epPlaceholder = (v) => !!v && (v.season || 0) >= 1
+  && !(v.released || v.firstAired)
+  && /^(episode|episodio|episódio)\s*\d+$/i
+    .test(String(v.title || v.name || "").trim());
+const epPlayable = (v) => v && !epPlaceholder(v)
+  && !((v.released || v.firstAired)
+    && new Date(v.released || v.firstAired) > new Date());
 function episodePayloadInfo(ctx, currentId) {
   if (!ctx?.videos?.length) return null;
   const idx = ctx.videos.findIndex(v => String(v.id) === String(currentId));
@@ -6999,7 +7012,7 @@ function bindAddonMetaButtons(rails, addons) {
         const d = v.released ? new Date(v.released) : null;
         return d && !isNaN(d) ? d.toLocaleDateString("pt-BR",
           { day: "numeric", month: "short", year: "numeric" }) : ""; };
-      const epUpcoming = (v) => v.released && new Date(v.released) > new Date();
+      const epUpcoming = (v) => !epPlayable(v);
       openModal(`<div class="cine-detail cine-modal ${videos.length ? "has-episodes" : ""}">
         ${(m.background || m.poster) ? `<img class="cine-bg" src="${esc(m.background || m.poster)}" alt="" onerror="this.remove()">` : ""}
         <span class="cine-shade"></span>
