@@ -434,10 +434,27 @@ function destroyUniversalEngine() {
 /* Controles universais: qualidade / audio / legenda / tela cheia,
    alimentados pelo motor que estiver tocando. So aparecem opcoes
    que a fonte realmente tem (>1 qualidade/audio, legenda presente). */
+const LANG_NAMES = { por: "Português", pt: "Português", "pt-br": "Português",
+  pob: "Português", eng: "Inglês", en: "Inglês", spa: "Espanhol",
+  es: "Espanhol", jpn: "Japonês", ja: "Japonês", kor: "Coreano",
+  ko: "Coreano", fra: "Francês", fre: "Francês", fr: "Francês",
+  deu: "Alemão", ger: "Alemão", de: "Alemão", ita: "Italiano",
+  it: "Italiano", rus: "Russo", ru: "Russo", zho: "Chinês",
+  chi: "Chinês", zh: "Chinês", ara: "Árabe", ar: "Árabe",
+  hin: "Hindi", hi: "Hindi", tur: "Turco", tr: "Turco" };
+const langName = (code) => {
+  const c = String(code || "").trim().toLowerCase().replace("_", "-");
+  return LANG_NAMES[c] || LANG_NAMES[c.split("-")[0]] || "";
+};
+const isPtLang = (code) => /^(por|pt|pob)(-|_|$)/i.test(String(code || "").trim());
 function trackName(t, i) {
   const clean = (v) => { const s = String(v || "").trim();
     return s && !/undefined|null/i.test(s) ? s : ""; };
-  return clean(t?.name) || clean(t?.lang) || String(i + 1);
+  const name = clean(t?.name) || clean(t?.label);
+  const lang = langName(t?.lang || t?.language);
+  if (name && lang && !name.toLowerCase().includes(lang.toLowerCase()))
+    return lang + " · " + name;
+  return name || lang || "Faixa " + (i + 1);
 }
 function mountUniversalControls(video, api) {
   const wrap = video.closest(".player-wrap") || video.parentElement;
@@ -445,8 +462,8 @@ function mountUniversalControls(video, api) {
   wrap.querySelector(".universal-controls")?.remove();
   const bar = document.createElement("div");
   bar.className = "universal-controls";
-  const mk = (label, options, value, onPick) => {
-    if (!options || options.length < 2) return;
+  const mk = (label, options, value, onPick, min = 2) => {
+    if (!options || options.length < min) return;
     const sel = document.createElement("select");
     sel.setAttribute("aria-label", label); sel.title = label;
     sel.innerHTML = options.map(o =>
@@ -458,7 +475,7 @@ function mountUniversalControls(video, api) {
   mk("Qualidade", api.qualities?.(), api.quality?.() ?? -1,
     v => api.setQuality?.(Number(v)));
   mk("Áudio", api.audios?.(), api.audio?.() ?? 0,
-    v => api.setAudio?.(v));
+    v => api.setAudio?.(v), 1);
   const subs = api.subtitles?.() || [];
   if (subs.length) mk("Legenda",
     [{ value: "", label: "Legenda: desligada" }, ...subs],
@@ -919,8 +936,8 @@ function cleanPlayerTitle(raw, fallback = "MaxFlix TV") {
   const t = cleanDisplayName(first.replace(/^[^\p{L}\p{N}]+/u, ""));
   return t && t !== "Canal" ? t : fallback;
 }
-const streamAudioInfo = (raw) => /dublado/i.test(raw || "") ? "Dublado"
-  : /legendado/i.test(raw || "") ? "Legendado" : "";
+const streamAudioInfo = (raw) => /dublado|áudio português|audio portugues/i.test(raw || "") ? "Dublado PT-BR"
+  : /legendado/i.test(raw || "") ? "Legendado PT-BR" : "";
 function normalizeCategory(cat, name, group) {
   const raw = String(cat || "").trim();
   const key = raw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -1387,8 +1404,8 @@ function prefetchChannel(item) {
   if ((item.adult || item.raw?.adult) && !adultToken) return;
   clearTimeout(prefetchTimer);
   prefetchTimer = setTimeout(() => {
-    const src = orderedSources(item.raw || item)[0];
-    if (src?.id) deliverMaterial(src.id).catch(() => {});
+    orderedSources(item.raw || item).slice(0, 2).forEach((src) => {
+      if (src?.id) deliverMaterial(src.id).catch(() => {}); });
   }, 180);
 }
 /* Barra para selecionar a parte que quer assistir (foto 30/12 17:37: no
@@ -1686,7 +1703,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
     const extendDeadline = () => {
       if (settled || !deadlineAt || deadlineExtensions >= 2) return;
       deadlineExtensions++;
-      deadlineAt = Math.max(deadlineAt, Date.now() + 10000);
+      deadlineAt = Math.max(deadlineAt, Date.now() + 7000);
       clearTimeout(deadline);
       deadline = setTimeout(() => {
         if (settled || video.readyState >= 2) return;
@@ -1730,6 +1747,24 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
         inst.on(window.Hls.Events.FRAG_LOADED, () => extendDeadline());
         inst.on(window.Hls.Events.MANIFEST_PARSED, (e, d) => {
           extendDeadline();
+          // Portugues ja selecionado quando a fonte tem faixa PT:
+          // audio PT primeiro; sem audio PT, legenda PT ligada.
+          const pickPt = () => {
+            const at = inst.audioTracks || [];
+            const ai = at.findIndex(t => isPtLang(t.lang)
+              || /portugu|dublado/i.test(t.name || ""));
+            if (ai >= 0 && inst.audioTrack !== ai) inst.audioTrack = ai;
+            if (ai < 0) {
+              const st = inst.subtitleTracks || [];
+              const si = st.findIndex(t => isPtLang(t.lang)
+                || /portugu/i.test(t.name || ""));
+              if (si >= 0) { inst.subtitleTrack = si;
+                inst.subtitleDisplay = true; }
+            }
+          };
+          pickPt();
+          inst.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, pickPt);
+          inst.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, pickPt);
           const levels = d?.levels || inst.levels || [];
           // Desktop sem H.265 (Chrome/Edge sem extensao HEVC, Firefox):
           // nivel HEVC so da tela preta/erro de decode. Se TODOS os
@@ -1813,6 +1848,8 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
             preferredVideoCodecs: caps.hevc && caps.hwHevc
               ? ["hev1", "hvc1", "avc1"] : ["avc1", "hev1", "hvc1"],
             preferredAudioCodecs: caps.aac ? ["mp4a"] : [],
+            preferredAudioLanguage: "pt",
+            preferredTextLanguage: "pt",
             streaming: { retryParameters: { maxAttempts: 2,
               baseDelay: 500, backoffFactor: 2 },
               bufferingGoal: perfProfile.bufferGoal, rebufferingGoal: 1 },
@@ -1861,13 +1898,13 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
             },
             audios: () => (player.getAudioLanguages?.() || [])
               .map(l => ({ value: l,
-                label: "Áudio: " + (l === "und" ? "padrão" : l) })),
+                label: "Áudio: " + (langName(l) || (l === "und" ? "padrão" : l)) })),
             audio: () => player.getVariantTracks?.()
               .find(t => t.active)?.language || "",
             setAudio: (v) => player.selectAudioLanguage?.(v),
             subtitles: () => (player.getTextLanguages?.() || [])
               .map(l => ({ value: l,
-                label: "Legenda: " + (l === "und" ? "padrão" : l) })),
+                label: "Legenda: " + (langName(l) || (l === "und" ? "padrão" : l)) })),
             subtitle: () => player.isTextTrackVisible?.()
               ? (player.getTextTracks?.().find(t => t.active)?.language || "") : "",
             setSubtitle: (v) => {
@@ -1927,12 +1964,31 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
             : video.error?.code === 4 ? "codec unsupported" : "rede" });
         if (!settled) nextEngine(err); else fail(err);
       };
-      // Legendas nativas (arquivo com faixa embutida/track).
+      // Faixas nativas do arquivo (audio/legenda embutidos): lista
+      // com idioma e troca de verdade onde o navegador expoe
+      // (Safari audioTracks); portugues ja selecionado se existir.
+      const aTracks = [...(video.audioTracks || [])];
+      const ptAudio = aTracks.findIndex(t => isPtLang(t.language)
+        || /portugu|dublado/i.test(t.label || ""));
+      if (ptAudio >= 0) aTracks.forEach((t, i) => t.enabled = i === ptAudio);
       const subs = [...(video.textTracks || [])]
         .filter(t => t.kind === "subtitles" || t.kind === "captions")
         .map((t, i) => ({ value: i,
-          label: "Legenda: " + (t.label || t.language || i + 1) }));
-      if (subs.length) mountUniversalControls(video, {
+          label: "Legenda: " + trackName(t, i) }));
+      if (ptAudio < 0) {
+        const all = [...(video.textTracks || [])];
+        const ptSub = all.findIndex(t =>
+          (t.kind === "subtitles" || t.kind === "captions")
+          && (isPtLang(t.language) || /portugu/i.test(t.label || "")));
+        if (ptSub >= 0) all.forEach((t, i) =>
+          t.mode = i === ptSub ? "showing" : "disabled");
+      }
+      if (aTracks.length || subs.length) mountUniversalControls(video, {
+        audios: () => aTracks.map((t, i) =>
+          ({ value: i, label: "Áudio: " + trackName(t, i) })),
+        audio: () => Math.max(0, aTracks.findIndex(t => t.enabled)),
+        setAudio: (v) => aTracks.forEach((t, i) =>
+          t.enabled = String(i) === String(v)),
         subtitles: () => subs,
         subtitle: () => [...video.textTracks]
           .findIndex(t => t.mode === "showing"),
@@ -1959,8 +2015,8 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
       let idx = 0;
       const budget = routeIndex < fallbackQueue.length
         ? Math.min(opts.firstTimeoutMs || opts.timeoutMs || 30000,
-            opts.live ? 9000 : 14000)
-        : Math.min(opts.timeoutMs || 30000, opts.live ? 10000 : 30000);
+            opts.live ? 7000 : 14000)
+        : Math.min(opts.timeoutMs || 30000, opts.live ? 8000 : 30000);
       const nextEngine = (err) => {
         if (settled) return fail(err);
         logAttempt(chain[Math.min(idx, chain.length - 1)], err);
@@ -2240,9 +2296,18 @@ function nativeChannelWindow(item) {
   return out;
 }
 async function buildNativePayload(item, sources, order) {
-  const deliveries = await Promise.all(order.map(async (idx) => {
+  // Abertura rapida (31/12 14:16, Fish TV 12 fontes): a primeira fonte
+  // (a que funcionou neste aparelho) e esperada; as reservas so entram
+  // se entregarem em ate 2,5s -- a mais lenta nao segura o player.
+  // Entrega e so metadado do servidor, nenhuma conexao na fonte.
+  const pending = order.map(async (idx) => {
     try { return await deliverMaterial(sources[idx].id); } catch { return null; }
-  }));
+  });
+  const first = await pending[0];
+  const rest = await Promise.race([
+    Promise.all(pending.slice(1)),
+    new Promise((r) => setTimeout(() => r(null), 2500))]);
+  const deliveries = [first, ...(rest || pending.slice(1).map(() => null))];
   // Embed nao toca no ExoPlayer: fica fora do payload nativo; se so
   // houver embed, quem chamou cai para o iframe na WebView/site.
   const list = deliveries.map((d, i) => d && ({ d, src: sources[order[i]] }))
@@ -2346,6 +2411,11 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
       /* so embed oficial: toca em iframe aqui mesmo (WebView) */ }
   }
   const attemptPass = async (tryOrder) => {
+   // Reservas pre-entregues em paralelo (so metadado, sem conectar na
+   // fonte -- provedor de conexao unica nao e queimado): se a atual
+   // cair, a proxima ja esta na mao, sem esperar o servidor de novo.
+   tryOrder.slice(1, 4).forEach((i) =>
+     deliverMaterial(sources[i].id).catch(() => {}));
    let lastErr = null;
    for (const idx of tryOrder) {
     const src = sources[idx];
@@ -2395,7 +2465,7 @@ async function playSources(video, item, { startAfterId = null, wrap = false,
         // servidor + primeiro fragmento): teto curto = fonte viva
         // declarada morta ("transmissão indisponível" com canal no ar).
         timeoutMs: item?.kind === "channel"
-          ? (sources.length > 1 ? 12000 : 16000)
+          ? (sources.length > 1 ? 9000 : 12000)
           : (sources.length > 1 ? 20000 : 30000),
         onRoute: (route) => saveRoutePref(src.id, route),
         onFatal: () => { if (isCurrent()) onSwitch?.(src.id); },
@@ -5327,7 +5397,62 @@ async function addonFetch(a, path, signal, timeoutMs = 8000) {
    nenhuma tocar, mostra o motivo na tela. Sem DRM bypass: fonte com DRM,
    torrent (infoHash) ou que exige cabeçalhos especiais (proxyHeaders, que o
    navegador não pode enviar) vai para o fim da fila. */
-function streamCandidates(streams) {
+/* Idioma da fonte (ordem do dono 31/12 14:10-14:13): filme/serie
+   SO em portugues -- dublado PT-BR primeiro, legendado PT-BR
+   depois; sem fonte PT nao toca em espanhol/ingles, mostra aviso.
+   Anime: dublado PT vale, e audio japones/ingles vale COM legenda
+   PT; sem legenda PT nao toca. Sinais reais das fontes: bandeira
+   (NoTorrent manda 🇵🇹/🇲🇽/🌐), "Audio Portugues/Latino/Original",
+   dublado/legendado, faixa de legenda pt e addon brasileiro
+   (catalogo PT: Fenix/Filmes, Frost, Pleiades, AnimesFHD, Brazuca,
+   Iracemaflix -- fonte sem sinal deles e PT; de addon gringo sem
+   sinal PT nao entra). Entre as PT: 1080p dublado, melhor imagem
+   porem leve (menor arquivo entre os 1080p bons); sem 1080p,
+   melhor qualidade que toca liso (720p antes de 4K pesado). */
+const BR_ADDON = /fenix|filmes|frost|pleiades|animesfhd|brazuca|iracema/i;
+function streamLangTier(st, anime = false) {
+  const txt = [st.name, st.title, st.description].filter(Boolean).join(" \n ");
+  const addon = String(st._addon || "");
+  const ptAudio = /🇧🇷|🇵🇹|dublado|portugu[eê]s|pt[-_ ]?br|[áa]udio\s*pt\b|\bpor\b[^\n]{0,20}(audio|áudio)/i.test(txt)
+    || (BR_ADDON.test(addon) && /dual\s*[áa]udio/i.test(txt));
+  const subLangs = (st.subtitles || []).map(x => x.lang || x.language || "");
+  const ptSub = /legendado|legenda[^\n]{0,24}(portugu|pt[-_ ]?br|\bpt\b)|sub[^\n]{0,16}(portugu|pt[-_ ]?br|\bpor\b)/i.test(txt)
+    || subLangs.some(isPtLang);
+  if (ptAudio) return 30;
+  if (ptSub) return 20;
+  const foreign = /🇲🇽|🇪🇸|🇺🇸|🇬🇧|🇹🇷|audio latino|latino|castellano|espa[nñ]ol|original audio|english|ingl[eê]s|t[üu]rk|hindi|tamil|telugu|italiano|fran[cç]ais|deutsch/i.test(txt);
+  if (BR_ADDON.test(addon) && !foreign) return 25; // catalogo PT sem sinal contrario
+  if (anime && ptSub) return 20;
+  return 0; // sem portugues comprovado: nao toca
+}
+function streamQualityScore(st) {
+  const txt = [st.name, st.title, st.description].filter(Boolean).join(" \n ");
+  let q = 25; // sem resolucao declarada: meio-termo
+  if (/2160p|\b4k\b|uhd/i.test(txt)) q = 30;
+  else if (/1080p|full\s*hd|\bfhd\b/i.test(txt)) q = 50;
+  else if (/720p/i.test(txt)) q = 38;
+  else if (/480p/i.test(txt)) q = 20;
+  else if (/360p/i.test(txt)) q = 10;
+  else if (/\bhd\b/i.test(txt)) q = 34;
+  // Leve entre os bons: arquivo gigante trava em TV box/celular;
+  // penaliza so o excesso (acima de ~3 GB), sem premiar arquivo
+  // minusculo de imagem ruim.
+  const size = txt.match(/([\d.,]+)\s*(GB|MB)\b/i);
+  if (size) {
+    const gb = parseFloat(size[1].replace(",", "."))
+      * (/mb/i.test(size[2]) ? 1 / 1024 : 1);
+    if (gb > 3) q -= Math.min(18, (gb - 3) * 2.5);
+    else if (gb > 0 && gb < 0.25) q -= 4;
+  }
+  const seeds = txt.match(/👤\s*(\d+)/);
+  if (seeds) q += Math.min(4, Math.log10(1 + Number(seeds[1])) * 2);
+  return q;
+}
+const isAnimeMeta = (meta, addonName = "") =>
+  meta?.type === "anime" || /animesfhd/i.test(addonName || "")
+  || (meta?.genres || []).some(g =>
+    /^(animation|animação|anime)$/i.test(String(g).trim()));
+function streamCandidates(streams, opts = {}) {
   const score = (st) => {
     const url = String(st.url || "");
     let s = 0;
@@ -5343,6 +5468,10 @@ function streamCandidates(streams) {
     if (st.behaviorHints?.notWebReady) s -= 2;
     return s;
   };
+  const rank = (st) => opts.adult
+    ? score(st)
+    : streamLangTier(st, opts.anime) * 1000
+      + streamQualityScore(st) * 10 + score(st);
   const seen = new Set();
   return (streams || [])
     // Fonte embed pode vir em url, embed_url ou externalUrl (Stremio:
@@ -5363,17 +5492,19 @@ function streamCandidates(streams) {
     // assinado (mixed content nao barra mais), no APK direto.
     .filter(st => /^https?:\/\//.test(st.url || "")
         && !st.drm && !st.infoHash)
+    // SO portugues (filme/serie) ou anime com legenda PT: fonte em
+    // espanhol/ingles/sem sinal PT fica fora, mesmo tocavel.
+    .filter(st => opts.adult || streamLangTier(st, opts.anime) > 0)
     .filter(st => !seen.has(st.url) && seen.add(st.url))
-    .sort((a, b) => score(b) - score(a));
+    .sort((a, b) => rank(b) - rank(a));
 }
 /* Leitura rapida das fontes (pedido dele 30/12 22:42: "ler + rapido"):
-   antes o play esperava TODOS os addons responderem (Promise.all, ate
-   8s do mais lento) mesmo com fonte boa ja na mao. Agora o primeiro
-   addon que devolve fonte TOCAVEL libera o play apos uma carencia
-   curta (junta quem responde quase junto); os lentos continuam atras
-   e entram como reserva no player (moreStreams), sem segurar a tela.
-   Sem fonte tocavel de ninguem, espera todos e devolve o que houver. */
-function firstUsableStreams(jobs, graceMs = 600) {
+   o primeiro addon com fonte EM PORTUGUES libera o play apos
+   carencia curta; fonte so em espanhol/ingles nao libera nada --
+   espera os outros addons (o PT costuma ser o lento) e, se nenhum
+   trouxer portugues, devolve o que houver p/ tela mostrar o aviso
+   de sem fonte PT. Lentos entram depois como reserva (moreStreams). */
+function firstUsableStreams(jobs, graceMs = 600, opts = {}) {
   return new Promise((resolve) => {
     const arrived = new Array(jobs.length).fill(null);
     let settled = 0, graceTimer = null, done = false;
@@ -5388,7 +5519,7 @@ function firstUsableStreams(jobs, graceMs = 600) {
         settled++;
         if (settled >= jobs.length) return finish();
         if (!graceTimer && arrived.some((s) => s && s.length
-            && streamCandidates(s).length))
+            && streamCandidates(s, opts).length))
           graceTimer = setTimeout(finish, graceMs);
       }));
   });
@@ -5577,7 +5708,7 @@ function buildAddonNativePayload(candidates, meta, episode, watch = null) {
     info: { logo_url: logos[0] || "", logo_urls: logos,
       category: [meta?.type === "series" ? "Série" : "Filme",
         episode?.label || "",
-        streamAudioInfo(candidates[0]?.title || candidates[0]?.name)]
+        streamAudioInfo([candidates[0]?.name, candidates[0]?.title].filter(Boolean).join(" "))]
         .filter(Boolean).join(" · ") },
     sources: candidates.map((c) => ({ url: c.url,
       type: detectStreamFormat(c.url),
@@ -5605,9 +5736,11 @@ window.MaxFlixNativeEpisodeRequest = async (direction) => {
       ? "sem_proximo_episodio" : "sem_episodio_anterior");
     const streams = await ctx.fetchStreams(target.id);
     if (mySeq !== nativeEpisodeSeq) return;
-    const candidates = streamCandidates(streams || [])
+    const candidates = streamCandidates(streams || [],
+      { anime: isAnimeMeta(ctx.meta) })
       .filter(c => detectStreamFormat(c.url, c.type) !== "embed");
-    if (!candidates.length) throw new Error("sem_fonte_episodio");
+    if (!candidates.length) throw new Error(
+      (streams || []).length ? "sem_fonte_portugues" : "sem_fonte_episodio");
     ctx.currentId = target.id;
     const episode = episodePayloadInfo(ctx, target.id);
     const watch = { key: `${ctx.meta?.type || "series"}:${ctx.meta?.id || ""}:${target.id}`,
@@ -5629,18 +5762,31 @@ window.MaxFlixNativeEpisodeRequest = async (direction) => {
   }
 };
 function playStreamCandidates(box, streams,
-    { onPlaying, meta = null, moreStreams = null, episode = null, watch = null } = {}) {
-  const candidates = streamCandidates(streams);
-  // Addon lento que responde depois do play ja ter comecado: fonte dele
-  // entra no fim da fila de reserva, sem reiniciar o que esta tocando.
+    { onPlaying, meta = null, moreStreams = null, episode = null,
+      watch = null, adult = false } = {}) {
+  const anime = !adult && isAnimeMeta(meta);
+  const langOpts = { anime, adult };
+  const candidates = streamCandidates(streams, langOpts);
+  // Addon lento que responde depois: fonte PT dele entra na reserva
+  // ja ordenada (dublado 1080p leve primeiro), sem reiniciar o que
+  // esta tocando -- so a fila depois da fonte atual reordena.
   let morePending = !!moreStreams;
+  let playIdx = 0;
   if (moreStreams) Promise.resolve(moreStreams).then((extra) => {
     const seen = new Set(candidates.map((c) => c.url));
-    for (const c of streamCandidates(extra || []))
-      if (!seen.has(c.url)) { candidates.push(c); seen.add(c.url); }
+    const fresh = streamCandidates(extra || [], langOpts)
+      .filter(c => !seen.has(c.url));
+    if (!fresh.length) return;
+    const tail = candidates.splice(playIdx + 1);
+    const merged = streamCandidates([...tail, ...fresh], langOpts);
+    candidates.push(...merged);
   }).catch(() => {}).then(() => { morePending = false; });
   if (!candidates.length) {
-    box.innerHTML = "<p class='muted cine-player-msg'>Nenhuma transmissão direta autorizada para este título agora. Tente de novo em alguns minutos ou escolha outro título.</p>";
+    box.innerHTML = (streams || []).length && !adult
+      ? `<p class='muted cine-player-msg'>${anime
+          ? "Este anime ainda não tem fonte com legenda em português. Não tocamos sem legenda PT."
+          : "Este título ainda não tem fonte em português (dublado ou legendado PT-BR). Não tocamos em espanhol ou inglês."}</p>`
+      : "<p class='muted cine-player-msg'>Nenhuma transmissão direta autorizada para este título agora. Tente de novo em alguns minutos ou escolha outro título.</p>";
     return;
   }
   const native = nativePlayer();
@@ -5676,7 +5822,7 @@ function playStreamCandidates(box, streams,
     // Ponte apareceu durante as tentativas: refaz sozinho pela
     // extensao antes de mostrar "Nao deu play".
     if (!extRetried && !extensionAtStart && await waitForExtension(700, true)) {
-      extRetried = true; idx = 0; return attempt();
+      extRetried = true; idx = 0; playIdx = 0; return attempt();
     }
     destroyUniversalEngine();
     box.innerHTML = `<div class="panel"><h3>Não deu play 😕</h3>
@@ -5692,7 +5838,7 @@ function playStreamCandidates(box, streams,
         ? await Promise.resolve(moreStreams).catch(() => streams)
         : streams;
       playStreamCandidates(box, todas.length ? todas : streams,
-        { onPlaying, meta, episode, watch });
+        { onPlaying, meta, episode, watch, adult });
     };
   };
   const attempt = () => {
@@ -5739,7 +5885,7 @@ function playStreamCandidates(box, streams,
     const next = (why) => {
       if (done) return; done = true; destroyUniversalEngine();
       console.warn("MAXFLIX fonte falhou", idx + 1, why);
-      idx++; attempt();
+      idx++; playIdx = idx; attempt();
     };
     // Player universal: detecta formato e tenta os motores em cadeia
     // na mesma fonte antes de desistir dela. Rotas no PC, igual ao
@@ -6147,8 +6293,9 @@ function bindAddonMetaButtons(rails, addons) {
       const fetchStreams = (streamId) => {
         const key = String(streamId);
         if (!streamCache.has(key)) {
-          // Todos os addons liberados ao mesmo tempo, prazo de 5s cada
-          // (era 8s) e play liberado pelo primeiro com fonte tocavel
+          // Todos os addons liberados ao mesmo tempo, prazo de 15s
+          // cada (addon PT e o lento: Iracemaflix levou ~11s) e play
+          // liberado pelo primeiro com fonte EM PORTUGUES tocavel
           // (firstUsableStreams): addon lento nao segura mais a tela,
           // a fonte dele entra depois como reserva (streams.more).
           // SEMPRE todos os addons autorizados (dono do card primeiro):
@@ -6164,14 +6311,17 @@ function bindAddonMetaButtons(rails, addons) {
               .map(x => [x.manifestUrl, x])).values()];
           const jobs = donos.map(x =>
             addonFetch(x, `/stream/${mtype}/${encodeURIComponent(streamId)}.json`,
-              null, 5000)
-              .then(sd => sd.streams || []).catch(() => []));
+              null, 15000)
+              .then(sd => (sd.streams || [])
+                .map(st => ({ ...st, _addon: x.name })))
+              .catch(() => []));
           const todas = Promise.all(jobs).then(listas => listas.flat());
-          const promise = firstUsableStreams(jobs).then((streams) => {
+          const promise = firstUsableStreams(jobs, 600,
+            { anime: isAnimeMeta(m, a.name) }).then((streams) => {
             streams.more = todas;
             // Fonte que so toca pelo servidor (HTTP/Referer): proxy ja
             // aquecido na pre-busca, clique nao espera a assinatura.
-            streamCandidates(streams)
+            streamCandidates(streams, { anime: isAnimeMeta(m, a.name) })
               .filter(s => detectStreamFormat(s.url, s.type) !== "embed"
                 && (/^http:\/\//i.test(s.url)
                   || s.behaviorHints?.proxyHeaders?.request))
@@ -7596,7 +7746,7 @@ async function mountAdultCatalog(box) {
           const s = await fn("area-adulta", { action: "stream", session_token: adultToken,
             addon_id: addonId, type, meta_id: id });
           playStreamCandidates(slot, s.streams || [{ url: s.url, title: s.title }],
-            { onPlaying: armAdultIdle, meta: { ...meta, type } });
+            { onPlaying: armAdultIdle, meta: { ...meta, type }, adult: true });
           armAdultIdle();
         } catch { slot.innerHTML = "<p class='muted'>Transmissão autorizada indisponível agora.</p>"; }
       };
