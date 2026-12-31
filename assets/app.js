@@ -6543,7 +6543,7 @@ function continueWatchingRail() {
   if (kidsActive()) return "";
   const items = Object.values(watchStore())
     .filter(e => resumeSeconds(e) > 0 && e.manifestUrl && e.metaId
-      && !isAdultText(e.title))
+      && !e.adult && !isAdultText(e.title))
     .sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 14);
   if (!items.length) return "";
   const left = (e) => {
@@ -6634,58 +6634,71 @@ function buildAddonNativePayload(candidates, meta, episode, watch = null) {
         .map(s => ({ url: s.url,
           lang: String(s.lang || s.language || "") })) })) };
 }
+/* Resolve proximo/anterior episodio do contexto atual (serie, anime
+   e Hentai/Porn do +18 -- dono 31/12 18:52: "nao tem opcao de
+   proximo ep no hentai": o play adulto nao montava contexto, entao
+   o botao nativo, que ja existia gated em has_next, nunca aparecia).
+   Adulto: fetchStreams do contexto revalida a sessao +18 (PIN) a
+   cada episodio, adult:true nas opcoes de fonte (propaganda fora,
+   PT primeiro) e watch marcado adult p/ nunca cair na home. */
+async function resolveEpisodeDirection(direction) {
+  const ctx = nativeEpisodeContext;
+  if (!ctx) throw new Error("sem_serie");
+  const idx = ctx.videos.findIndex(v =>
+    String(v.id) === String(ctx.currentId));
+  let target = null;
+  if (direction === "next") {
+    for (let i = idx + 1; i < ctx.videos.length; i++)
+      if (epPlayable(ctx.videos[i])) { target = ctx.videos[i]; break; }
+  } else {
+    for (let i = idx - 1; i >= 0; i--)
+      if (epPlayable(ctx.videos[i])) { target = ctx.videos[i]; break; }
+  }
+  if (!target) throw new Error(direction === "next"
+    ? "sem_proximo_episodio" : "sem_episodio_anterior");
+  const streams = await ctx.fetchStreams(target.id);
+  const adult = !!ctx.adult;
+  const langOpts = { anime: !adult && isAnimeMeta(ctx.meta), adult,
+    episode: target.season ? { season: target.season,
+      episode: target.episode,
+      absolute: absoluteEpisodes(target.altIds || [target.id], target) }
+      : null };
+  const candidates = streamCandidates(streams || [], langOpts)
+    .filter(c => detectStreamFormat(c.url, c.type) !== "embed");
+  if (!candidates.length) throw new Error(
+    (streams || []).length ? "sem_fonte_tocavel" : "sem_fonte_episodio");
+  ctx.currentId = target.id;
+  const episode = episodePayloadInfo(ctx, target.id);
+  const watch = { key: `${adult ? "adulto:" : ""}${ctx.meta?.type || "series"}:${ctx.meta?.id || ""}:${target.id}`,
+    title: ctx.meta?.name || "", label: episode?.label || "",
+    poster: ctx.meta?.poster || "", type: ctx.meta?.type || "series",
+    metaId: ctx.meta?.id || "", streamId: String(target.id),
+    altIds: target.altIds || [String(target.id)],
+    manifestUrl: ctx.manifestUrl || "", adult };
+  // Pre-busca o seguinte: avancar de novo nao espera o addon.
+  const after = ctx.videos[ctx.videos.indexOf(target) + 1];
+  if (after && epPlayable(after)) ctx.fetchStreams(after.id).catch(() => {});
+  return { ctx, target, streams, candidates, episode, watch, adult, langOpts };
+}
 if (typeof window !== "undefined")
 window.MaxFlixNativeEpisodeRequest = async (direction) => {
   const bridge = nativePlayer();
-  const ctx = nativeEpisodeContext;
   const mySeq = ++nativeEpisodeSeq;
   try {
-    if (!ctx) throw new Error("sem_serie");
-    const idx = ctx.videos.findIndex(v =>
-      String(v.id) === String(ctx.currentId));
-    let target = null;
-    if (direction === "next") {
-      for (let i = idx + 1; i < ctx.videos.length; i++)
-        if (epPlayable(ctx.videos[i])) { target = ctx.videos[i]; break; }
-    } else {
-      for (let i = idx - 1; i >= 0; i--)
-        if (epPlayable(ctx.videos[i])) { target = ctx.videos[i]; break; }
-    }
-    if (!target) throw new Error(direction === "next"
-      ? "sem_proximo_episodio" : "sem_episodio_anterior");
-    const streams = await ctx.fetchStreams(target.id);
+    const r = await resolveEpisodeDirection(direction);
     if (mySeq !== nativeEpisodeSeq) return;
-    const candidates = streamCandidates(streams || [],
-      { anime: isAnimeMeta(ctx.meta),
-        episode: target.season ? { season: target.season, episode: target.episode,
-          absolute: absoluteEpisodes(target.altIds || [target.id], target) } : null })
-      .filter(c => detectStreamFormat(c.url, c.type) !== "embed");
-    if (!candidates.length) throw new Error(
-      (streams || []).length ? "sem_fonte_tocavel" : "sem_fonte_episodio");
-    ctx.currentId = target.id;
-    const episode = episodePayloadInfo(ctx, target.id);
-    const watch = { key: `${ctx.meta?.type || "series"}:${ctx.meta?.id || ""}:${target.id}`,
-      title: ctx.meta?.name || "", label: episode?.label || "",
-      poster: ctx.meta?.poster || "", type: ctx.meta?.type || "series",
-      metaId: ctx.meta?.id || "", streamId: String(target.id),
-      altIds: target.altIds || [String(target.id)],
-      manifestUrl: ctx.manifestUrl || "" };
-    currentNativeWatch = watch;
+    currentNativeWatch = r.watch;
     pendingNativePlay = {
-      box: document.querySelector("#addon-player-body"),
-      candidates, meta: { ...ctx.meta, type: "series" }, episode, watch,
-      adult: false, moreStreams: null, retries: 0,
-      langOpts: { anime: isAnimeMeta(ctx.meta),
-        episode: target.season ? { season: target.season,
-          episode: target.episode,
-          absolute: absoluteEpisodes(target.altIds || [target.id], target) }
-          : null } };
-    const payload = buildAddonNativePayload(candidates, ctx.meta, episode, watch);
+      box: document.querySelector(r.adult
+        ? "#adult-player-body" : "#addon-player-body"),
+      candidates: r.candidates, meta: { ...r.ctx.meta, type: "series" },
+      episode: r.episode, watch: r.watch,
+      adult: r.adult, moreStreams: null, retries: 0,
+      langOpts: r.langOpts };
+    const payload = buildAddonNativePayload(r.candidates, r.ctx.meta,
+      r.episode, r.watch);
     if (bridge?.deliverEpisode) bridge.deliverEpisode(JSON.stringify(payload));
     else bridge?.play(JSON.stringify(payload));
-    // Pre-busca o seguinte: avancar de novo nao espera o addon.
-    const after = ctx.videos[ctx.videos.indexOf(target) + 1];
-    if (after && epPlayable(after)) ctx.fetchStreams(after.id).catch(() => {});
   } catch (e) {
     if (mySeq !== nativeEpisodeSeq) return;
     bridge?.episodeError?.(JSON.stringify(
@@ -6801,7 +6814,10 @@ function playStreamCandidates(box, streams,
         || stream.title || stream.name, "Transmissão"))}${streamAudioInfo(stream.title || stream.name)
         ? " · " + streamAudioInfo(stream.title || stream.name) : ""}</p>
       ${streamLoadingHTML(meta, stream.title || stream.name)}
-      <button class="outline small fs-toggle" data-stream-fs aria-label="Tela cheia / diminuir tela" style="display:block;margin-left:auto">⛶ Tela cheia</button>`;
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+      ${episode?.has_next ? `<button class="outline small" data-next-episode
+        aria-label="Próximo episódio${episode.next_label ? ": " + esc(episode.next_label) : ""}">⏭ Próximo episódio</button>` : ""}
+      <button class="outline small fs-toggle" data-stream-fs aria-label="Tela cheia / diminuir tela">⛶ Tela cheia</button></div>`;
     const v = box.querySelector("video");
     // Legenda externa PT do addon ligada por padrao: fonte de
     // reserva em ingles/espanhol toca legendada em portugues
@@ -6821,6 +6837,22 @@ function playStreamCandidates(box, streams,
     if (!isEmbed) mountSeekBar(v); // embed: controles do fornecedor
     const status = box.querySelector("[data-stream-status]");
     bindStreamLoadingLogo(box, meta);
+    const nextEpBtn = box.querySelector("[data-next-episode]");
+    if (nextEpBtn) nextEpBtn.onclick = async () => {
+      nextEpBtn.disabled = true;
+      nextEpBtn.textContent = "⏭ Buscando próximo episódio…";
+      try {
+        const r = await resolveEpisodeDirection("next");
+        destroyUniversalEngine();
+        playStreamCandidates(box, r.streams,
+          { onPlaying, meta: { ...r.ctx.meta, type: "series" },
+            episode: r.episode, watch: r.watch, adult: r.adult });
+      } catch {
+        nextEpBtn.disabled = false;
+        nextEpBtn.textContent = "⏭ Próximo episódio";
+        toast("Não achei fonte tocável do próximo episódio agora.");
+      }
+    };
     const fsBtn = box.querySelector("[data-stream-fs]");
     const syncFsBtn = () => { if (!fsBtn.isConnected) return; const on = document.fullscreenElement === box;
       fsBtn.textContent = on ? "⤢ Diminuir tela" : "⛶ Tela cheia";
@@ -8707,6 +8739,7 @@ const ADULT_ROUTES = ["adulto", "tv", "canais", "favoritos", "area-cliente"];
 function lockAdult(silent) {
   const token = adultToken; adultToken = null; adultRails = [];
   deliveryCache.clear(); // URL adulta em cache nao sobrevive ao bloqueio
+  if (nativeEpisodeContext?.adult) nativeEpisodeContext = null;
   clearTimeout(adultIdleTimer); adultIdleTimer = null;
   if (token && user) fn("area-adulta", { action: "lock", session_token: token }).catch(() => {});
   if (!silent && ADULT_ROUTES.includes(route())) render();
@@ -9211,6 +9244,35 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
           try { v.pause(); v.removeAttribute("src"); v.load(); } catch {} });
         $("#adult-player-body").innerHTML = "";
         cinePlayer.hidden = true; };
+      // Fonte do episodio/titulo +18, reutilizavel pelo botao
+      // Proximo episodio (dono 31/12 18:52): sessao PIN revalidada
+      // no servidor a CADA busca, addon da lista geral ou do servidor.
+      const fetchAdultStreams = async (streamId) => {
+        if (addonId.startsWith("config:")) {
+          await fn("area-adulta", { action: "heartbeat",
+            session_token: adultToken });
+          const a = (await loadAddons()).find(x =>
+            x.manifestUrl === addonId.slice("config:".length) &&
+            x.enabled && x.rightsConfirmed);
+          if (!a) throw new Error("addon_not_authorized");
+          const data = await addonFetch(a,
+            `/stream/${type}/${encodeURIComponent(streamId)}.json`,
+            null, 8000);
+          const streams = (data.streams || [])
+            .filter(st => /^https:\/\//.test(String(st.url ?? "")) &&
+              !st.drm && !st.infoHash)
+            .slice(0, 20)
+            .map(st => ({ url: st.url, title: st.title || st.name || a.name,
+              subtitles: st.subtitles || [],
+              behaviorHints: st.behaviorHints ?? null }));
+          if (!streams.length) throw new Error("no_authorized_stream");
+          return streams;
+        }
+        const s = await fn("area-adulta", { action: "stream",
+          session_token: adultToken, addon_id: addonId, type,
+          meta_id: streamId });
+        return s.streams || [{ url: s.url, title: s.title }];
+      };
       document.querySelectorAll("[data-adult-stream]").forEach(btn =>
         btn.onclick = async () => {
         const slot = $("#adult-player-body");
@@ -9219,33 +9281,26 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
           "Buscando transmissão autorizada…");
         bindStreamLoadingLogo(slot, meta);
         try {
-          let s;
-          if (addonId.startsWith("config:")) {
-            // Addon adulto da lista geral: sessao +18 revalidada no
-            // servidor antes de buscar a fonte, como no catalogo.
-            await fn("area-adulta", { action: "heartbeat",
-              session_token: adultToken });
-            const a = (await loadAddons()).find(x =>
-              x.manifestUrl === addonId.slice("config:".length) &&
-              x.enabled && x.rightsConfirmed);
-            if (!a) throw new Error("addon_not_authorized");
-            const data = await addonFetch(a,
-              `/stream/${type}/${encodeURIComponent(btn.dataset.adultStream)}.json`,
-              null, 8000);
-            const streams = (data.streams || [])
-              .filter(st => /^https:\/\//.test(String(st.url ?? "")) &&
-                !st.drm && !st.infoHash)
-              .slice(0, 20)
-              .map(st => ({ url: st.url, title: st.title || st.name || a.name,
-                behaviorHints: st.behaviorHints ?? null }));
-            if (!streams.length) throw new Error("no_authorized_stream");
-            s = { streams };
-          } else {
-            s = await fn("area-adulta", { action: "stream", session_token: adultToken,
-              addon_id: addonId, type, meta_id: id });
-          }
-          playStreamCandidates(slot, s.streams || [{ url: s.url, title: s.title }],
-            { onPlaying: armAdultIdle, meta: { ...meta, type }, adult: true });
+          const streams = await fetchAdultStreams(btn.dataset.adultStream);
+          // Contexto de episodio igual serie/anime: sem isto o
+          // player (desktop/APK/web) nao tinha Proximo episodio no
+          // Hentai/Porn. Titulo sem episodios = sem botao.
+          nativeEpisodeContext = videos.length ? {
+            meta: { ...meta, id, type }, videos: orderedEpisodes(videos),
+            currentId: btn.dataset.adultStream,
+            fetchStreams: fetchAdultStreams, adult: true,
+            manifestUrl: addonId } : null;
+          const episode = episodePayloadInfo(nativeEpisodeContext,
+            btn.dataset.adultStream);
+          playStreamCandidates(slot, streams,
+            { onPlaying: armAdultIdle, meta: { ...meta, id, type },
+              episode, adult: true,
+              watch: { key: `adulto:${type}:${id}:${btn.dataset.adultStream}`,
+                title: meta.name || "", label: episode?.label || "",
+                poster: meta.poster || "", type, metaId: id,
+                streamId: btn.dataset.adultStream,
+                altIds: [btn.dataset.adultStream],
+                manifestUrl: addonId, adult: true } });
           armAdultIdle();
         } catch { slot.innerHTML = "<p class='muted cine-player-msg'>Transmissão autorizada indisponível agora.</p>"; }
       });
