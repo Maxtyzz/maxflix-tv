@@ -1,5 +1,5 @@
 "use strict";
-/* MAXFLIX TV SPA — rotas hash, demo própria 60s, player, catálogo, checkout MP.
+/* MAXFLIX TV SPA — rotas hash, player, catálogo, checkout MP.
    Backend: Supabase (Auth/RLS/Edge Functions). Preço travado no servidor. */
 const cfg = window.MAXFLIX_CONFIG || {};
 const supa = window.supabase?.createClient
@@ -179,7 +179,7 @@ if (typeof window !== "undefined") {
   idle(preloadPlayerLib, { timeout: 4000 });
   const intent = (e) => {
     if (e.target?.closest?.("[data-addon-stream],[data-cat-id],"
-        + ".tv-row,.episode-row,.cine-btn,[data-channel-demo]"))
+        + ".tv-row,.episode-row,.cine-btn"))
       preloadPlayerLib();
   };
   document.addEventListener("pointerover", intent, { passive: true });
@@ -1013,7 +1013,9 @@ function syncTrialButtons() {
   });
 }
 
-/* ---------- demo própria (conteúdo gerado, sem canal de terceiros) ---------- */
+/* Canais públicos do teste grátis de 1h (demonstração de 60s
+   removida a pedido do dono em 31/12 16:34; fora da guia e da
+   tela inicial, só aparecem na página do teste). */
 const DEMOS = [
   { id: "demo-cultura", name: "Cultura Fast", cat: "Cultura e educação", hue: 348, label: "C",
     logo: "https://i.ibb.co/HDv0ZPZ1/quadrada-3-pequeno-1723832301.png",
@@ -1075,122 +1077,6 @@ function drawDemoScene(ctx, w, h, demo, t) {
   ctx.fillText(demo.label, cx, cy + h * .04);
   ctx.font = `700 ${Math.round(h * .045)}px Inter, sans-serif`; ctx.globalAlpha = .9;
   ctx.fillText("Demonstração MAXFLIX TV", cx, cy + h * .15); ctx.globalAlpha = 1;
-}
-function openDemo(demo) {
-  stopDemo(); window.scrollTo(0, 0); const appEl = $("#app"); if (appEl) appEl.scrollTop = 0;
-  const demoSeconds = Math.min(3600, Math.max(10, Number(demo.seconds) || DEMO_SECONDS));
-  const used = !demoUnlimited() && demoUsed(demo.id);
-  $("#app").innerHTML = `<section class="page wrap section">
-    <p><a href="#/canais" class="muted">← Voltar aos canais</a></p>
-    <div class="player-wrap${used ? " demo-ended" : ""}" id="player-wrap">
-      <video controlsList="nodownload" oncontextmenu="return false" id="demo-video" playsinline muted></video>
-      <div class="player-top"><span class="live-tag">AO VIVO</span><span>${esc(demo.name)}</span>
-        <span class="quality">HD</span></div>
-      <div class="demo-count" id="demo-count" hidden>${demoSeconds}s restantes</div>
-      <div class="demo-warn" id="demo-warn" hidden>Continue assistindo com a MAXFLIX TV.</div>
-      <div class="demo-loading" id="demo-loading" hidden>Carregando…</div>
-      <div class="player-state" id="player-state">${used
-        ? convertHTML("Seu teste deste canal já foi usado.")
-        : `<div>
-           <h2>${esc(demo.name)}</h2><p class="muted">${esc(demo.cat)}</p>
-           <button class="btn" id="demo-start">▶ Assistir agora</button></div>`}</div>
-      <div class="player-bar">
-        <button id="p-play" aria-label="Play/Pause">▶</button>
-        <button id="p-mute" aria-label="Volume">🔊</button>
-        <input type="range" id="p-vol" min="0" max="100" value="80" aria-label="Volume">
-        <span class="muted" style="font-size:13px">${esc(demo.name)}</span>
-        <button id="p-full" aria-label="Tela cheia" style="margin-left:auto">⛶</button>
-      </div>
-    </div>
-    <p class="fine" style="margin-top:14px">${esc(demo.note || "Canal público gratuito das listas abertas IPTV-ORG Brasil / CatTV, testado em HTTPS com CORS liberado. Autorização comercial de retransmissão não confirmada; canais fechados não entram na demonstração.")}</p>
-  </section>`;
-  const video = $("#demo-video");
-  let demoHls = null;
-  async function attachStream() {
-    if (video.canPlayType("application/vnd.apple.mpegurl") && !window.Hls) {
-      video.src = demo.stream; return; }
-    try { await ensureHls(); } catch { streamError(); return; }
-    if (!video.isConnected) return;
-    if (window.Hls?.isSupported()) { demoHls = new window.Hls(); demoHls.loadSource(demo.stream); demoHls.attachMedia(video);
-      demoHls.on(window.Hls.Events.ERROR, (e, d) => { if (d.fatal) streamError(); }); }
-    else if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = demo.stream;
-    else streamError();
-  }
-  function streamError() {
-    if (playing) return;
-    hideLoading();
-    stateEl.hidden = false;
-    stateEl.innerHTML = `<div><h2>Canal indisponível agora</h2>
-      <p class="muted">A transmissão pública deste canal não respondeu. Tente outro canal demonstrativo ou conheça os planos.</p>
-      <a class="btn" href="#/canais">Ver canais</a> <a class="outline" href="#/planos">Ver planos</a></div>`;
-  }
-  let playing = false, startedAt = 0, elapsedBefore = 0, remaining = demoSeconds;
-  const countEl = $("#demo-count"), warnEl = $("#demo-warn"), stateEl = $("#player-state");
-  const loadingEl = $("#demo-loading");
-  let loadingTimer = null;
-  // Sem spinner sobre o vídeo: aviso discreto no canto, só se demorar/travar.
-  function showLoadingSoon() {
-    clearTimeout(loadingTimer);
-    // só aparece se passar de 2,5s sem reproduzir (início lento ou travada)
-    const t0 = video.currentTime;
-    loadingTimer = setTimeout(() => {
-      if (video.currentTime === t0 && !video.paused) loadingEl.hidden = false;
-    }, 2500);
-  }
-  function hideLoading() { clearTimeout(loadingTimer); loadingEl.hidden = true; }
-  function frame() {}
-  function finish() {
-    stopDemo(); playing = false; hideLoading();
-    safeSetLocal("maxflix_demo_" + demo.id, "used");
-    sessionStorage.setItem("maxflix_demo_" + demo.id, "used");
-    $("#player-wrap")?.classList.add("demo-ended");
-    countEl.hidden = warnEl.hidden = true;
-    video.pause(); video.removeAttribute("src"); video.load();
-    if (demoHls) { demoHls.destroy(); demoHls = null; }
-    stateEl.hidden = false; stateEl.innerHTML = convertHTML("");
-    $("#p-play").textContent = "▶";
-  }
-  function tick() {
-    if (demoUnlimited()) { countEl.hidden = true; warnEl.hidden = true; return; }
-    remaining = demoSeconds - Math.floor(elapsedBefore + (Date.now() - startedAt) / 1000);
-    countEl.textContent = Math.max(0, remaining) + "s restantes";
-    warnEl.hidden = remaining > 10 || remaining <= 0;
-    if (remaining <= 0) finish();
-  }
-  function play() {
-    if (!demoUnlimited() && demoUsed(demo.id)) return;
-    stateEl.hidden = true; // overlay some já no clique, vídeo carrega limpo atrás
-    showLoadingSoon();
-    video.muted = $("#p-vol").value == 0;
-    Promise.resolve(!video.src && !demoHls ? attachStream() : null)
-      .then(() => video.play()).catch(streamError);
-  }
-  video.addEventListener("playing", () => {
-    hideLoading(); stateEl.hidden = true;
-    if (playing) return;
-    countEl.hidden = demoUnlimited(); playing = true;
-    startedAt = Date.now(); $("#p-play").textContent = "⏸";
-    clearInterval(demoTimer); demoTimer = setInterval(tick, 250); tick();
-  });
-  video.addEventListener("waiting", () => { if (playing) showLoadingSoon(); });
-  video.addEventListener("canplay", hideLoading);
-  function pause() {
-    if (!playing) return;
-    elapsedBefore += (Date.now() - startedAt) / 1000; playing = false;
-    stopDemo(); hideLoading(); video.pause(); $("#p-play").textContent = "▶";
-  }
-  const startBtn = $("#demo-start");
-  if (startBtn) startBtn.onclick = () => {
-    play(); // contador só começa no evento playing, quando reproduz de verdade
-  };
-  $("#p-play").onclick = () => playing ? pause() : play();
-  $("#p-mute").onclick = (e) => { const v = $("#p-vol"); v.value = v.value > 0 ? 0 : 80;
-    e.target.textContent = v.value > 0 ? "🔊" : "🔇"; };
-  $("#p-full").onclick = () => { const w = $("#player-wrap");
-    document.fullscreenElement ? document.exitFullscreen() : w.requestFullscreen?.(); };
-  document.addEventListener("fullscreenchange", () => { const b = $("#p-full");
-    if (b) { b.textContent = document.fullscreenElement ? "⤢" : "⛶";
-      b.title = document.fullscreenElement ? "Diminuir tela" : "Tela cheia"; } });
 }
 function convertHTML(note) {
   return `<div class="convert"><div class="lock-big">🔒</div>
@@ -3061,8 +2947,7 @@ function channelCard(i) {
       ${locked
         ? `<button class="btn small" data-locked="1">🔒 Assinar para assistir</button>`
         : `<button class="btn small" data-cat-id="${esc(i.id)}">▶ Assistir</button>`}
-      ${i.demo_enabled && locked
-        ? `<button class="outline small" data-channel-demo="${esc(i.id)}">Demo ${i.demo_seconds}s grátis</button>` : ""}
+      ${locked ? `<a class="outline small" href="#/teste">Teste grátis 1h</a>` : ""}
     </div></article>`;
 }
 /* ---------- TV ao vivo: guia de canais ao lado do player ----------
@@ -3124,7 +3009,7 @@ const tvLogoHTML = (e, cls) => `<span class="${cls}"><span>${esc(((e.display_nam
           <video controlsList="nodownload" oncontextmenu="return false" id="channel-video" playsinline preload="metadata"></video>
           <div class="player-top"><span class="live-tag">AO VIVO</span>
             <span id="channel-now">Escolha um canal</span>
-            <span class="quality" id="tv-quality">${isSub ? "Sua lista" : "Conhecer grátis"}</span></div>
+            <span class="quality" id="tv-quality">${isSub ? "Sua lista" : "Grade de canais"}</span></div>
           <div class="demo-count" id="tv-demo-count" hidden></div>
           <div class="tv-state" id="tv-state"></div>
           <div class="tv-info" id="tv-info" hidden>
@@ -3146,7 +3031,7 @@ const tvLogoHTML = (e, cls) => `<span class="${cls}"><span>${esc(((e.display_nam
         </div>
         <p class="fine tv-note">${isSub
           ? "Sua lista autorizada, liberada pela sua assinatura. Escolha um canal na guia ao lado e assista aqui mesmo."
-          : "Veja a grade com logos, categorias e programação. Canais com cadeado são exclusivos para assinantes; a demonstração é grátis."}
+          : "Veja a grade com logos, categorias e programação. Canais com cadeado são exclusivos para assinantes; o teste grátis é de 1 hora."}
           A transmissão só é liberada para assinante ativo após pagamento confirmado, permissão individual ou canal grátis.</p>
       </main>
     </div>
@@ -3193,23 +3078,6 @@ async function playChannelInline(id) {
   };
   setTimeout(go, 500);
 }
-async function openChannelDemo(item) {
-  // Demo controlada no servidor (uma por aparelho/canal, tempo do canal).
-  let fp = localStorage.getItem("maxflix_device_fp");
-  if (!fp) { fp = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
-    safeSetLocal("maxflix_device_fp", fp); }
-  try {
-    const r = await fn("demo-material", { material_id: item.id, fingerprint: fp });
-    openDemo({ id: "canal-" + item.id, name: r.name || item.name,
-      cat: item.category, hue: 348, label: (item.name || "C")[0],
-      logo: item.logo_url || "", stream: r.url, seconds: r.seconds,
-      note: "Demonstração autorizada deste canal." });
-  } catch (e) {
-    toast(/demo_used|409/.test(e.message)
-      ? "Sua demonstração deste canal já foi usada."
-      : "Demonstração indisponível agora. Conheça os planos.");
-  }
-}
 function mountCatalog(kind) {
   const clientArea = kind === "Área do Cliente";
   if (clientArea) window.__maxflixClientNativeReturned = false;
@@ -3224,17 +3092,10 @@ function mountCatalog(kind) {
   const toggleGuide = () =>
     setGuideHidden(!$("#tv-layout")?.classList.contains("guide-hidden"));
   const favorites = tvFavorites();
-  const demoEntries = demoChannels.map((d) => ({
-    uid: "demo:" + d.id, demo: true, kind: "channel", id: d.id, name: d.name, display_name: d.name,
-    category: "Demonstração", group_name: d.cat, logo_url: d.logo || "",
-    accessible: true, availability: "online", demo_enabled: true,
-    demo_seconds: DEMO_SECONDS, epg: [], stream: d.stream, raw: d }));
-  let entries = clientArea ? [] : [...demoEntries];
-  // Demo tambem mostra o programa atual na linha (dono 31/12 14:57:
-  // sem "Liberado para conhecer"); EPG casa pelo nome do canal.
-  if (!clientArea) attachEpg(demoEntries).then(() => {
-    if (!grid.isConnected) return; draw();
-    if (current?.demo) updateInfo(current); }).catch(() => {});
+  // Dono 31/12 16:34: demonstrativo fora da guia de vez, inclusive
+  // enquanto sincroniza e na tela inicial (TV). Sem demonstracao
+  // de 60s: so o teste gratis de 1 hora, na pagina do teste.
+  let entries = [];
   let catalogItems = [], loadFailed = false, loaded = false;
   let guide = clientArea ? "Todos" : (pendingTvGuide || "Todos"),
     query = normTv(pendingSearch);
@@ -3253,9 +3114,7 @@ function mountCatalog(kind) {
     (adultToken || !e.adult) && channelKidsOk(e));
   const guides = () => clientArea ? ["Todos", "Favoritos"]
     : ["Todos", "Favoritos",
-    // Sem demonstrativo na guia, sem o chip "Conhecer gratis" vazio.
-    ...(entries.some((e) => e.demo) ? ["Conhecer grátis"] : []),
-    ...new Set(visibleEntries().filter((e) => !e.demo)
+    ...new Set(visibleEntries()
       .map((e) => e.category).filter(Boolean)),
     ...(!kidsActive() && entries.some((e) => e.adult) ? [ADULT_GUIDE] : [])];
   const entryOf = (uid) => entries.find((e) => e.uid === uid);
@@ -3286,7 +3145,6 @@ function mountCatalog(kind) {
     $("#tv-guide-label").textContent =
       guide === ADULT_GUIDE ? "🔞 ADULTOS +18 — COM SENHA"
       : guide === "Favoritos" ? "MEUS FAVORITOS"
-      : guide === "Conhecer grátis" ? "CONHECER GRÁTIS"
       : guide === "Todos" ? (clientArea ? "ÁREA DO CLIENTE" : "MINHAS LISTAS")
       : guide.toUpperCase();
     document.querySelectorAll("[data-tv-guide]").forEach((ch) =>
@@ -3296,8 +3154,6 @@ function mountCatalog(kind) {
   function rowSub(e) {
     const now = epgNowNext(e)[0];
     if (now) return "Agora: " + now.title;
-    if (e.demo) return !demoUnlimited() && demoUsed(e.id)
-      ? "Teste já usado" : (e.group_name || e.category || "Canal ao vivo");
     if (channelLocked(e)) return "🔒 Assinante";
     return e.category +
       ((e.source_count || 1) > 1 ? ` · ${e.source_count} fontes` : "");
@@ -3324,7 +3180,7 @@ function mountCatalog(kind) {
       (guide === "Todos" ? !e.adult
         : guide === ADULT_GUIDE ? e.adult
         : guide === "Favoritos" ? isFav(e)
-        : guide === "Conhecer grátis" ? e.demo : e.category === guide) &&
+        : e.category === guide) &&
       (!query || e._search.includes(query) || String(e.number) === query));
     setTvCount(filtered.length,
       filtered.length === base.length ? "" : "/ " + base.length);
@@ -3398,13 +3254,10 @@ function mountCatalog(kind) {
     const info = $("#tv-info"); if (info) info.hidden = !!html || !current;
     const play = s.querySelector("[data-tv-play]");
     if (play) play.onclick = () => current && playEntry(current);
-    const demoBtn = s.querySelector("[data-tv-demo-cat]");
-    if (demoBtn) demoBtn.onclick = () => current && openChannelDemo(current.raw);
   }
   function updateInfo(e) {
     $("#channel-now").textContent = e.display_name || e.name;
     $("#tv-quality").textContent = clientArea ? "720p"
-      : e.demo ? "Conhecer grátis"
       : tvQuality(e.name) || e.category || "Ao vivo";
     $("#tv-info").hidden = false;
     $("#tv-info-logo").innerHTML = tvLogoHTML(e, "tv-info-logo");
@@ -3424,19 +3277,14 @@ function mountCatalog(kind) {
     $("#tv-play").textContent = "▶";
   }
   function idleState(e) {
-    if (e.demo && !demoUnlimited() && demoUsed(e.id))
-      return `<div>${convertHTML("Seu teste deste canal já foi usado.")}</div>`;
-    if (!e.demo && channelLocked(e))
+    if (channelLocked(e))
       return `<div class="tv-locked"><div class="lock-big">🔒</div>
         <h3>${esc(e.display_name || e.name)}</h3>
         <p class="muted">Canal exclusivo para assinantes. Assine e ele libera sozinho, sem mandar nada.</p>
         <p><a class="btn" href="#/planos">🔒 Assinar para assistir</a>
-        ${e.demo_enabled
-          ? `<button class="outline" data-tv-demo-cat="1">Conhecer grátis</button>` : ""}</p></div>`;
+        <a class="outline" href="#/teste">Teste grátis 1h</a></p></div>`;
     return `<div><h3>${esc(e.display_name || e.name)}</h3>
-      <p class="muted">${e.demo
-        ? esc(epgLine(e) || e.group_name || "Canal ao vivo")
-        : esc(e.category || "Canal ao vivo")}</p>
+      <p class="muted">${esc(e.category || "Canal ao vivo")}</p>
       <button class="btn" data-tv-play="1">▶ Assistir</button></div>`;
   }
   function select(e, play) {
@@ -3476,14 +3324,7 @@ function mountCatalog(kind) {
     if (current?.uid !== e.uid) { select(e, false); }
     const mySeq = ++seq;
     updateInfo(e);
-    if (e.demo && !demoUnlimited() && demoUsed(e.id)) {
-      stopPlayback();
-      if (nativeListOnly()) openModal(convertHTML(
-        "Sua demonstração deste canal já foi usada."));
-      else showState(idleState(e));
-      return;
-    }
-    if (!e.demo && channelLocked(e)) {
+    if (channelLocked(e)) {
       stopPlayback();
       if (nativeListOnly()) {
         // Sem preview acima da lista, a oferta abre em modal.
@@ -3492,11 +3333,7 @@ function mountCatalog(kind) {
           <p class="muted">Canal exclusivo para assinantes. Assine e ele
           libera sozinho, sem mandar nada.</p>
           <p><a class="btn pulse-btn" href="#/planos">🔒 Assinar para assistir</a>
-          ${e.demo_enabled
-            ? `<button class="outline" data-tv-demo-cat="1">Conhecer grátis</button>` : ""}</p></div>`);
-        const demoBtn = document.querySelector("[data-tv-demo-cat]");
-        if (demoBtn) demoBtn.onclick = () => {
-          $("#modal").close(); openChannelDemo(e.raw); };
+          <a class="outline" href="#/teste">Teste grátis 1h</a></p></div>`);
       } else showState(idleState(e));
       toast("Canal exclusivo para assinantes."); return;
     }
@@ -3504,28 +3341,7 @@ function mountCatalog(kind) {
     video.muted = $("#tv-vol").value == 0;
     video.volume = $("#tv-vol").value / 100;
     try {
-      if (e.demo && nativePlayer()) {
-        // Demonstracao tambem abre no player nativo (sem preview na
-        // lista do celular); o limite vai no payload (max_seconds).
-        nativePlayer().play(JSON.stringify({
-          title: e.display_name || e.name, live: true, current_id: "",
-          max_seconds: demoUnlimited() ? 0 : DEMO_SECONDS,
-          sources: [{ original_url: e.stream, url: e.stream,
-            proxy_url: "", type: "hls", proxied: false }],
-          channels: [],
-          info: { number: e.number || 0, category: e.category || "",
-            logo_url: e.logo_url || "", program: "", program_time: "",
-            program_next: "", source_count: 1 } }));
-        if (!demoUnlimited()) setTimeout(() => {
-          safeSetLocal("maxflix_demo_" + e.id, "used");
-          sessionStorage.setItem("maxflix_demo_" + e.id, "used");
-          if (grid.isConnected) draw();
-        }, DEMO_SECONDS * 1000);
-        return;
-      }
-      if (e.demo) {
-        await attachPlayer(video, e.stream, "hls");
-      } else {
+
         // Fontes vinculadas: se uma não pegar (ou cair tocando), troca
         // sozinho para a próxima que funciona, sem fazer nada.
         const r = await playSources(video, clientArea
@@ -3544,11 +3360,9 @@ function mountCatalog(kind) {
         currentSourceId = r.source.id;
         updateSourceBtn(e, r.index, r.total);
         if (r.name) $("#channel-now").textContent = r.name;
-      }
       if (mySeq !== seq) return;
       showState("");
       $("#tv-play").textContent = activeEmbed || !video.paused ? "⏸" : "▶";
-      if (e.demo && !demoUnlimited()) startDemoTimer(e, mySeq);
     } catch (err) {
       if (mySeq !== seq) return;
       if (/adult_locked/.test(err?.message || "")) {
@@ -3561,25 +3375,6 @@ function mountCatalog(kind) {
           : "Este canal não respondeu."} Tente de novo ou escolha outro na guia ao lado.</p>
         <button class="btn" data-tv-play="1">Tentar de novo</button></div>`);
     }
-  }
-  function startDemoTimer(e, mySeq) {
-    const count = $("#tv-demo-count");
-    let startedAt = 0, elapsed = 0;
-    const tick = () => {
-      if (mySeq !== seq || !$("#channel-video")) { stopDemo(); return; }
-      if (video.paused) { if (startedAt) { elapsed += (Date.now() - startedAt) / 1000; startedAt = 0; } }
-      else if (!startedAt) startedAt = Date.now();
-      const remaining = DEMO_SECONDS - Math.floor(elapsed +
-        (startedAt ? (Date.now() - startedAt) / 1000 : 0));
-      count.hidden = false;
-      count.textContent = Math.max(0, remaining) + "s restantes";
-      if (remaining <= 0) {
-        safeSetLocal("maxflix_demo_" + e.id, "used");
-        sessionStorage.setItem("maxflix_demo_" + e.id, "used");
-        stopPlayback(); draw(); showState(idleState(e));
-      }
-    };
-    stopDemo(); demoTimer = setInterval(tick, 250); tick();
   }
   function step(dir) {
     if (!filtered.length) return;
@@ -3807,9 +3602,9 @@ function mountCatalog(kind) {
     });
     if (current) updateInfo(current);
   }, 60000);
-  select(filtered[0] || (clientArea ? null : demoEntries[0]), false);
-  // Enquanto a grade não chega, a guia mostra só a demonstração —
-  // avisar que está carregando p/ não parecer que os canais sumiram.
+  if (filtered[0]) select(filtered[0], false);
+  // Enquanto a grade não chega, a guia fica vazia sincronizando —
+  // sem canal demonstrativo segurando a tela (dono 31/12 16:34).
   { const n = $("#tv-load-note");
     if (n && !channelCatalog?.length) { n.hidden = false;
       n.innerHTML = '<span class="tv-sync"><span class="tv-spinner" aria-hidden="true"></span>Sincronizando canais… a lista completa já aparece.</span>'; } }
@@ -3818,11 +3613,7 @@ function mountCatalog(kind) {
     catch { catalogItems = []; loadFailed = true; }
     if (!$("#cat-grid")) return; // trocou de guia enquanto carregava
     loaded = true;
-    // Dono 31/12 15:45: sincronizou a grade real, o canal
-    // demonstrativo sai da guia (ele so segura a tela enquanto
-    // sincroniza, ou se a grade falhar/vier vazia).
-    const syncedReal = !loadFailed && catalogItems.length > 0;
-    entries = [...(clientArea || syncedReal ? [] : demoEntries), ...catalogItems.map((i) => ({
+    entries = catalogItems.map((i) => ({
       uid: "cat:" + i.id, demo: false, id: i.id, name: i.name,
       display_name: i.display_name || cleanDisplayName(i.name),
       category: i.category, group_name: i.group_name, provider: i.provider,
@@ -3830,11 +3621,11 @@ function mountCatalog(kind) {
       logo_url: i.logo_url || "", accessible: !!i.accessible,
       availability: i.availability, demo_enabled: !!i.demo_enabled,
       demo_seconds: i.demo_seconds, epg: i.epg || [],
-      sources: i.sources || [i], source_count: i.source_count || 1, raw: i }))];
+      sources: i.sources || [i], source_count: i.source_count || 1, raw: i }));
     const note = $("#tv-load-note");
     if (loadFailed) {
       note.hidden = false;
-      note.innerHTML = `A grade demorou para carregar; a demonstração ao lado já funciona.
+      note.innerHTML = `A grade demorou para carregar.
         <button class="text-btn" id="tv-retry">Tentar de novo</button>`;
       $("#tv-retry").onclick = () => { catalog = []; channelCatalog = null; render(); };
     } else if (!catalogItems.length) {
@@ -3852,12 +3643,9 @@ function mountCatalog(kind) {
     } else note.hidden = true;
     drawGuides(); draw();
     if (clientArea) startClientAuto();
-    // Preview estava num demonstrativo que saiu da guia: passa pro
-    // primeiro canal real, sem dar play sozinho e sem interromper
-    // quem ja estava assistindo a demonstracao.
-    else if (syncedReal && current?.demo && (video.paused || video.ended))
-      select(filtered[0] || visibleEntries()[0], false);
-    else if (query && filtered.length && current?.demo) select(filtered[0], false);
+    else if (!current && filtered[0]) select(filtered[0], false);
+    else if (query && filtered.length && current &&
+      !filtered.some((e) => e.uid === current.uid)) select(filtered[0], false);
     else if (current) updateInfo(current);
   })();
 }
@@ -7714,7 +7502,6 @@ function adminPanelHTML() {
       <button class="btn" data-admin-tab="m3u">📺 Colocar lista M3U</button>
       <button class="btn" data-admin-tab="canais">📡 Canais premium</button>
       <button class="btn" data-admin-tab="addon">🧩 Adicionar addon</button>
-      <button class="btn" data-admin-tab="demo">▶ Configurar demo</button>
       <button class="btn" data-admin-tab="tmdb">🎬 Metadados TMDB</button>
       <button class="btn" data-admin-tab="financeiro">💰 Financeiro</button>
       <button class="btn" data-admin-tab="testes">⏱ Testes gratuitos</button>
@@ -7763,21 +7550,6 @@ function adminPanelHTML() {
       <div id="addon-list"><p class="muted">Carregando addons…</p></div>
     </div>
 
-    <div class="admin-tab" id="admin-tab-demo" hidden>
-      <h4>Configurar demonstração gratuita</h4>
-      <p class="muted">Selecione os canais da demonstração e o tempo. Use somente transmissões devidamente autorizadas. Assinante ativo assiste sem limite.</p>
-      <form id="demo-config-form">
-      <label>Tempo de demonstração (segundos)<input name="seconds" type="number" min="10" max="3600" value="${DEMO_SECONDS}" required></label>
-      ${DEMOS.map(d=>`<label class="check"><input type="checkbox" name="demo-ch" value="${esc(d.id)}" ${demoChannels.some(x=>x.id===d.id)?"checked":""}> ${esc(d.name)} · ${esc(d.cat)}</label>`).join("")}
-      <label>Canal autorizado extra — nome<input name="extra_name" maxlength="80" placeholder="Opcional"></label>
-      <label>Categoria<input name="extra_cat" maxlength="60" placeholder="Ex.: Documentários"></label>
-      <label>URL da transmissão HTTPS autorizada<input name="extra_stream" type="url" placeholder="https://.../playlist.m3u8"></label>
-      <label>Logo (URL HTTPS, opcional)<input name="extra_logo" type="url"></label>
-      <label class="check"><input type="checkbox" name="extra_rights"> Confirmo autorização para demonstração pública deste canal extra</label>
-      <button class="btn" style="margin-top:14px">Salvar demonstração</button></form>
-    </div>
-
-
     <div class="admin-tab" id="admin-tab-financeiro" hidden>
       <h4>Painel financeiro</h4>
       <p class="muted">Indicadores reais do Mercado Pago: assinantes, receita bruta, taxas, líquido, vendas por plano e comissões. Cobrança real só após sandbox validado e aprovação.</p>
@@ -7801,7 +7573,7 @@ function adminPanelHTML() {
 
     <div class="admin-tab" id="admin-tab-testes" hidden>
       <h4>Testes gratuitos</h4>
-      <p class="muted">Teste de 1 hora por conta (separado da demonstração de 60 segundos). Contador começa na primeira reprodução; só canais demonstrativos autorizados.</p>
+      <p class="muted">Teste de 1 hora por conta. Contador começa na primeira reprodução; só canais autorizados.</p>
       <form id="trial-config-form">
         <label>Duração do teste<select name="minutes">
           <option value="30">30 minutos</option>
@@ -8205,32 +7977,6 @@ async function mountCliente() {
   if (tc) tc.onclick = () => { localStorage.removeItem("maxflix_tmdb_key");
     localStorage.removeItem("maxflix_tmdb_license"); tmdbLive = { movie: null, tv: null };
     toast("Chave TMDB removida. Vitrine voltou ao cache."); render(); };
-  const dc = $("#demo-config-form");
-  if (dc) dc.onsubmit = async (e) => {
-    e.preventDefault(); const f = new FormData(dc);
-    const selected = f.getAll("demo-ch").map(id => DEMOS.find(d => d.id === id)).filter(Boolean);
-    const extraName = String(f.get("extra_name")||"").trim();
-    const extraStream = String(f.get("extra_stream")||"").trim();
-    if (extraName || extraStream) {
-      if (!extraName || !/^https:\/\//.test(extraStream) || f.get("extra_rights") !== "on")
-        return toast("Canal extra exige nome, URL HTTPS e confirmação de autorização.");
-      selected.push({ id:"demo-extra-"+Date.now(), name:extraName,
-        cat:String(f.get("extra_cat")||"Demonstração"), hue:348, label:extraName[0],
-        logo:String(f.get("extra_logo")||""), stream:extraStream });
-    }
-    // Nenhum selecionado tambem salva (dono 31/12 15:45): e assim
-    // que ele tira os canais demonstrativos, sem o aviso travando.
-    const config = { seconds: Math.min(3600, Math.max(10, Number(f.get("seconds"))||60)),
-      channels: selected };
-    applyDemoConfig(config);
-    safeSetLocal("maxflix_demo_config", JSON.stringify(config));
-    const { error } = await supa.from("settings")
-      .upsert({ key:"demo_config", value:JSON.stringify(config) }, { onConflict:"key" });
-    toast(error ? "Salvo neste navegador. Para valer para todos, rode a migração demo no Supabase."
-                : selected.length ? "Demonstração salva para todos os visitantes."
-                : "Canais demonstrativos removidos para todos os visitantes.");
-    render();
-  };
   if (activeSub() || isAdmin()) mountClienteGrid();
 }
 async function mountClienteGrid() {
@@ -8557,7 +8303,7 @@ async function mountFinanceiro() {
 }
 
 
-/* ---------- teste grátis 1h (separado da demo 60s) ---------- */
+/* ---------- teste grátis 1h ---------- */
 let trialTimer = null, trialWarned = {};
 function stopTrial() { clearInterval(trialTimer); trialTimer = null; }
 const fmtCountdown = (sec) => { sec = Math.max(0, Math.floor(sec));
@@ -9944,8 +9690,6 @@ async function render() {
     a.classList.toggle("active", a.dataset.route === activeRoute));
   window.scrollTo({ top: 0 }); app.scrollTop = 0; // v116: rolagem e dentro do #app
   if (r === "inicio") { app.innerHTML = pageInicio();
-    document.querySelectorAll("[data-demo]").forEach(b =>
-      b.onclick = () => openDemo(demoChannels.find(d => d.id === b.dataset.demo)));
     document.querySelectorAll("[data-trial]").forEach(b => b.onclick = openTrialSignup);
     const homeApk = $("#home-apk-btn");
     if (homeApk) homeApk.onclick = () => downloadApk(homeApk);
