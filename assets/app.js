@@ -2229,6 +2229,7 @@ function nativeChannelWindow(item) {
     favorite: favs.has(i.uid) || favs.has(String(i.id)),
     current: String(i.id) === String(item?.id) }));
   out.total = all.length;
+  out.categories = [...new Set(all.map((i) => i.category).filter(Boolean))].sort();
   return out;
 }
 async function buildNativePayload(item, sources, order) {
@@ -2257,6 +2258,7 @@ async function buildNativePayload(item, sources, order) {
     live: item?.kind === "channel", sources: list,
     current_id: item?.id != null ? String(item.id) : "",
     channels: chans, channels_total: chans.total || chans.length,
+    categories: chans.categories || [],
     // Info do canto esquerdo inferior do player (numero/nome/programa):
     info: {
       number: cur.number || 0,
@@ -2300,6 +2302,18 @@ window.MaxFlixNativeChannelRequest = async (id) => {
     bridge?.channelError?.(JSON.stringify(
       { channel_id: String(id), error: String(e?.message || e) }));
   }
+};
+// Player pede os canais de uma categoria fora da janela carregada:
+// devolve pela ponte deliverChannels e ele mescla na guia aberta,
+// sem fechar nem travar o video (31/12 13:02).
+if (typeof window !== "undefined")
+window.MaxFlixNativeCategoryRequest = (cat) => {
+  const bridge = nativePlayer();
+  try {
+    const data = tvGuide?.categoryChannels?.(String(cat || ""));
+    if (data) bridge?.deliverChannels?.(JSON.stringify({
+      title: "MaxFlix TV", live: true, sources: [], ...data }));
+  } catch { /* guia ainda carregando: filtro local segue valendo */ }
 };
 // Troca automática de fonte: tenta cada fonte vinculada ao canal
 // (direto -> proxy -> próxima fonte) até uma tocar, sem o usuário
@@ -2999,9 +3013,11 @@ function mountCatalog(kind) {
     // Aba esquerda do player nativo: canais da guia/filtro atual
     // (janela de 400 em volta do que esta tocando), sem url nenhuma.
     nativeChannels: (id) => {
-      const pool = (filtered.some((e) => !e.demo && String(e.id) === String(id))
-        ? filtered : entries).filter((e) => !e.demo && e.accessible &&
-          (adultToken || !e.adult));
+      // Grade INTEIRA, nao o filtro atual da guia: com o filtro em
+      // Esportes o player so recebia Esportes e o filtro de categoria
+      // dele so tinha Todas/Esportes (bug 31/12 13:02).
+      const pool = entries.filter((e) => !e.demo && e.accessible &&
+        (adultToken || !e.adult));
       const idx = pool.findIndex((e) => String(e.id) === String(id));
       if (idx < 0) return [];
       const start = Math.max(0, Math.min(idx - 200, pool.length - 400));
@@ -3011,7 +3027,24 @@ function mountCatalog(kind) {
         logo_url: cleanLogoUrl(e.logo_url), favorite: isFav(e),
         current: String(e.id) === String(id) }));
       out.total = pool.length;
+      out.categories = [...new Set(pool.map((e) => e.category)
+        .filter(Boolean))].sort();
       return out;
+    },
+    // Canais de uma categoria p/ o player completar a guia sem fechar.
+    categoryChannels: (cat) => {
+      const pool = entries.filter((e) => !e.demo && e.accessible &&
+        (adultToken || !e.adult));
+      const inCat = cat && cat !== "Todas"
+        ? pool.filter((e) => e.category === cat) : pool;
+      return { channels: inCat.slice(0, 400).map((e) => ({
+          id: String(e.id), name: e.display_name || e.name || "Canal",
+          number: e.number || 0, category: e.category || "",
+          logo_url: cleanLogoUrl(e.logo_url), favorite: isFav(e),
+          current: false })),
+        categories: [...new Set(pool.map((e) => e.category)
+          .filter(Boolean))].sort(),
+        channels_total: pool.length };
     },
     playCatalog: (id) => {
       const e = entries.find((x) => !x.demo && String(x.id) === String(id));
@@ -4134,7 +4167,7 @@ function trustSection() {
         <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
         simplesmente para — sem multa e sem pegadinha.</p></article>
       <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
-        <p>APK v1.3.0 para celular/TV e programa Windows v1.0.7, os dois com
+        <p>APK v1.3.0 para celular/TV e programa Windows v1.0.8, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
         <p>Dúvida ou problema de acesso? Fale no <a href="#/suporte">suporte do site</a>
@@ -4247,9 +4280,9 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.7";
+const WIN_VERSION = "1.0.8";
 const WIN_SIZE = "132,2 MB";
-const WIN_SHA256 = "b5bb08ace3f22a1ec8c43343af55f13733d9b0d6f56e0c4a76fd23ab25cc1ac2";
+const WIN_SHA256 = "b63b4f818dea9583244d6ec545d4e8b521f656a4cfb5e63125095c3da5d76807";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
