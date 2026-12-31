@@ -1037,6 +1037,10 @@ html.low-end .tv-spinner{animation:tvspin .8s linear infinite!important}
    A seta de fechar a lista fica dentro do player nativo. */
 @media(orientation:portrait) and (max-width:900px){
   .native-app .tv-stage{display:none!important}
+  /* Area do Cliente (31/12 14:47): player fica dentro da pagina,
+     visivel no celular tambem, sem abrir tela cheia. */
+  .native-app .client-area-page .tv-stage{display:block!important}
+  .native-app .client-area-page .tv-layout{display:flex;flex-direction:column}
   .native-app .tv-guide-arrow{display:none!important}
   .native-app .tv-channel-list{max-height:calc(100dvh - 430px);min-height:180px}
 }

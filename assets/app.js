@@ -2542,7 +2542,7 @@ window.MaxFlixNativeCategoryRequest = (cat) => {
 // (direto -> proxy -> próxima fonte) até uma tocar, sem o usuário
 // fazer nada. startAfterId = continuar depois da fonte que caiu;
 // wrap = botão manual de fonte volta para a primeira.
-async function playSources(video, item, { startAfterId = null, wrap = false, maxHeight = 0,
+async function playSources(video, item, { startAfterId = null, wrap = false, maxHeight = 0, inline = false,
     onAttempt = null, onSwitch = null, isCurrent = () => true } = {}) {
   const sources = orderedSources(item);
   let start = 0;
@@ -2556,7 +2556,9 @@ async function playSources(video, item, { startAfterId = null, wrap = false, max
     if (idx < sources.length) order.push(idx);
     else if (wrap) order.push(idx - sources.length);
   }
-  if (nativePlayer() && order.length) {
+  // inline (Area do Cliente 31/12 14:47): toca so dentro da area
+  // da pagina, sem abrir o player nativo em tela cheia.
+  if (!inline && nativePlayer() && order.length) {
     try { return await playNativeSources(item, sources, order); }
     catch (e) { if (!/embed_only/.test(e?.message || "")) throw e;
       /* so embed oficial: toca em iframe aqui mesmo (WebView) */ }
@@ -2751,7 +2753,7 @@ const tvLogoHTML = (e, cls) => `<span class="${cls}"><span>${esc(((e.display_nam
     tvGuide = null;
     const clientArea = kind === "Área do Cliente";
     const isSub = activeSub() || isAdmin();
-  return `<section class="page tv-page">
+  return `<section class="page tv-page${clientArea ? " client-area-page" : ""}">
     <div class="tv-layout" id="tv-layout">
       <aside class="tv-guide" id="tv-guide" aria-label="${clientArea ? "Área do Cliente" : "Guia de canais"}">
         <button class="tv-guide-arrow tv-guide-close" id="tv-guide-close" type="button"
@@ -2797,7 +2799,7 @@ const tvLogoHTML = (e, cls) => `<span class="${cls}"><span>${esc(((e.display_nam
             <input type="range" id="tv-vol" min="0" max="100" value="80"></label>
           <button id="tv-source" aria-label="Trocar fonte do canal"
             title="Trocar fonte (troca sozinho se uma cair)" hidden>⇄ Fonte 1/1</button>
-          <button id="tv-full" aria-label="Tela cheia" style="margin-left:auto">⛶ Tela cheia</button>
+          ${clientArea ? "" : '<button id="tv-full" aria-label="Tela cheia" style="margin-left:auto">⛶ Tela cheia</button>'}
         </div>
         <p class="fine tv-note">${isSub
           ? "Sua lista autorizada, liberada pela sua assinatura. Escolha um canal na guia ao lado e assista aqui mesmo."
@@ -3180,7 +3182,7 @@ function mountCatalog(kind) {
         // sozinho para a próxima que funciona, sem fazer nada.
         const r = await playSources(video, clientArea
           ? { ...e.raw, max_height: 720 } : e.raw, {
-          maxHeight: clientArea ? 720 : 0,
+          maxHeight: clientArea ? 720 : 0, inline: clientArea,
           startAfterId, wrap, isCurrent: () => mySeq === seq,
           onAttempt: (idx, total) => {
             updateSourceBtn(e, idx, total);
@@ -3296,7 +3298,7 @@ function mountCatalog(kind) {
     startClientMusic();
     if (!pool.some((e) => e.uid === current?.uid))
       select(pool[0], true);
-    else if (video.paused && !nativePlayer()) playEntry(current);
+    else if (video.paused) playEntry(current);
     stopClientRotate();
     if (pool.length < 2) return;
     clientTimer = setInterval(() => {
@@ -3307,12 +3309,8 @@ function mountCatalog(kind) {
       if (list.length < 2) return;
       const i = list.findIndex((e) => e.uid === current?.uid);
       const next = list[(i + 1) % list.length];
-      // No player nativo aberto, troca dentro dele sem fechar.
-      if (nativePlayer() && window.MaxFlixNativeChannelRequest &&
-          current && !window.__maxflixClientNativeReturned) {
-        current = next; updateInfo(next);
-        window.MaxFlixNativeChannelRequest(String(next.id));
-      } else select(next, true);
+      // Alterna dentro da propria pagina (sem tela cheia).
+      select(next, true);
     }, 20000);
   }
   const maybeSelectFirst = () => {
@@ -3343,7 +3341,8 @@ function mountCatalog(kind) {
   video.onpause = () => { $("#tv-play").textContent = "▶"; };
   $("#tv-vol").oninput = (ev) => {
     video.volume = ev.target.value / 100; video.muted = ev.target.value == 0; };
-  $("#tv-full").onclick = () => {
+  const fullBtn = $("#tv-full");
+  if (fullBtn) fullBtn.onclick = () => {
     const w = $("#tv-player-wrap");
     document.fullscreenElement ? document.exitFullscreen() : w.requestFullscreen?.();
   };
