@@ -2965,10 +2965,19 @@ function mergePlatformItems(list) {
   }
   return [...byKey.values()];
 }
+/* Prazo por fonte: pagina de plataforma nao pode ficar no esqueleto
+   para sempre (print dele 30/12 22:18, Netflix carregando sem fim).
+   Cada fonte tem teto proprio; quem nao responder sai e as outras
+   mostram o que tiverem — vazio honesto em vez de carregamento eterno. */
+const platformTimeout = (promise, ms, fallback) => Promise.race([
+  Promise.resolve(promise).catch(() => fallback),
+  new Promise(r => setTimeout(() => r(fallback), ms))]);
 async function platformTitles(platform) {
-  const items = []; const usedAddons = [];
+  const empty = { items: [], usedAddons: [] };
   // 1) TMDB watch providers (BR), só com chave licenciada do admin.
-  if (tmdbKey() && tmdbLicensed()) {
+  const fromTmdb = async () => {
+    const items = [];
+    if (!tmdbKey() || !tmdbLicensed()) return { items, usedAddons: [] };
     for (const type of ["movie", "tv"]) {
       try {
         const prov = await tmdbFetch(`/watch/providers/${type}`, { watch_region: "BR" });
@@ -2987,14 +2996,20 @@ async function platformTitles(platform) {
         }
       } catch { /* segue nas outras fontes */ }
     }
-  }
+    return { items, usedAddons: [] };
+  };
   // 2) Catálogos dos addons ativados identificados como a plataforma.
-  try {
+  const fromAddons = async () => {
+    const items = []; const usedAddons = [];
     const addons = (await loadAddons()).filter(a => a.enabled && !a.searchOnly);
     await Promise.all(addons.map(async (a) => {
       try {
-        const manifest = await addonManifest(a, signal);
-        const addonIsPlatform = platformMatches(platform, a.name);
+        // Sem "signal" aqui: variavel nao existia nesta funcao e o
+        // ReferenceError matava TODOS os addons em silencio — era por
+        // isso que a tela de streaming nunca carregava titulo nenhum.
+        const manifest = await addonManifest(a);
+        const addonIsPlatform = platformMatches(platform,
+          (a.name || "") + " " + (manifest.name || "") + " " + (manifest.id || ""));
         const cats = (manifest.catalogs || []).filter(c =>
           (c.type === "movie" || c.type === "series") &&
           (addonIsPlatform || platformMatches(platform, (c.id || "") + " " + (c.name || ""))))
@@ -3016,20 +3031,30 @@ async function platformTitles(platform) {
         }
       } catch { /* addon fora do ar não trava a página */ }
     }));
-  } catch { /* sem addons, segue */ }
+    return { items, usedAddons };
+  };
   // 3) Lista autorizada do assinante: fornecedor/grupo = plataforma.
-  if (activeSub() || isAdmin()) {
-    try {
-      await ensureCatalog();
-      catalog.filter(i => (i.kind === "movie" || i.kind === "series") &&
-          platformMatches(platform, (i.provider || "") + " " + (i.group_name || "")))
-        .forEach(i => items.push({ title: i.name,
-          type: i.kind === "movie" ? "movie" : "tv", year: null, rating: null,
-          genres: i.category ? [i.category] : [], overview: "",
-          posterUrl: i.logo_url || "", popularity: 0, language: "",
-          releaseDate: "", authorized: true, catId: i.id }));
-    } catch { /* grade indisponível */ }
-  }
+  const fromCatalog = async () => {
+    const items = [];
+    if (!(activeSub() || isAdmin())) return { items, usedAddons: [] };
+    await ensureCatalog();
+    catalog.filter(i => (i.kind === "movie" || i.kind === "series") &&
+        platformMatches(platform, (i.provider || "") + " " + (i.group_name || "")))
+      .forEach(i => items.push({ title: i.name,
+        type: i.kind === "movie" ? "movie" : "tv", year: null, rating: null,
+        genres: i.category ? [i.category] : [], overview: "",
+        posterUrl: i.logo_url || "", popularity: 0, language: "",
+        releaseDate: "", authorized: true, catId: i.id }));
+    return { items, usedAddons: [] };
+  };
+  // Fontes ao mesmo tempo, cada uma com prazo: a grade inteira do
+  // assinante (milhares de itens) nao segura mais a pagina.
+  const parts = await Promise.all([
+    platformTimeout(fromTmdb(), 9000, empty),
+    platformTimeout(fromAddons(), 12000, empty),
+    platformTimeout(fromCatalog(), 12000, empty)]);
+  const items = parts.flatMap(x => x.items);
+  const usedAddons = parts.flatMap(x => x.usedAddons);
   // Título TMDB que também está na lista autorizada ganha o selo.
   const merged = mergePlatformItems(items);
   merged.forEach(i => { if (!i.authorized && authorizedItem(i)) i.authorized = true; });
@@ -3060,7 +3085,9 @@ function platformCard(i) {
 async function mountPlataforma(id) {
   const platform = platformById(id); const body = $("#plat-body");
   if (!platform || !body) return;
-  const { items, usedAddons } = await platformTitles(platform);
+  let items = [], usedAddons = [];
+  try { ({ items, usedAddons } = await platformTitles(platform)); }
+  catch { /* cai no vazio honesto abaixo, sem esqueleto eterno */ }
   if (!body.isConnected) return;
   if (!items.length) {
     body.innerHTML = `<div class="panel"><h3>Nenhum título de ${esc(platform.name)} identificado ainda</h3>
@@ -3142,7 +3169,7 @@ async function mountPlataforma(id) {
 /* ---------- páginas ---------- */
 /* ---------- página inicial moderna (v47) ----------
    Hero cinematográfico de ponta a ponta (igual Filmes/Séries aprovados),
-   trilhas em alta com capas limpas, plataformas, demonstração, benefícios,
+   trilhas em alta com capas limpas, plataformas, benefícios,
    planos e CTA final — feita para a pessoa querer assinar. Só metadado
    real da vitrine; assistir continua só na lista autorizada. */
 function pageInicio() {
@@ -3190,18 +3217,6 @@ function pageInicio() {
     </div>
     <div id="home-rails"></div>
     ${platformsSection()}
-    <div class="wrap section home-demo">
-      <div class="rail-head"><div><div class="eyebrow">Experimente antes de assinar</div>
-      <h2>Demonstração gratuita de ${DEMO_SECONDS} segundos</h2>
-      <p>Sem cadastro para começar. Canais públicos brasileiros, testados reproduzindo de verdade.</p></div>
-      <a class="rail-more" href="#/canais">Canais ao vivo →</a></div>
-      <div class="demo-grid">${demoChannels.map(d => `<article class="demo-card">
-        <div class="demo-logo" style="background:linear-gradient(140deg,hsl(${d.hue} 85% 45%),hsl(${d.hue} 85% 22%))">${d.logo ? `<img src="${esc(d.logo)}" alt="" onerror="this.remove()">` : esc(d.label)}</div>
-        <div class="demo-info"><b>${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
-        <p class="avail">● Disponível agora</p></div>
-        <button class="btn" data-demo="${d.id}" ${(!demoUnlimited() && demoUsed(d.id)) ? "disabled style='opacity:.5'" : ""}>${(!demoUnlimited() && demoUsed(d.id)) ? "Demonstração usada" : "▶ Assistir grátis"}</button>
-      </article>`).join("")}</div>
-    </div>
     <div class="wrap home-benefits">
       <article><span class="benefit-ico">▶</span><b>1 hora grátis</b>
         <p>Teste a MaxFlix TV antes de pagar qualquer plano.</p></article>
@@ -3238,7 +3253,7 @@ async function mountHome() {
   const railsEl = $("#home-rails");
   let movies = [], series = [];
   try { [movies, series] = await Promise.all([tmdbItems("movie"), tmdbItems("tv")]); }
-  catch { /* home segue com hero da marca, plataformas, demo e planos */ }
+  catch { /* home segue com hero da marca, plataformas e planos */ }
   if (route() !== "inicio" || !railsEl || !document.body.contains(railsEl)) return;
   if ((activeSub() || isAdmin()) && !catalog.length) {
     try { await ensureCatalog(); } catch { /* vitrine segue informativa */ } }
