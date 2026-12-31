@@ -1601,7 +1601,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
         chain = ["hls"];
       let idx = 0;
       const budget = fallbackUrl && !usedFallback && src !== fallbackUrl
-        ? Math.min(opts.timeoutMs || 30000, 14000)
+        ? Math.min(opts.firstTimeoutMs || opts.timeoutMs || 30000, 14000)
         : (opts.timeoutMs || 30000);
       const nextEngine = (err) => {
         if (settled) return fail(err);
@@ -1612,7 +1612,14 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
           armDeadline(budget, () => nextEngine(new Error("timeout")));
           starters[chain[idx]](src, nextEngine);
         } else if (fallbackUrl && !usedFallback && src !== fallbackUrl) {
-          usedFallback = true; loadRoute(fallbackUrl);
+          usedFallback = true;
+          // Reserva pode vir como promessa (URL do proxy assinado
+          // buscada em paralelo ao play direto): espera ela, com
+          // prazo, e so entao troca de rota.
+          Promise.resolve(fallbackUrl).then((fb) => {
+            if (settled) return;
+            if (fb && fb !== src) loadRoute(fb); else fail(err);
+          }, () => fail(err));
         } else fail(err);
       };
       armDeadline(budget, () => nextEngine(new Error("timeout")));
@@ -4329,17 +4336,17 @@ function streamCandidates(streams) {
         || /\.mpd($|\?)/i.test(url)) s += 3; // HLS/DASH/arquivo: player universal
     if (/\.(ts|flv)($|\?)/i.test(url)) s += 1; // MPEGTS.js toca, mas sem ABR
     if (/\.(mkv|avi|wmv|mpg|mpeg)($|\?)/i.test(url)) s -= 5; // codec sem suporte web
-    if (st.behaviorHints?.proxyHeaders?.request) s -= 4;
+    if (/^https:\/\//i.test(url)) s += 1;
+    if (st.behaviorHints?.proxyHeaders?.request) s -= 1; // proxy manda os headers
     if (st.behaviorHints?.notWebReady) s -= 2;
     return s;
   };
   const seen = new Set();
   return (streams || [])
-    // Com a extensao do Chrome, fonte HTTP tambem toca (ela busca
-    // direto do PC); sem ela, HTTP em site HTTPS e mixed content.
-    .filter(st => (extensionPlayer()
-        ? /^https?:\/\//.test(st.url || "")
-        : /^https:\/\//.test(st.url || "")) && !st.drm && !st.infoHash)
+    // HTTP tambem entra: no PC toca pela extensao ou pelo proxy
+    // assinado (mixed content nao barra mais), no APK direto.
+    .filter(st => /^https?:\/\//.test(st.url || "")
+        && !st.drm && !st.infoHash)
     .filter(st => !seen.has(st.url) && seen.add(st.url))
     .sort((a, b) => score(b) - score(a));
 }
@@ -4376,6 +4383,26 @@ function bindStreamLoadingLogo(root, meta) {
     else { img.hidden = true; if (letter) letter.hidden = false; }
   };
   img.src = logos[0];
+}
+/* Rota reserva do PC p/ filme/serie de addon (30/12 22:32: roda no
+   cel, nao no navegador): o APK busca direto sem CORS e com
+   Referer/UA da fonte; o navegador morre em CORS/hotlink/HTTP.
+   entregar-material emite URL de proxy assinada (admin/assinante)
+   e o stream-proxy busca igual ao APK. Cache por fonte. */
+const addonProxyCache = new Map();
+function addonProxyUrl(stream) {
+  const key = stream.url;
+  if (!addonProxyCache.has(key)) {
+    const promise = withTimeout(fn("entregar-material", {
+      addon_url: stream.url,
+      referer: stream.behaviorHints?.proxyHeaders?.request?.Referer || "",
+      user_agent: stream.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "",
+    }), 6000, "proxy_timeout").then((d) => d?.proxy_url || null)
+      .catch(() => null);
+    addonProxyCache.set(key, promise);
+    setTimeout(() => addonProxyCache.delete(key), 5 * 60 * 1000);
+  }
+  return addonProxyCache.get(key);
 }
 function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
   const candidates = streamCandidates(streams);
@@ -4425,8 +4452,8 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
     destroyUniversalEngine();
     box.innerHTML = `<div class="panel"><h3>Não deu play 😕</h3>
       <p class="muted">Tentamos ${candidates.length} fonte(s) autorizada(s) em todos
-      os motores do player (HLS, DASH, MPEG-TS e nativo) e nenhuma tocou
-      neste navegador. Pode ser fonte fora do ar, bloqueio do servidor da fonte
+      os motores do player (HLS, DASH, MPEG-TS e nativo), direto e pelo
+      servidor, e nenhuma tocou neste navegador. Pode ser fonte fora do ar, bloqueio do servidor da fonte
       ou formato incompatível. Tente de novo em alguns minutos ou escolha outro título.</p>
       <button class="btn" data-retry-stream>Tentar de novo</button></div>`;
     box.querySelector("[data-retry-stream]").onclick = () =>
@@ -4460,24 +4487,42 @@ function playStreamCandidates(box, streams, { onPlaying, meta = null } = {}) {
       idx++; attempt();
     };
     // Player universal: detecta formato e tenta os motores em cadeia
-    // na mesma fonte antes de desistir dela. Com a extensao, busca
-    // direto do PC com Referer/User-Agent da fonte, igual ao APK.
+    // na mesma fonte antes de desistir dela. Rotas no PC, igual ao
+    // APK: extensao (direto do PC) > direto > proxy assinado; fonte
+    // HTTP ou que exige Referer/UA vai de proxy primeiro (direto
+    // morre certo em mixed content/hotlink). Proxy busca em paralelo
+    // p/ nao atrasar o play direto.
     const useExt = !!extensionPlayer();
-    attachPlayer(v, stream.url, detectStreamFormat(stream.url), null, {
-      useExtension: useExt, extensionUrl: stream.url,
+    const needsProxyFirst = !useExt && (/^http:\/\//i.test(stream.url)
+      || !!stream.behaviorHints?.proxyHeaders?.request);
+    const proxyPromise = addonProxyUrl(stream);
+    const startAttach = (firstUrl, fallbackUrl, viaExtension) =>
+    attachPlayer(v, firstUrl, detectStreamFormat(stream.url), fallbackUrl, {
+      useExtension: viaExtension, extensionUrl: stream.url,
       headers: {
         referer: stream.behaviorHints?.proxyHeaders?.request?.Referer || "",
         userAgent: stream.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "",
       },
       // Com outra fonte esperando, fonte morta troca em 10s; sozinha
-      // ganha 20s (fonte lenta mas viva nao e declarada morta a toa).
+      // ganha 20s. Rota direta com proxy de reserva: 6s e troca.
       timeoutMs: candidates.length > 1 ? 10000 : 20000,
+      firstTimeoutMs: fallbackUrl && !needsProxyFirst ? 6000 : undefined,
       onFatal: () => next("caiu-depois-de-tocar"),
     }).then(() => {
       if (done) return;
       status.remove(); onPlaying?.();
     }).catch((err) => next("universal-" +
       (err?.diagnosis?.kind || "erro")));
+    if (needsProxyFirst) {
+      proxyPromise.then((proxyUrl) => {
+        if (done) return;
+        if (proxyUrl) startAttach(proxyUrl,
+          /^https:\/\//i.test(stream.url) ? stream.url : null, false);
+        else startAttach(stream.url, null, false);
+      });
+    } else {
+      startAttach(stream.url, proxyPromise, useExt);
+    }
   };
   attempt();
 }
