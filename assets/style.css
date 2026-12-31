@@ -323,9 +323,12 @@ dialog::backdrop{background:#000c;backdrop-filter:blur(4px)}
 .stream-player-box:fullscreen video{width:100%;height:100vh;aspect-ratio:auto}
 .stream-player-box:fullscreen .fine{display:none}
 /* Sair da tela cheia sem Esc: botão visível por cima do vídeo */
-.stream-player-box:fullscreen [data-stream-fs]{position:fixed;top:16px;right:16px;z-index:99;background:#000c;color:#fff;border:1px solid #ffffff66;border-radius:99px;padding:10px 18px;font-weight:800;cursor:pointer}
+/* bottom/left/width/height auto: sem isso o bottom:74px da ficha
+   (.cine-player) soma com o top:16px daqui e o botao "Diminuir tela"
+   estica de ponta a ponta da tela (foto 30/12 21:40, botao enorme). */
+.stream-player-box:fullscreen [data-stream-fs]{position:fixed;top:16px;right:16px;bottom:auto;left:auto;width:auto;height:auto;z-index:99;background:#000c;color:#fff;border:1px solid #ffffff66;border-radius:99px;padding:10px 18px;font-weight:800;cursor:pointer}
 .fs-exit-overlay{display:none}
-.embed-wrap:fullscreen .fs-exit-overlay{display:block;position:fixed;top:16px;right:16px;z-index:99;background:#000c;color:#fff;border:1px solid #ffffff66;border-radius:99px;padding:10px 18px;font-weight:800;cursor:pointer}
+.embed-wrap:fullscreen .fs-exit-overlay{display:block;position:fixed;top:16px;right:16px;bottom:auto;left:auto;width:auto;height:auto;z-index:99;background:#000c;color:#fff;border:1px solid #ffffff66;border-radius:99px;padding:10px 18px;font-weight:800;cursor:pointer}
 .player-wrap:fullscreen{border-radius:0}.player-wrap:fullscreen video{width:100%;height:100vh;aspect-ratio:auto}
 /* Assistir no topo, ao lado da capa */
 .show-watch-top{margin:0 0 16px}.show-actions.show-watch-top{margin-top:0}
