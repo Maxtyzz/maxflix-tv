@@ -1374,3 +1374,15 @@ html.low-end .tv-controls{backdrop-filter:none}
 .browser-devices-card .home-quick-actions{margin-top:6px}
 @media(max-width:560px){.title-search-form .btn{flex:1 1 100%}
   .browser-devices-card{padding:22px}}
+
+/* v132: tela real da MaxFlix abaixo do hero + botao teste da busca */
+.home-real-screen{display:grid;grid-template-columns:1.35fr 1fr;gap:28px;align-items:center}
+.real-screen-figure{margin:0}
+.real-screen-figure img{width:100%;height:auto;display:block;border-radius:18px;border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 50px rgba(0,0,0,.55)}
+.real-screen-figure figcaption{margin-top:10px;font-size:.85rem;opacity:.75;text-align:center}
+.real-screen-copy h2{margin:.2em 0 .4em}
+.trial-target{margin-bottom:16px}
+.title-search-list li{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.title-trial-btn{margin-left:auto;padding:8px 14px;font-size:.9rem}
+@media (max-width:760px){.home-real-screen{grid-template-columns:1fr;gap:16px}
+.title-trial-btn{margin-left:0;width:100%}}

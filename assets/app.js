@@ -3804,6 +3804,7 @@ function pageInicio() {
     <div class="home-hero-dots" id="home-hero-dots" role="tablist" aria-label="Destaques"></div>
   </div>
   <div class="home-body">
+    ${member ? "" : realScreenSection()}
     ${member ? "" : howItWorksSection()}
     ${member ? "" : titleSearchSection()}
     <div id="home-rails"></div>
@@ -3956,6 +3957,27 @@ async function mountHome() {
 
 
 /* ---------- como funciona + FAQ de confiança (v130, ChatGPT) ---------- */
+/* ---------- tela real no hero (v132): prova visual honesta ---------- */
+function realScreenSection() {
+  return `<div class="wrap section home-real-screen" aria-label="Tela real da MaxFlix">
+    <figure class="real-screen-figure">
+      <img src="${window.MAXFLIX_TELA_REAL || ""}" loading="lazy"
+        alt="Tela real da MaxFlix TV: guia de canais com busca ao lado do player">
+      <figcaption>Tela real da MaxFlix — guia de canais com busca, do jeito que você vai usar.</figcaption>
+    </figure>
+    <div class="real-screen-copy">
+      <div class="eyebrow">Sem maquiagem</div>
+      <h2>É assim que a MaxFlix é de verdade</h2>
+      <p>Guia de canais com busca, player grande e controles simples no celular,
+      na TV e no computador. Nada de foto de propaganda: essa é a tela real do serviço.</p>
+      <div class="hero-actions">
+        <button class="btn" data-trial>▶ Testar grátis agora</button>
+        <a class="outline" href="#/planos">Ver planos</a>
+      </div>
+      <p class="fine">Teste de 1 hora sem cadastro. O relógio só começa na primeira reprodução.</p>
+    </div>
+  </div>`;
+}
 function howItWorksSection() {
   const steps = [
     ["1", "Teste grátis", "1 hora grátis, sem cadastro: escolha um canal e aperte o play."],
@@ -4074,8 +4096,18 @@ function mountTitleSearch() {
   const trialInvite = (text) => `<p>${text}</p>
     <div class="hero-actions"><button class="btn" data-title-trial>▶ Teste grátis 1h, sem cadastro</button>
     <a class="outline" href="#/planos">Ver planos</a></div>`;
-  const bindTrial = () => box.querySelectorAll("[data-title-trial]")
-    .forEach(b => b.onclick = openTrialSignup);
+  const bindTrial = () => {
+    box.querySelectorAll("[data-title-trial]")
+      .forEach(b => b.onclick = openTrialSignup);
+    // Item que esta na lista: teste direto mirando o titulo/canal.
+    box.querySelectorAll("[data-title-trial-item]").forEach(b => b.onclick = () => {
+      const item = (box._trialItems || [])[Number(b.dataset.titleTrialItem)];
+      if (item) { try { sessionStorage.setItem("maxflix_trial_target",
+        JSON.stringify({ name: item.display_name || item.name,
+          kind: item.kind, category: item.category || "" })); } catch {} }
+      openTrialSignup();
+    });
+  };
   form.onsubmit = async (e) => {
     e.preventDefault();
     const q = input.value.trim();
@@ -4125,11 +4157,17 @@ function mountTitleSearch() {
     if (inList.length) {
       box.innerHTML = `<div class="panel title-search-found">
         <h3>✓ Está na lista da MaxFlix</h3>
-        <ul class="title-search-list">${inList.map(i =>
+        <ul class="title-search-list">${inList.map((i, ix) =>
           `<li><b>${esc(i.display_name || i.name)}</b>
-           <span>${kindLabel(i.kind)}${i.category ? " · " + esc(i.category) : ""}</span></li>`).join("")}</ul>
-        ${trialInvite("Achou o que procurava. Faça o teste grátis pra conhecer o serviço e, assinando, você assiste ao que estiver na lista autorizada do seu plano.")}
+           <span>${kindLabel(i.kind)}${i.category ? " · " + esc(i.category) : ""}</span>
+           <button class="btn title-trial-btn" data-title-trial-item="${ix}">▶ Testar grátis agora</button></li>`).join("")}</ul>
+        <p>Achou o que procurava. Toque em <b>Testar grátis agora</b>: o teste de
+        1 hora começa sem cadastro e o relógio só conta a partir da primeira
+        reprodução. No teste você assiste aos canais autorizados; filme e série
+        da lista você assiste com a assinatura ativa.</p>
+        <div class="hero-actions"><a class="outline" href="#/planos">Ver planos</a></div>
       </div>`;
+      box._trialItems = inList;
     } else if (reference.length) {
       box.innerHTML = `<div class="panel">
         <h3>“${esc(q)}” aparece na vitrine de referência, mas não confirmamos na lista</h3>
@@ -7032,8 +7070,25 @@ async function mountTrial() {
     return;
   }
   let remaining = st.remaining_seconds, begun = !!st.first_play_at, current = demoChannels[0];
+  // Alvo vindo da busca "esta na lista": mira o canal do teste quando
+  // ele corresponde; senao mostra o caminho da guia certa, sem
+  // prometer reproducao de titulo so de vitrine/assinatura no teste.
+  let trialTarget = null;
+  try { trialTarget = JSON.parse(sessionStorage.getItem("maxflix_trial_target") || "null"); } catch {}
+  const targetDemo = trialTarget && demoChannels.find(d =>
+    normTitle(d.name) === normTitle(trialTarget.name) ||
+    normTitle(trialTarget.name).includes(normTitle(d.name)));
+  if (targetDemo) current = targetDemo;
+  const targetGuide = trialTarget && (trialTarget.kind === "movie" ? ["#/filmes", "guia de Filmes"]
+    : trialTarget.kind === "series" ? ["#/series", "guia de Séries"]
+    : ["#/canais", "guia de Canais"]);
+  const targetBanner = trialTarget ? `<div class="panel trial-target">
+      <p>Você procurou <b>“${esc(trialTarget.name)}”</b> e ele está na lista da MaxFlix.
+      ${targetDemo ? "Já deixamos esse canal selecionado aqui no teste — é só apertar o play."
+        : `No teste grátis você assiste aos canais autorizados abaixo; com a assinatura ativa, você encontra esse título na <a href="${targetGuide[0]}">${targetGuide[1]}</a>.`}</p>
+    </div>` : "";
   trialWarned = {};
-  box.innerHTML = `
+  box.innerHTML = `${targetBanner}
     <div class="player-wrap" id="trial-wrap">
       <video controlsList="nodownload" oncontextmenu="return false" id="trial-video" playsinline></video>
       <div class="player-top"><span class="live-tag">TESTE GRÁTIS</span><span id="trial-now">${esc(current.name)}</span>
@@ -7044,7 +7099,9 @@ async function mountTrial() {
         <p class="muted">É simples: escolha um canal abaixo e aperte o play. Seu teste de ${st.duration_minutes >= 60 ? (st.duration_minutes / 60) + " hora" : st.duration_minutes + " minutos"} só começa a contar quando o vídeo reproduzir — sem pressa pra começar.</p>
         <button class="btn pulse-btn" id="trial-play">▶ Começar a assistir</button></div></div>
     </div>
-    <p class="trial-remaining" id="trial-remaining" role="status">Tempo restante do teste: <b>${fmtCountdown(remaining)}</b>${begun ? "" : " (começa no primeiro play)"}</p>
+    <p class="trial-remaining" id="trial-remaining" role="status">${begun
+      ? `Tempo restante do teste: <b>${fmtCountdown(remaining)}</b>`
+      : `Sua 1 hora <b>ainda não começou</b> — pode ler com calma. O relógio só começa na primeira reprodução.`}</p>
     <div class="demo-grid" style="margin-top:20px">${demoChannels.map((d, i) =>
       `<article class="demo-card"><b>${esc(d.name)}</b><p class="muted">${esc(d.cat)}</p>
        <button class="outline" data-trial-ch="${i}">Assistir este canal</button></article>`).join("")}</div>
@@ -7109,7 +7166,7 @@ async function mountTrial() {
     Promise.resolve(attach()).then(() => video.play()).catch(() => {
     stateEl.hidden = false;
     stateEl.innerHTML = `<div><h2>Canal indisponível agora</h2>
-      <p class="muted">Tente outro canal do teste; seu tempo só começa quando reproduzir.</p></div>`; }); };
+      <p class="muted">Tente outro canal do teste; seu tempo não começou e só conta quando reproduzir de verdade.</p></div>`; }); };
   $("#trial-play").onclick = play;
   document.querySelectorAll("[data-trial-ch]").forEach(b => b.onclick = () => {
     current = demoChannels[Number(b.dataset.trialCh)];
