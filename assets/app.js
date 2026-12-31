@@ -1082,6 +1082,51 @@ async function fetchGradeDirect(kind = null) {
       : items.filter((i) => ["subscriber", "free"].includes(i.access_level));
   }
 }
+// EPG agora/a seguir (31/12 14:20): a URL antiga do globetvapp
+// morreu (404) e epg_programs ficou vazia. Fonte viva: BrazilTVEPG
+// (Claro/Vivoplay/Globo, atualizada varias vezes ao dia). A funcao
+// "epg" busca e importa no servidor; enquanto ela nao sobe, o
+// snapshot assets/epg.json (gerado da mesma fonte) segura a guia.
+// Sem dado pro canal, nada e inventado: linha fica sem programa.
+const EPG_ALIASES = { h2: "history 2", "hbo 2": "hbo2",
+  "tv cultura": "cultura", "a e latin america": "a e" };
+const epgKeyOf = (v) => { const k = normEpgKey(v); return EPG_ALIASES[k] || k; };
+let epgGuidePromise = null;
+function loadEpgGuide() {
+  if (!epgGuidePromise) epgGuidePromise = (async () => {
+    try {
+      const r = await withTimeout(fn("epg", {}), 12000, "epg_timeout");
+      if (r?.channels && Object.keys(r.channels).length) return r.channels;
+    } catch { /* funcao ainda nao publicada: snapshot abaixo */ }
+    const r = await fetch("assets/epg.json", { cache: "no-cache" });
+    if (!r.ok) throw new Error("epg_snapshot_" + r.status);
+    return (await r.json()).channels || {};
+  })().catch(() => ({}));
+  return epgGuidePromise;
+}
+async function attachEpg(items) {
+  const chans = (items || []).filter((i) => i.kind === "channel");
+  if (!chans.length) return items;
+  const guide = await withTimeout(loadEpgGuide(), 8000, "epg_timeout")
+    .catch(() => ({}));
+  if (!guide || !Object.keys(guide).length) return items;
+  for (const i of chans) {
+    if (i.epg?.length) continue;
+    const rows = [i.epg_id, i.tvg_id, i.display_name, i.name]
+      .map(epgKeyOf).map((k) => guide[k]).find((r) => r?.length);
+    if (rows) i.epg = rows.map(([title, startMin, endMin]) => ({
+      title, starts_at: new Date(startMin * 60000).toISOString(),
+      ends_at: new Date(endMin * 60000).toISOString() }));
+  }
+  return items;
+}
+const epgNowNext = (i) => {
+  const now = Date.now(), list = i?.epg || [];
+  const cur = list.find((p) => Date.parse(p.starts_at) <= now
+    && now < Date.parse(p.ends_at));
+  const next = list.find((p) => Date.parse(p.starts_at) > now);
+  return [cur || null, next || null];
+};
 async function fetchGrade(kind = null) {
   // Os DOIS caminhos em paralelo: função catalogo (accessible/EPG do
   // servidor) e grade direta (RLS). O primeiro que responder COM
@@ -1098,8 +1143,10 @@ async function fetchGrade(kind = null) {
   return new Promise((resolve) => {
     let pending = 2, done = false;
     const fail = () => { if (!done && --pending === 0) resolve([]); };
-    for (const p of [viaFn, viaDirect]) p.then((items) => {
-      if (items.length && !done) { done = true; resolve(items); }
+    for (const p of [viaFn, viaDirect]) p.then(async (items) => {
+      if (items.length && !done) { done = true;
+        resolve(kind === "movie" || kind === "series" ? items
+          : await attachEpg(items)); }
       else fail();
     }, fail);
   });
@@ -2334,7 +2381,7 @@ async function buildNativePayload(item, sources, order) {
   const cur = chans.find((c) => c.current) || {};
   const hm = (d) => { try { return new Date(d).toLocaleTimeString("pt-BR",
     { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
-  const epgNow = (item?.epg || [])[0], epgNext = (item?.epg || [])[1];
+  const [epgNow, epgNext] = epgNowNext(item);
   return {
     title: item?.display_name || cleanDisplayName(item?.name) || deliveries.find(Boolean)?.name || "MaxFlix TV",
     live: item?.kind === "channel", sources: list,
@@ -2556,7 +2603,7 @@ async function playItem(id) {
   }, 350);
 }
 const epgLine = (i) => {
-  const now = (i.epg || [])[0], next = (i.epg || [])[1];
+  const [now, next] = epgNowNext(i);
   if (!now) return "";
   const hm = (d) => new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   return `<small class="epg-line">Agora: <b>${esc(now.title)}</b> ${hm(now.starts_at)}–${hm(now.ends_at)}${next ? `<br>A seguir: ${esc(next.title)} às ${hm(next.starts_at)}` : ""}</small>`;
@@ -2772,7 +2819,7 @@ function mountCatalog(kind) {
         drawGuides(); draw(); maybeSelectFirst(); });
   }
   function rowSub(e) {
-    const now = (e.epg || [])[0];
+    const now = epgNowNext(e)[0];
     if (now) return "Agora: " + now.title;
     if (e.demo) return demoUnlimited() ? "Liberado para conhecer"
       : demoUsed(e.id) ? "Teste já usado"
@@ -3184,6 +3231,12 @@ function mountCatalog(kind) {
   }
 
   drawGuides(); draw();
+  // EPG vira com o relogio: a cada minuto a linha "Agora:" e o
+  // preview passam pro programa seguinte sem recarregar a guia.
+  const epgTimer = setInterval(() => {
+    if (!grid.isConnected) { clearInterval(epgTimer); return; }
+    if (loaded) { draw(); if (current) updateInfo(current); }
+  }, 60000);
   select(filtered[0] || demoEntries[0], false);
   // Enquanto a grade não chega, a guia mostra só a demonstração —
   // avisar que está carregando p/ não parecer que os canais sumiram.
@@ -4803,9 +4856,9 @@ async function loadAdminChannels(onProgress = null) {
   perm.forEach(r => { (adminPermsByChannel[r.material_id] ??= []).push(r); });
   return adminChannels;
 }
-const EPG_BRASIL_URL = "https://raw.githubusercontent.com/globetvapp/epg/refs/heads/main/Brazil/brazil1.xml";
+const EPG_BRASIL_URL = "https://raw.githubusercontent.com/limaalef/BrazilTVEPG/main/claro.xml";
 const normEpgKey = (v) => String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
-  .replace(/\.br$/,"").replace(/\b(hd|fhd|uhd|4k|sd)\b/g,"").replace(/[^a-z0-9]+/g," ").trim();
+  .replace(/\b(hd|fhd|uhd|4k|sd|720p|1080p|2160p|h265|hevc|backup|alternativo|br|brazil|brasil)\b/g,"").replace(/[^a-z0-9]+/g," ").trim();
 function parseXmltv(text) {
   const doc = new DOMParser().parseFromString(text, "text/xml");
   const parseDate = (v) => {
@@ -5044,7 +5097,7 @@ async function mountAdminChannels() {
       <button class="outline small">Salvar demo padrão</button></form>
     <h4>Guia de programação (EPG XMLTV)</h4>
     <form id="epg-form">
-      <label>URL do EPG XMLTV (padrão: Brasil)<input name="epg_url" type="url" value="https://raw.githubusercontent.com/globetvapp/epg/refs/heads/main/Brazil/brazil1.xml"></label>
+      <label>URL do EPG XMLTV (padrão: Brasil)<input name="epg_url" type="url" value="https://raw.githubusercontent.com/limaalef/BrazilTVEPG/main/claro.xml"></label>
       <label>Ou arquivo .xml<input type="file" name="epg_file" accept=".xml"></label>
       <button class="btn small" style="margin-top:10px">Importar EPG</button>
       <span class="muted" id="epg-status"></span></form>
@@ -6493,7 +6546,7 @@ function adminPanelHTML() {
       <label>E/ou arquivos .m3u / .json (pode selecionar vários)<input type="file" name="file" accept=".m3u,.m3u8,.json" multiple></label>
       <label>E/ou cole o conteúdo de uma lista<textarea name="list_text" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1,Canal...&#10;https://..."></textarea></label>
       <label>Fornecedor licenciado<input name="provider" maxlength="120" placeholder="Ex.: nome do fornecedor autorizado"></label>
-      <label>URL do EPG XMLTV (opcional, padrão Brasil)<input name="epg_url" type="url" value="https://raw.githubusercontent.com/globetvapp/epg/refs/heads/main/Brazil/brazil1.xml"></label>
+      <label>URL do EPG XMLTV (opcional, padrão Brasil)<input name="epg_url" type="url" value="https://raw.githubusercontent.com/limaalef/BrazilTVEPG/main/claro.xml"></label>
       <label>Acesso padrão dos canais<select name="access_level">
         <option value="subscriber">Assinante (cadeado para visitante)</option>
         <option value="free">Grátis para todos</option>
