@@ -21,5 +21,5 @@ test("nivel de volume lembrado no aparelho", () => {
 test("barrinha de volume nao rouba a barra de selecionar parte", () => {
   assert.match(css, /\.seekbar \[data-volume-range\]\{flex:0 1 90px/);
   assert.match(app, /data-seek-range/);
-  assert.match(sw, /maxflix-v(90-volume-player|91-busca-apk)/);
+  assert.match(sw, /maxflix-v(90-volume-player|91-busca-apk|92-botao-diminuir|92-botao-diminuir)/);
 });
