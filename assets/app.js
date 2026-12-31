@@ -347,15 +347,33 @@ async function checkout(planId, method = "pix", card = {}) {
   }
 }
 async function loadMe() {
+  const before = [user?.id, profile?.role, subscription?.status,
+    subscription?.expires_at].join("|");
   const { data: { user: u } } = await supa.auth.getUser(); user = u;
   profile = subscription = null;
   if (user) {
     profile = (await supa.from("profiles").select("*").eq("id", user.id).maybeSingle()).data;
     subscription = (await supa.from("subscriptions").select("*").eq("user_id", user.id).maybeSingle()).data;
   }
+  // Catalogo buscado antes de saber quem e (anonimo) nasce com
+  // accessible=false e ficava preso no cache: admin vitalicio via
+  // "Assinar para assistir" no canal (30/12 21:41). Mudou a
+  // identidade/papel/assinatura, a grade e refeita com o acesso certo.
+  const after = [user?.id, profile?.role, subscription?.status,
+    subscription?.expires_at].join("|");
+  if (before !== after && (catalog.length || channelCatalog?.length)) {
+    catalog = []; channelCatalog = null;
+  }
 }
+// Primeira carga do perfil compartilhada: grade espera saber quem e
+// antes de normalizar accessible (render inicial roda antes).
+let mePromise = null;
+const ensureMe = () => mePromise ??= loadMe().catch(() => {});
 const activeSub = () => subscription?.status === "active" && new Date(subscription.expires_at) > new Date();
 const isAdmin = () => profile?.role === "admin";
+// Trava conferida na hora, nao so no accessible gravado na grade:
+// admin/assinante ativo nunca ve "Assinar para assistir".
+const channelLocked = (i) => !i.accessible && !isAdmin() && !activeSub();
 
 /* ---------- demo própria (conteúdo gerado, sem canal de terceiros) ---------- */
 const DEMOS = [
@@ -855,6 +873,7 @@ async function ensureChannels() {
   // Guia de TV pede SO canais: a lista nova tem 21.618 itens
   // (17.962 filmes, 12 MB na funcao catalogo) e esperar tudo
   // estourava os prazos dos dois caminhos — sobrava so a demo.
+  await ensureMe();
   if (channelCatalog?.length) return channelCatalog;
   if (catalog.length) {
     channelCatalog = catalog.filter((i) => i.kind === "channel");
@@ -876,6 +895,7 @@ async function ensureChannels() {
   return channelCatalogPromise;
 }
 async function ensureCatalog() {
+  await ensureMe();
   if (catalog.length) return catalog;
   // Limpeza da grade (ordem dele 30/12): duplicado/repetido sai ficando só
   // o de melhor qualidade (online > logo > HD/4K) e canal offline sai da
@@ -1826,7 +1846,7 @@ const epgLine = (i) => {
   return `<small class="epg-line">Agora: <b>${esc(now.title)}</b> ${hm(now.starts_at)}–${hm(now.ends_at)}${next ? `<br>A seguir: ${esc(next.title)} às ${hm(next.starts_at)}` : ""}</small>`;
 };
 function channelCard(i) {
-  const locked = !i.accessible;
+  const locked = channelLocked(i);
   return `<article class="channel-card">
     <div class="channel-logo">${i.logo_url
       ? `<img src="${esc(i.logo_url)}" alt="Logo ${esc(i.name)}" loading="lazy" onerror="this.remove()">`
@@ -2006,7 +2026,7 @@ function mountCatalog(kind) {
     if (e.demo) return demoUnlimited() ? "Demo liberada"
       : demoUsed(e.id) ? "Demo já usada"
       : `Demo grátis · ${DEMO_SECONDS}s`;
-    if (!e.accessible) return "🔒 Assinante" + (e.demo_enabled ? ` · demo ${e.demo_seconds}s` : "");
+    if (channelLocked(e)) return "🔒 Assinante" + (e.demo_enabled ? ` · demo ${e.demo_seconds}s` : "");
     return e.category +
       ((e.source_count || 1) > 1 ? ` · ${e.source_count} fontes` : "");
   }
@@ -2129,7 +2149,7 @@ function mountCatalog(kind) {
   function idleState(e) {
     if (e.demo && !demoUnlimited() && demoUsed(e.id))
       return `<div>${convertHTML("Sua demonstração deste canal já foi usada.")}</div>`;
-    if (!e.demo && !e.accessible)
+    if (!e.demo && channelLocked(e))
       return `<div class="tv-locked"><div class="lock-big">🔒</div>
         <h3>${esc(e.display_name || e.name)}</h3>
         <p class="muted">Canal exclusivo para assinantes. Assine e ele libera sozinho, sem mandar nada.</p>
@@ -2185,7 +2205,7 @@ function mountCatalog(kind) {
       else showState(idleState(e));
       return;
     }
-    if (!e.demo && !e.accessible) {
+    if (!e.demo && channelLocked(e)) {
       stopPlayback();
       if (nativeListOnly()) {
         // Sem preview acima da lista, a oferta abre em modal.
@@ -4862,7 +4882,7 @@ async function mountCliente() {
   const li = $("#cli-login"); if (li) li.onclick = () => openAccount("login");
   const su = $("#cli-signup"); if (su) su.onclick = () => openAccount("signup");
   const lo = $("#logout"); if (lo) lo.onclick = async () => {
-    await supa.auth.signOut(); user = profile = subscription = null; catalog = []; render(); };
+    await supa.auth.signOut(); user = profile = subscription = null; catalog = []; channelCatalog = null; render(); };
   mountPayHistory();
   const br = $("#btn-reseller"); if (br) br.onclick = openReseller;
   const bc = $("#btn-clients"); if (bc) bc.onclick = openAdminClients;
@@ -6203,6 +6223,6 @@ $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", nativePlayer() ? "#/tv" : "#/inicio");
 render();
 loadRefPrices();
-loadMe().then(() => { if (["inicio","cliente","configuracoes","revendedor","checkout","tv","canais","favoritos","download","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
+ensureMe().then(() => { if (["inicio","cliente","configuracoes","revendedor","checkout","tv","canais","favoritos","download","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) render(); }).catch(() => {});
 loadPlans();
 loadDemoConfig();
