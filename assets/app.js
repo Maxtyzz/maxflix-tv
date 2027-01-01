@@ -4188,8 +4188,11 @@ async function mountShowcase(kind) {
     const recent = [...base].filter(i => i.year).sort((a, b) => b.year - a.year).slice(0, 14);
     const genreRails = genres.slice(1, 5).map(g =>
       rail(g, base.filter(i => i.genres.includes(g)).slice(0, 14))).join("");
-    body.innerHTML = rail("Em alta agora", sortItems(base).slice(0, 14))
-      + rail("Mais bem avaliados", topRated) + rail("Lançamentos e recentes", recent)
+    // Dono 31/12 21:49: "remove esses catalogos nao ta indo" --
+    // fileiras Em alta agora/Mais bem avaliados (vitrine TMDB sem
+    // fonte, Assistir dava "Fonte nao encontrada") REMOVIDAS de
+    // Filmes e Series. Fileiras de catalogo que tocam ficam.
+    body.innerHTML = rail("Lançamentos e recentes", recent)
       + genreRails
       + `<h3 class="rail-title">Todos os ${kind.toLowerCase()}</h3>
          <div class="show-grid">${filtered.map(showcaseCard).join("")}</div>`;
