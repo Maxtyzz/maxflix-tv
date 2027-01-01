@@ -1779,3 +1779,12 @@ html:not(.native-app) #main-nav a:not([href="#/inicio"]):not([data-app-download]
 html:not(.native-app) .top-nav a:not([href="#/inicio"]):not([data-app-download]),
 html:not(.native-app) .mobile-nav a:not([href="#/inicio"]):not([data-app-download]),
 html:not(.native-app) .side-label{display:none!important}
+
+/* Rodape institucional fora da guia TV/lista de canais (dono 01/01
+   00:04, print do APK: bloco enorme embaixo dos canais) e fora dos
+   aplicativos. As paginas de termos/suporte seguem existindo e o
+   rodape continua no site fora da TV. */
+html.native-app .footer,
+body[data-route="tv"] .footer,
+body[data-route="canais"] .footer,
+body[data-route="favoritos"] .footer{display:none!important}

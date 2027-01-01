@@ -1,15 +1,15 @@
 {
-  "atualizado_em": "2026-12-31",
+  "atualizado_em": "2027-01-01",
   "apk": {
-    "version": "1.3.7",
-    "version_code": 22,
-    "file": "MaxFlix-TV-1.3.7.apk",
+    "version": "1.3.8",
+    "version_code": 23,
+    "file": "MaxFlix-TV-1.3.8.apk",
     "size": 3977120,
-    "sha256": "b8cb7afa830446186d0428352629fff6b7c68511109144621b56da76fdceb438",
-    "notes": "Correcao da abertura: a 1.3.6 fechava sozinha no celular. Mesma interface transparente do desktop (guia e HUD).",
+    "sha256": "57544cf58e72fecd1300da90fc7c970593c146b2fb8748a089641752a42fdbcd",
+    "notes": "Voltar com canal aberto retorna pra guia inicial de canais; rodape institucional fora da lista de canais.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.7.apk.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.8.apk.b64.part",
       "count": 16
     }
   },
