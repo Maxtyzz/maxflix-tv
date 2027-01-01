@@ -3270,11 +3270,21 @@ function mountCatalog(kind) {
   const visibleEntries = () => entries.filter((e) =>
     (clientArea ? isClientAreaChannel(e) : !isClientAreaChannel(e)) &&
     (adultToken || !e.adult) && channelKidsOk(e));
-  const guides = () => clientArea ? ["Todos", "Favoritos"]
-    : ["Todos", "Favoritos",
-    ...new Set(visibleEntries()
-      .map((e) => e.category).filter(Boolean)),
-    ...(!kidsActive() && entries.some((e) => e.adult) ? [ADULT_GUIDE] : [])];
+  // Guias em destaque (dono 01/01 00:29): Esportes e Infantil logo
+  // depois de Todos/Favoritos; resto por quantidade de canais.
+  const guides = () => {
+    if (clientArea) return ["Todos", "Favoritos"];
+    const counts = new Map();
+    for (const e of visibleEntries())
+      if (e.category) counts.set(e.category, (counts.get(e.category) || 0) + 1);
+    const prio = ["Esportes", "Infantil"];
+    const cats = [...counts.keys()].sort((a, b) =>
+      (prio.indexOf(a) === -1 ? 99 : prio.indexOf(a)) -
+      (prio.indexOf(b) === -1 ? 99 : prio.indexOf(b)) ||
+      counts.get(b) - counts.get(a) || a.localeCompare(b, "pt-BR"));
+    return ["Todos", "Favoritos", ...cats,
+      ...(!kidsActive() && entries.some((e) => e.adult) ? [ADULT_GUIDE] : [])];
+  };
   const entryOf = (uid) => entries.find((e) => e.uid === uid);
   const isFav = (e) => favorites.has(e.uid);
 
