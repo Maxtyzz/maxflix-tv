@@ -612,26 +612,51 @@ function setPayStatus(msg, kind = "") {
   const el = $("#pay-status"); if (!el) return;
   el.hidden = false; el.className = "pay-status " + kind; el.innerHTML = msg;
 }
+/* v223 (9 regras): etapas visiveis + espera com prazo honesto. */
+let payWaitTimer = null;
+function paySteps(active) {
+  const steps = ["Gerando o pagamento", "Aguardando a confirmação", "Liberando seu acesso"];
+  return '<ol class="mf-steps">' + steps.map((t, i) =>
+    `<li class="${i < active ? "done" : i === active ? "now" : ""}">${i < active ? "✓" : i + 1} ${t}</li>`).join("") + "</ol>";
+}
+function payWait(active, label, estimateSec) {
+  clearInterval(payWaitTimer);
+  const started = Date.now();
+  const draw = () => {
+    const elapsed = Math.floor((Date.now() - started) / 1000);
+    const left = estimateSec - elapsed;
+    const when = left > 0 ? `Faltam ~${left} segundo${left === 1 ? "" : "s"}`
+      : "Está demorando mais que o normal, mas continua tentando — não feche esta tela";
+    setPayStatus(`<b>${label}</b><br><span class="mf-wait">${when} · ${elapsed}s decorridos</span>` + paySteps(active), "wait");
+  };
+  draw(); payWaitTimer = setInterval(draw, 1000);
+}
+function payWaitStop() { clearInterval(payWaitTimer); payWaitTimer = null; }
 async function pollPayment(orderId) {
   clearInterval(payPoll);
   const tick = async () => {
     try {
       const r = await fn("status-pagamento", { order_id: orderId });
       if (r.state === "paid") {
-        clearInterval(payPoll); localStorage.removeItem("maxflix_pending_order");
-        setPayStatus("<b>Pagamento aprovado!</b> Sua assinatura foi liberada. Redirecionando…", "ok");
+        clearInterval(payPoll); payWaitStop(); localStorage.removeItem("maxflix_pending_order");
+        setPayStatus("<b>Pagamento aprovado!</b> Sua assinatura foi liberada. Redirecionando…" + paySteps(3), "ok");
         await loadMe(); setTimeout(() => { location.hash = "#/cliente"; }, 1200);
       } else if (["rejected","cancelled","expired","refunded","contested"].includes(r.state)) {
-        clearInterval(payPoll); localStorage.removeItem("maxflix_pending_order");
+        clearInterval(payPoll); payWaitStop(); localStorage.removeItem("maxflix_pending_order");
         setPayStatus(`<b>${PAY_STATE_LABEL[r.state] || r.state}.</b> Nenhum acesso foi liberado. Você pode tentar de novo.`, "bad");
-      } else setPayStatus(`<b>${PAY_STATE_LABEL[r.state] || "Aguardando pagamento"}…</b> Assim que o Mercado Pago confirmar, o acesso libera sozinho aqui.`, "wait");
+      } else if (!payWaitTimer) payWait(1, (PAY_STATE_LABEL[r.state] || "Aguardando pagamento") +
+        " — assim que o Mercado Pago confirmar, o acesso libera sozinho aqui. Conferimos a cada 4 segundos.", 60);
     } catch { /* tenta no próximo ciclo */ }
   };
   tick(); payPoll = setInterval(tick, 4000);
 }
 async function checkout(planId, method = "pix", card = {}) {
   if (!user) { openAccount("signup"); toast("Crie sua conta para assinar este plano."); return; }
-  setPayStatus(method === "pix" ? "Gerando seu Pix…" : "Abrindo o pagamento seguro do Mercado Pago…", "wait");
+  const payBtn = $("#pay-btn") || $("#card-pay");
+  if (payBtn) { payBtn.disabled = true; payBtn.setAttribute("aria-busy", "true");
+    payBtn.dataset.label = payBtn.textContent;
+    payBtn.textContent = method === "pix" ? "Gerando seu Pix…" : "Confirmando cartão…"; }
+  payWait(0, method === "pix" ? "Gerando seu Pix" : "Abrindo o pagamento seguro do Mercado Pago", 15);
   try {
     const r = await fn("criar-checkout",
       { plan_id: planId, method, ...card, ref_code: localStorage.getItem("maxflix_ref") || "" });
@@ -641,21 +666,34 @@ async function checkout(planId, method = "pix", card = {}) {
       if (box) { box.hidden = false;
         $("#pix-qr").src = r.qr_code_base64 ? "data:image/png;base64," + r.qr_code_base64 : "";
         $("#pix-code").value = r.qr_code;
-        $("#pix-expires").textContent = "Válido até " + new Date(r.expires_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) + ".";
+        const expEl = $("#pix-expires"), expAt = new Date(r.expires_at).getTime();
+        const tickExp = () => { const left = Math.max(0, Math.floor((expAt - Date.now()) / 1000));
+          expEl.textContent = left > 0
+            ? `Válido até ${new Date(expAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · faltam ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
+            : "Este Pix venceu. Gere um novo para pagar."; };
+        tickExp(); clearInterval(window.__mfPixExp); window.__mfPixExp = setInterval(tickExp, 1000);
       }
-      setPayStatus("<b>Aguardando pagamento…</b> Pague o Pix e o acesso libera sozinho, sem mandar comprovante.", "wait");
+      payWaitStop();
+      payWait(1, "Aguardando pagamento — pague o Pix e o acesso libera sozinho, sem mandar comprovante. Conferimos a cada 4 segundos.", 60);
       pollPayment(r.order_id);
     } else if (method === "card" && r.order_id) {
-      setPayStatus("<b>Confirmando cartão…</b> Aguarde a confirmação do Mercado Pago.", "wait");
+      payWaitStop();
+      payWait(1, "Confirmando cartão com o Mercado Pago. Conferimos a cada 4 segundos.", 60);
       pollPayment(r.order_id);
     } else if (r.checkout_url) location.href = r.checkout_url;
-    else setPayStatus("Não foi possível abrir o pagamento agora. Tente de novo.", "bad");
+    else { payWaitStop(); setPayStatus("Não foi possível abrir o pagamento agora. Tente de novo.", "bad"); }
   } catch (e) {
+    payWaitStop();
     const m = String(e.message || "");
     setPayStatus(m.includes("live_not_approved") || m.includes("payments_not_configured")
       ? "<b>Pagamentos em ativação.</b> Estamos validando o Mercado Pago em ambiente de teste; nenhuma cobrança real foi feita."
       : "Não foi possível abrir o pagamento agora. Tente de novo em instantes."
         + (m.includes("mercado_pago_error") ? "<br><small>" + esc(m) + "</small>" : ""), "bad");
+  } finally {
+    const b = $("#pay-btn") || $("#card-pay");
+    const pixShown = $("#pix-box") && !$("#pix-box").hidden;
+    if (b && b.dataset.label && !pixShown) {
+      b.disabled = false; b.removeAttribute("aria-busy"); b.textContent = b.dataset.label; }
   }
 }
 async function loadMe() {
@@ -5801,8 +5839,8 @@ function pageCheckout(params) {
     <div class="panel"><h3>Como você quer pagar?</h3>
       ${user ? `<p>Conta: <b>${esc(profile?.name || user.email)}</b><br><span class="muted">${esc(user.email)}</span></p>
         <div class="pay-methods" role="tablist">
-          <button class="pay-method active" data-method="pix">⚡ Pix<br><small>Liberação automática</small></button>
-          <button class="pay-method" data-method="card">💳 Cartão<br><small>Sem sair do site</small></button>
+          <button class="pay-method active" data-method="pix" aria-pressed="true">⚡ Pix · mais usado<br><small>Já selecionado · liberação automática</small></button>
+          <button class="pay-method" data-method="card" aria-pressed="false">💳 Cartão<br><small>Sem sair do site</small></button>
         </div>
         <button class="btn" id="pay-btn" style="width:100%">Gerar Pix · ${money(price)}</button>
         <form id="card-form" hidden style="display:none">
@@ -5829,11 +5867,12 @@ function pageCheckout(params) {
     <div class="panel"><h3>Resumo</h3>
       <div class="summary-row"><span>Plano</span><b>${esc(p.name)}</b></div>
       <div class="summary-row"><span>Período de acesso</span><b>${p.duration_months} ${p.duration_months > 1 ? "meses" : "mês"}</b></div>
+      <div class="summary-row" style="border:0"><span>Valor total</span><b style="font-size:24px">${money(price)}</b></div>
+      <details class="more-options"><summary>Mais opções</summary>
       <div class="summary-row"><span>Equivalente por mês</span><b>${money(Math.round(price / p.duration_months))}</b></div>
       ${save > 0 ? `<div class="summary-row"><span>Economia vs. mensal</span><b class="ok">${money(save)}</b></div>` : ""}
       <div class="summary-row"><span>Renovação</span><b>Manual</b></div>
-      <div class="summary-row" style="border:0"><span>Valor total</span><b style="font-size:24px">${money(price)}</b></div>
-      <p class="fine">Trocar de plano: <a href="#/planos" style="color:var(--red2);font-weight:700">ver todos os planos</a></p>
+      <p class="fine">Trocar de plano: <a href="#/planos" style="color:var(--red2);font-weight:700">ver todos os planos</a></p></details>
     </div></div></section>`;
 }
 function mountCheckout(params) {
@@ -8807,7 +8846,7 @@ async function pageCliente() {
       <div class="player-top"><span class="live-tag">MAXFLIX</span><span id="now-playing">Escolha um item da lista</span>
       <span class="quality">HD</span></div></div>
       <div class="searchbar" style="margin-top:18px"><input id="catalog-search" placeholder="Buscar filme, canal, grupo..."></div>
-      <div id="catalog-grid" class="catalog-grid"><div class="skeleton"></div><div class="skeleton"></div></div>`
+      <div id="catalog-grid" class="catalog-grid" aria-busy="true">${'<div class="skeleton"></div>'.repeat(6)}</div>`
     : `<div class="panel settings-panel" style="margin-top:14px"><h3>Assine para liberar o catálogo</h3>
        <p class="muted">Planos a partir de R$ 9,99/mês. Enquanto isso, experimente 1 hora grátis.</p>
        <a class="btn" href="#/planos">Ver planos</a> <a class="outline" href="#/canais">Teste grátis</a></div>`}
@@ -9149,11 +9188,17 @@ function openAccount(mode = "login") {
     toast("Se o e-mail existir, enviamos o link de recuperação."); };
   $("#auth-form").onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target);
-    const email = f.get("email"), password = f.get("password");
+    const email = String(f.get("email") || "").trim().toLowerCase(), password = f.get("password");
+    const submitBtn = e.target.querySelector(".auth-submit");
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.setAttribute("aria-busy", "true");
+      submitBtn.textContent = mode === "login" ? "Entrando…" : "Criando sua conta…"; }
     const res = mode === "login"
       ? await supa.auth.signInWithPassword({ email, password })
       : await supa.auth.signUp({ email, password, options: { data: { name: f.get("name") } } });
-    if (res.error) return toast(res.error.message);
+    if (res.error) { if (submitBtn) { submitBtn.disabled = false;
+        submitBtn.removeAttribute("aria-busy");
+        submitBtn.textContent = mode === "login" ? "Entrar" : "Cadastrar"; }
+      return toast(res.error.message); }
     await loadMe(); $("#modal").close();
     toast(mode === "login" ? "Bem-vindo!" : "Conta criada. Confirme o e-mail se pedido.");
     if (route() === "checkout") render(); else location.hash = "#/cliente";
@@ -10977,9 +11022,12 @@ async function render() {
     // antes a tela ficava parada na guia enquanto buscava e parecia
     // que o card nao abria (dono 31/12 21:42).
     const type = r === "filme" ? "movie" : "tv", id = routeParams().get("id");
-    app.innerHTML = `<section class="page wrap section">
-      <div class="panel"><h3>Abrindo ficha…</h3>
-      <p class="muted">Carregando capa, sinopse e fontes.</p></div></section>`;
+    app.innerHTML = `<section class="page wrap section" aria-busy="true" aria-label="Abrindo ficha">
+      <div class="mf-skel-detail"><div class="skeleton mf-skel-poster"></div>
+      <div class="mf-skel-lines"><div class="skeleton mf-skel-line w60"></div>
+      <div class="skeleton mf-skel-line"></div><div class="skeleton mf-skel-line w80"></div>
+      <div class="skeleton mf-skel-line w40"></div>
+      <p class="muted">Abrindo ficha… capa, sinopse e fontes a caminho.</p></div></div></section>`;
     const html = await pageShowcaseDetail(type, id);
     if (route() !== r || routeParams().get("id") !== id) return;
     app.innerHTML = html; mountShowcaseDetail(); }
@@ -11006,7 +11054,7 @@ async function render() {
     $("#btn-reseller-page").onclick = openReseller; }
   else if (r === "revendedor") { app.innerHTML = pageRevendedor(); mountRevendedor(); }
   else if (r === "checkout") { app.innerHTML = pageCheckout(routeParams()); mountCheckout(routeParams()); }
-  else if (r === "cliente" || r === "configuracoes") { app.innerHTML = await pageCliente(); mountCliente(); }
+  else if (r === "cliente" || r === "configuracoes") { app.innerHTML = `<section class="page wrap section" aria-busy="true"><div class="skeleton mf-skel-line w60"></div><div class="skeleton" style="margin-top:14px"></div><p class="muted">Carregando sua conta…</p></section>`; app.innerHTML = await pageCliente(); mountCliente(); }
   else if (r === "teste") { app.innerHTML = pageTrial(); mountTrial(); }
   else if (r === "adulto") { app.innerHTML = pageAdulto(); mountAdulto(); }
   else if (r === "videos") { app.innerHTML = pageVideos(); mountVideos(); }
@@ -11063,3 +11111,71 @@ ensureMe().then(() => { if (!["inicio","cliente","configuracoes","revendedor","c
   render(); }).catch(() => {});
 loadPlans();
 loadDemoConfig();
+
+/* ===== v223: 9 regras pro app parecer rapido (reel 01/01) =====
+   1 Postel: aceita qualquer formato e normaliza. 3 validacao na
+   hora, ao sair do campo. 6 otimista: favorito responde na tela
+   na hora. 7 todo toque responde em ~0,1s (pressed imediato). */
+function mfFieldMsg(input, msg, ok) {
+  let el = input.parentElement?.querySelector(":scope > .field-msg");
+  if (!el) { el = document.createElement("small"); el.className = "field-msg";
+    input.insertAdjacentElement("afterend", el); }
+  el.textContent = msg || ""; el.classList.toggle("ok", !!ok);
+  input.setAttribute("aria-invalid", msg && !ok ? "true" : "false");
+}
+function mfCpfOk(d) {
+  if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false;
+  for (const n of [9, 10]) { let sum = 0;
+    for (let i = 0; i < n; i++) sum += Number(d[i]) * (n + 1 - i);
+    if ((sum * 10) % 11 % 10 !== Number(d[n])) return false; }
+  return true;
+}
+document.addEventListener("focusout", (e) => {
+  const input = e.target;
+  if (!(input instanceof HTMLInputElement)) return;
+  const v = input.value.trim();
+  if (!v) { mfFieldMsg(input, ""); return; }
+  if (input.type === "email" || input.name === "email") {
+    const email = v.toLowerCase().replace(/\s+/g, "");
+    input.value = email;
+    if (!email.includes("@")) mfFieldMsg(input, "Faltou o @ no e-mail.");
+    else if (!/\.[a-z]{2,}$/.test(email.split("@")[1] || ""))
+      mfFieldMsg(input, "Faltou o .com no e-mail.");
+    else mfFieldMsg(input, "E-mail ok ✓", true);
+  } else if (input.id === "cardholder-doc" || /cpf/i.test(input.name || "")) {
+    const d = v.replace(/\D/g, "").slice(0, 11);
+    input.value = d.replace(/(\d{3})(\d{3})(\d{3})(\d{0,2})/,
+      (m, a, b, c, e2) => [a, b, c].join(".") + (e2 ? "-" + e2 : ""));
+    mfFieldMsg(input, d.length < 11 ? `CPF incompleto: ${d.length} de 11 dígitos.`
+      : mfCpfOk(d) ? "CPF ok ✓" : "Confira o CPF: dígito verificador não bate.",
+      d.length === 11 && mfCpfOk(d));
+  } else if (input.type === "tel" || /phone|telefone|whatsapp/i.test(input.name || "")) {
+    let d = v.replace(/\D/g, "");
+    if (d.startsWith("55") && d.length > 11) d = d.slice(2);
+    input.value = d.length >= 10
+      ? `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}` : v;
+    mfFieldMsg(input, d.length >= 10 ? "Telefone ok ✓" : "Telefone incompleto: inclua o DDD.",
+      d.length >= 10);
+  } else if (input.type === "password") {
+    mfFieldMsg(input, v.length >= 10 ? "Senha ok ✓"
+      : `Senha curta: faltam ${10 - v.length} caracteres.`, v.length >= 10);
+  } else if (input.name === "code") {
+    input.value = v.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+    mfFieldMsg(input, input.value.length >= 3 ? "Código ok ✓" : "Código com pelo menos 3 letras.",
+      input.value.length >= 3);
+  } else if (input.name === "name" || input.id === "cardholder-name") {
+    input.value = v.replace(/\s+/g, " ");
+    mfFieldMsg(input, input.value.length >= 2 ? "" : "Digite o nome completo.",
+      input.value.length >= 2);
+  }
+}, true);
+/* 7: resposta visual imediata em todo toque/clique */
+document.addEventListener("pointerdown", (e) => {
+  const el = e.target.closest?.("button, a, .plan, [role=button], summary");
+  if (!el || el.disabled) return;
+  el.classList.add("mf-pressed");
+  setTimeout(() => el.classList.remove("mf-pressed"), 180);
+  /* 6 otimista: favorito muda na hora, servidor confirma atras */
+  if (el.matches?.("[data-title-fav], #tv-fav, .tv-fav-btn, [data-fav]"))
+    el.classList.add("mf-pop");
+}, true);
