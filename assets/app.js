@@ -4104,7 +4104,7 @@ function tmdbAttribution() {
     Catálogo informativo: o botão Assistir só aparece para títulos da lista autorizada da sua assinatura.</p>`;
 }
 function showcaseSection(kind) {
-  const type = kind === "Filmes" ? "movie" : "tv";
+  const type = kind === "Filmes" ? "movie" : "tv"; // Animes = series dos addons
   return `<section class="page wrap section showcase" data-showcase="${type}">
     <div class="page-head"><h2>${kind}</h2>
     <p>Capas, sinopses, notas e gêneros para você escolher. Assistir é liberado nos títulos da lista autorizada do seu plano.</p></div>
@@ -4119,6 +4119,7 @@ function showcaseSection(kind) {
 }
 async function mountShowcase(kind) {
   const type = kind === "Filmes" ? "movie" : "tv";
+  const animeGuide = kind === "Animes"; // guia propria (dono 31/12 21:52)
   const body = $("#show-body"), chipsEl = $("#show-chips");
   if (!body) return;
   /* Busca ligada ANTES de carregar vitrine/catálogo (print dele 30/12
@@ -4129,16 +4130,19 @@ async function mountShowcase(kind) {
      perdia a busca, sem hero/chips na tela ainda. Agora estado e
      handlers nascem na hora; vitrine e catálogo chegam atrás e
      redesenham sem apagar o que foi digitado. */
-  let items = [], genres = ["Todos", ...(type === "tv" ? ["Animes"] : [])];
+  let items = [], genres = animeGuide
+    ? ["Todos", "Romance", "Comédia", "Aventura", "Ação", "Drama",
+       "Fantasia", "Ficção e Fantasia", "Terror", "Mistério", "Suspense"]
+    : ["Todos", ...(type === "tv" ? ["Animes"] : [])];
   let genre = "Todos", query = pendingSearch,
     sort = String(pendingSearch || "").trim().length >= 2 ? "year" : "pop",
-    anime = false, searchResults = null, debounce = null, addonDebounce = null, searchAbort = null;
+    anime = animeGuide, searchResults = null, debounce = null, addonDebounce = null, searchAbort = null;
   if (pendingSearch && $("#show-search")) { $("#show-search").value = pendingSearch; pendingSearch = ""; }
   if ($("#show-sort")) $("#show-sort").value = sort;
   // A busca vale para a vitrine E para os catálogos dos addons (que ficam
   // logo abaixo da barra): antes ela só filtrava a vitrine pequena, lá
   // embaixo, e parecia que pesquisar não fazia nada.
-  mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, false, genre).catch(() => {});
+  mountAddonCatalog(type === "movie" ? "movie" : "series", query, sort, animeGuide, genre).catch(() => {});
   const itemReleaseTime = (i) => { const t = Date.parse(i.releaseDate || "");
     return Number.isFinite(t) ? t : (i.year ? Date.UTC(i.year, 0, 1) : null); };
   const sortItems = (list) => [...list].sort((a, b) =>
@@ -4161,7 +4165,7 @@ async function mountShowcase(kind) {
   const bindChips = () => chipsEl.querySelectorAll("[data-genre]").forEach(ch => ch.onclick = () => {
     chipsEl.querySelectorAll("[data-genre]").forEach(x => x.classList.remove("on"));
     ch.classList.add("on"); genre = ch.dataset.genre;
-    anime = genre === "Animes";
+    anime = animeGuide || genre === "Animes";
     // Genero vale p/ pagina inteira: catalogos dos addons (logo abaixo
     // dos chips) E vitrine. Antes so Animes recarregava os addons; os
     // outros generos so filtravam a vitrine fora da tela (print dele
@@ -4212,6 +4216,11 @@ async function mountShowcase(kind) {
     }
   };
   draw();
+  if (animeGuide) { // categorias na hora, sem esperar TMDB
+    chipsEl.innerHTML = genres.map(g =>
+      `<button class="chip ${genre === g ? "on" : ""}" data-genre="${esc(g)}">${esc(g)}</button>`).join("");
+    bindChips();
+  }
   /* Vitrine chega atrás da busca já ligada. Catálogo da assinatura idem:
      ele só decide o selo "Na sua lista", nunca segura a pesquisa. */
   items = await tmdbItems(type);
@@ -4221,7 +4230,7 @@ async function mountShowcase(kind) {
   if (!body.isConnected) return;
   // Guia de Animes dentro de Séries (pedido dele): chip próprio logo após
   // Todos; o conteúdo vem dos catálogos de animação/anime dos addons.
-  genres = ["Todos", ...(type === "tv" && !kidsActive() ? ["Animes"] : []),
+  if (!animeGuide) genres = ["Todos", ...(type === "tv" && !kidsActive() ? ["Animes"] : []),
     ...new Set(items.filter(i => titleKidsOk(i.genres)).flatMap(i => i.genres))]
     .filter(g => !kidsActive() || ["Todos","Animação","Família","Infantil","Aventura","Comédia","Fantasia"].includes(g))
     .slice(0, 15);
@@ -4229,7 +4238,7 @@ async function mountShowcase(kind) {
   // clicou, pede o PIN; com o PIN certo libera as duas guias
   // Hentai e Porn dentro da area. So assinante logado ve, nunca
   // no perfil infantil nem visitante. Sem Crime, vai no fim.
-  const adultChip = user && (activeSub() || isAdmin()) && !kidsActive()
+  const adultChip = !animeGuide && user && (activeSub() || isAdmin()) && !kidsActive()
     ? '<a class="chip adult-chip" href="#/adulto" title="Área +18 (com PIN)">🔞 +18</a>' : "";
   chipsEl.innerHTML = genres.map(g =>
     `<button class="chip ${genre === g ? "on" : ""}" data-genre="${esc(g)}">${esc(g)}</button>`
@@ -7303,7 +7312,10 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
   // Pagina do genero (chip Animacao/Acao/... igual Animes): catalogos
   // filtrados pelo genero, grade unica e cabecalho proprio na hora.
   const genreMode = !searching && (anime || (genre && genre !== "Todos"));
-  const genreLabel = anime ? "Animes" : genre;
+  const genreLabel = anime
+    ? (genre && genre !== "Todos" ? "Animes · " + genre : "Animes") : genre;
+  const animeGenre = anime && genre && genre !== "Todos"
+    ? genreNames(genre) : null;
   const wanted = anime ? ["Animation", "Animação", "Anime"] : genreNames(genre);
   // Cabeçalho ANTES de carregar os addons (print dele 30/12 21:49, site:
   // digitou "Dragon ball" em Séries e a tela seguiu "Catálogos dos
@@ -7436,6 +7448,10 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
         // genero era o bug; melhor vazio honesto que pagina errada.
         if (genreMode && !genreExtra && !(anime && isAnimeCat(c)))
           metas = metas.filter(m => metaHasGenre(m, wanted));
+        // Categoria dentro da guia Animes (Romance, Acao...): filtra
+        // pelo genero declarado; hentai/adulto ja saiu nos filtros.
+        if (animeGenre && !searching)
+          metas = metas.filter(m => metaHasGenre(m, animeGenre));
         // Busca: fora titulo sem relacao com o digitado (addon que
         // ignora o search devolve popular e poluia a tela); relevancia
         // primeiro, ordenacao escolhida dentro do mesmo nivel.
@@ -10248,7 +10264,7 @@ const remoteNav = (() => {
 })();
 
 /* ---------- roteador SPA ---------- */
-const ROUTES = ["inicio","area-cliente","tv","canais","filmes","series","download","favoritos","jogos","configuracoes","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
+const ROUTES = ["inicio","area-cliente","tv","canais","filmes","series","animes","download","favoritos","jogos","configuracoes","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
   "aplicativos","duvidas","suporte","revendedores","revendedor","cliente","checkout","teste","adulto","termos","privacidade","cancelamento"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
@@ -10294,6 +10310,7 @@ async function render() {
   else if (r === "jogos") { app.innerHTML = pageJogos(); mountJogos(); }
   else if (r === "filmes") { app.innerHTML = showcaseSection("Filmes"); mountShowcase("Filmes"); }
   else if (r === "series") { app.innerHTML = showcaseSection("Séries"); mountShowcase("Séries"); }
+  else if (r === "animes") { app.innerHTML = showcaseSection("Animes"); mountShowcase("Animes"); }
   else if (r === "plataformas") app.innerHTML = pagePlataformas();
   else if (r === "plataforma") { app.innerHTML = pagePlataforma(routeParams().get("id")); mountPlataforma(routeParams().get("id")); }
   else if (r === "filme" || r === "serie") {
@@ -10371,13 +10388,13 @@ $(".close").onclick = () => $("#modal").close();
 $("#top-search")?.addEventListener("submit", (e) => { e.preventDefault();
   const q = $("#top-search-input").value.trim(); if (!q) return;
   pendingSearch = q;
-  const dest = ["canais", "series"].includes(route()) ? route() : "filmes";
+  const dest = ["canais", "series", "animes"].includes(route()) ? route() : "filmes";
   if (route() === dest) render(); else location.hash = "#/" + dest; });
 $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", nativePlayer() ? "#/tv" : "#/inicio");
 render();
 loadRefPrices();
-ensureMe().then(() => { if (!["inicio","cliente","configuracoes","revendedor","checkout","area-cliente","tv","canais","favoritos","jogos","download","filmes","series","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) return;
+ensureMe().then(() => { if (!["inicio","cliente","configuracoes","revendedor","checkout","area-cliente","tv","canais","favoritos","jogos","download","filmes","series","animes","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) return;
   // Re-render inicial não apaga o que ele já digitou na busca enquanto o
   // perfil carregava: o texto volta pelo pendingSearch da guia nova.
   const typed = ($("#show-search")?.value || $("#cat-search")?.value || "").trim();
