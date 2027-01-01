@@ -3638,6 +3638,14 @@ function mountCatalog(kind) {
   function previewPlay(e) {
     if (document.querySelector("#modal")?.open) {
       previewSuspendedByModal = true; return; }
+    // Previa nativa ja tocando este canal (voltou da tela cheia ou
+    // fechou a guia): nao reinicia nem ressincroniza do zero
+    // (video dele 01/01 12:53).
+    if (nativePreviewUid === e.uid) {
+      showState("");
+      requestAnimationFrame(syncNativePreviewRect);
+      return;
+    }
     clearTimeout(previewTimer);
     if (channelLocked(e)) { showState(idleState(e)); return; }
     showState(loadingHTML(e));
