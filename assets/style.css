@@ -1886,3 +1886,8 @@ html:not(.native-app) .home-arte-preco{position:absolute;left:2.2%;top:91.2%;wid
   html.native-app .tv-layout.tv-immersive .tv-info{
     text-shadow:0 1px 10px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9)}
 }
+
+/*v227 dono 01/01:preco da arte numa linha so dentro da caixa em branco.
+  Fonte menor (4.9->4.0cqw) pra "R$ 16,99 /mes" nao sair nem quebrar,
+  com folga nas bordas. So o preco da arte; resto intacto.*/
+html:not(.native-app) .home-arte-preco{left:3%;width:31.5%;font-size:4cqw;white-space:nowrap;overflow:visible;text-align:center}
