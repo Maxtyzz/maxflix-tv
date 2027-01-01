@@ -1,15 +1,15 @@
 {
   "atualizado_em": "2027-01-01",
   "apk": {
-    "version": "1.3.9",
-    "version_code": 24,
-    "file": "MaxFlix-TV-1.3.9.apk",
-    "size": 3977120,
-    "sha256": "b1e8d41079c66b98db0a01a658529132b3ad7273b8b056efc84a46e0a48db7c1",
-    "notes": "Um voltar so sai do player direto pra guia inicial de canais, sem clicar varias vezes.",
+    "version": "1.4.0",
+    "version_code": 25,
+    "file": "MaxFlix-TV-1.4.0.apk",
+    "size": 3981216,
+    "sha256": "f1d2438c9ae4252decb662ba3838fe87f2b9f442363d79c72f3d8981b3dca99e",
+    "notes": "Um voltar so (gesto, tecla ou seta) sai do canal direto pra guia inicial, sem clicar varias vezes.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.9.apk.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.4.0.apk.b64.part",
       "count": 16
     }
   },

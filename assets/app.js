@@ -3191,7 +3191,7 @@ window.MaxFlixNativeResult = (r) => {
   // pelo mesmo caminho nativo, sem ficar parada/preta. E a guia
   // inicial de canais aparece de verdade (dono 01/01 00:01: voltar
   // do canal aberto tem que cair na lista, nao no imersivo sem guia).
-  if (route() === "tv") {
+  if (["tv", "canais", "favoritos"].includes(route())) {
     // Um passo so: guia visivel, fora do imersivo, foco no canal.
     tvGuide?.backToGuide?.();
     setTimeout(() => tvGuide?.resumePreview?.(), 350);
@@ -5363,7 +5363,7 @@ function trustSection() {
         <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
         simplesmente para — sem multa e sem pegadinha.</p></article>
       <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
-        <p>APK v1.3.9 para celular/TV e programa Windows v1.0.20, os dois com
+        <p>APK v1.4.0 para celular/TV e programa Windows v1.0.20, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
         <p>Dúvida ou problema de acesso? Fale com uma pessoa no <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a>,
@@ -5448,8 +5448,8 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.3.9.apk";
-const APK_SHA256 = "b1e8d41079c66b98db0a01a658529132b3ad7273b8b056efc84a46e0a48db7c1";
+const APK_FILE = "MaxFlix-TV-1.4.0.apk";
+const APK_SHA256 = "f1d2438c9ae4252decb662ba3838fe87f2b9f442363d79c72f3d8981b3dca99e";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -5554,11 +5554,11 @@ function pageApps() {
     instalar é opcional, só pra quem prefere o app na tela inicial.</p>
     <a class="outline" href="#/cliente">Entrar na minha conta</a></div>
     <div class="steps install-grid">
-    <article><h3>Celular Android — APK v1.3.9 · 4,0 MB</h3>
-    <button class="btn download-top" id="apk-btn">Baixar o APK v1.3.9 · 4,0 MB</button>
+    <article><h3>Celular Android — APK v1.4.0 · 4,0 MB</h3>
+    <button class="btn download-top" id="apk-btn">Baixar o APK v1.4.0 · 4,0 MB</button>
     <ol class="install-steps">
       <li>Toque em <b>Baixar o APK</b> logo acima e espere baixar</li>
-      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.9.apk</b>)</li>
+      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.4.0.apk</b>)</li>
       <li>Se o Android pedir permissão de “instalar apps desconhecidos”, permita:
       é o aviso normal de aplicativo baixado fora da Play Store</li>
       <li>Abra o app e escolha <b>Celular</b> (tela em pé) na primeira abertura</li>
@@ -5566,9 +5566,9 @@ function pageApps() {
     </ol>
     <p>Quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro,
     sem voltar ao site baixar.</p>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.9.apk · versão 1.3.9 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
-    <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.9 · 4,0 MB</h3>
-    <button class="btn download-top" id="apk-btn-tv">Baixar o APK v1.3.9 · 4,0 MB</button>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.4.0.apk · versão 1.4.0 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <article><h3>TV Box / Smart TV Android — mesmo APK v1.4.0 · 4,0 MB</h3>
+    <button class="btn download-top" id="apk-btn-tv">Baixar o APK v1.4.0 · 4,0 MB</button>
     <ol class="install-steps">
       <li>Na TV, abra o navegador e entre neste site, na guia <b>Download</b></li>
       <li>Toque em <b>Baixar o APK</b> logo acima e depois toque no arquivo para instalar; permita “instalar apps
@@ -5580,7 +5580,7 @@ function pageApps() {
     </ol>
     <p>Um APK só serve pro celular e pra TV: quem decide é a escolha
     <b>Celular</b> ou <b>TV</b> na primeira abertura.</p>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.9.apk · versão 1.3.9 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.4.0.apk · versão 1.4.0 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
     <article><h3>Windows 10/11 (PC) — v${WIN_VERSION} · ${WIN_SIZE}</h3>
     <button class="btn download-top" id="win-btn">Baixar para Windows · ${WIN_SIZE}</button>
     <ol class="install-steps">
@@ -5641,7 +5641,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem teste grátis de 1 hora sem cadastro: toque em Teste grátis e assista na hora. Cadastro só na hora de assinar."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador pelo navegador, a guia Download do site tem os aplicativos; dentro do app desktop/APK não precisa baixar nada. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.9) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.4.0) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço a partir do preço mínimo de cada plano (mensal a partir de R$ 16,65) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro aprovado na hora, sem esperar admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -10605,10 +10605,12 @@ const remoteNav = (() => {
     // (mostra a lista / sai do imersivo / foca o canal atual) sem
     // sair do app nem fechar o canal. Antes caia no historico/sair
     // (dono 01/01 00:01).
-    if (["tv", "canais", "favoritos"].includes(route())
-        && tvGuide?.backToGuide?.()) {
+    if (["tv", "canais", "favoritos"].includes(route())) {
+      const changed = tvGuide?.backToGuide?.();
       activate();
-      return true;
+      // Ja estava na guia inicial: sinaliza sair do app num voltar
+      // so, sem atravessar o historico de paginas (dono 01/01 01:18).
+      return changed ? true : "exit";
     }
     return false;
   };
