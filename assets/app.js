@@ -3478,7 +3478,12 @@ function mountCatalog(kind) {
   window.addEventListener("resize", syncNativePreviewRect);
   window.addEventListener("scroll", syncNativePreviewRect, true);
   window.__maxflixPreviewExpand = () => current && goFullscreen(current);
+  let nativePreviewAckTimer = null;
+  window.__maxflixPreviewPlaying = () => {
+    clearTimeout(nativePreviewAckTimer); nativePreviewAckTimer = null;
+  };
   window.__maxflixPreviewFailed = () => {
+    clearTimeout(nativePreviewAckTimer); nativePreviewAckTimer = null;
     const uid = nativePreviewUid;
     nativePreviewUid = null;
     if (uid && current?.uid === uid) {
@@ -3604,6 +3609,13 @@ function mountCatalog(kind) {
         payload.volume = Number($("#tv-vol").value || 80);
         nativePreviewUid = e.uid;
         previewBridge.preview(JSON.stringify(payload));
+        // Sem confirmacao de reproducao em 25s, nao fica branco
+        // infinito: cai pra previa web (prova dele 22:31).
+        clearTimeout(nativePreviewAckTimer);
+        nativePreviewAckTimer = setTimeout(() => {
+          if (nativePreviewUid === e.uid && current?.uid === e.uid)
+            window.__maxflixPreviewFailed();
+        }, 25000);
         currentSourceId = sources[order[0]].id;
         updateSourceBtn(e, order[0], sources.length);
         showState("");
