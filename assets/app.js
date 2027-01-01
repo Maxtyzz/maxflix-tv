@@ -3099,7 +3099,8 @@ const tvLogoHTML = (e, cls) => `<span class="${cls}"><span>${esc(((e.display_nam
             <div><b id="tv-info-title"></b><p id="channel-epg"></p></div>
           </div>
         </div>
-        <div class="tv-controls" aria-label="Controles do canal">
+        <div class="tv-controls" id="tv-controls" aria-label="Controles do canal">
+          <button id="tv-hud-grip" aria-label="Arrastar controles para o lado" title="Arraste para o lado · duplo clique volta ao centro">⠿</button>
           <button id="tv-prev" aria-label="Canal anterior" title="Canal anterior">⏮</button>
           <button id="tv-play" aria-label="Assistir ou pausar" title="Assistir / pausar">▶</button>
           <button id="tv-next" aria-label="Próximo canal" title="Próximo canal">⏭</button>
@@ -3229,6 +3230,15 @@ function mountCatalog(kind) {
     const open = $("#tv-guide-open"), close = $("#tv-guide-close");
     if (open) { open.hidden = !hidden; open.setAttribute("aria-expanded", String(!hidden)); }
     if (close) close.setAttribute("aria-expanded", String(!hidden));
+    // Fechar pela setinha nao recalculava o recorte da janela nativa:
+    // ficava o buraco da guia revelando o erro velho cortado na
+    // esquerda (prova dele 31/12 22:38). Recalcula sempre, e com a
+    // previa nativa tocando nenhum estado de erro fica na tela.
+    if (hidden && nativePreviewUid) {
+      const st = $("#tv-state"); if (st) { st.innerHTML = ""; st.hidden = true; }
+    }
+    requestAnimationFrame(() => syncNativePreviewRect());
+    setTimeout(() => syncNativePreviewRect(), 80);
   };
   const toggleGuide = () => {
     setGuideHidden(!$("#tv-layout")?.classList.contains("guide-hidden"));
@@ -3778,6 +3788,31 @@ function mountCatalog(kind) {
       playEntry(current, { startAfterId: currentSourceId, wrap: true });
   };
   $("#tv-toggle-guide").onclick = toggleGuide;
+  // HUD arrastavel pro lado (dono 31/12 22:38): alca na barra de
+  // controles, posicao lembrada no aparelho, duplo clique centra.
+  (() => {
+    const bar = $("#tv-controls"), grip = $("#tv-hud-grip");
+    if (!bar || !grip) return;
+    const clampDx = (dx) => Math.max(-(innerWidth / 2 - 90),
+      Math.min(innerWidth / 2 - 90, dx));
+    const applyDx = (dx) => { bar.style.left = `calc(50% + ${clampDx(dx)}px)`; };
+    let dx = Number(localStorage.getItem("maxflix_hud_dx") || 0) || 0;
+    if (dx) applyDx(dx);
+    grip.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault(); grip.setPointerCapture(ev.pointerId);
+      const startX = ev.clientX, startDx = dx;
+      const move = (e2) => { dx = clampDx(startDx + e2.clientX - startX);
+        applyDx(dx); syncNativePreviewRect(); };
+      const up = () => { grip.removeEventListener("pointermove", move);
+        grip.removeEventListener("pointerup", up);
+        localStorage.setItem("maxflix_hud_dx", String(Math.round(dx)));
+        syncNativePreviewRect(); };
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("pointerup", up);
+    });
+    grip.ondblclick = () => { dx = 0; bar.style.left = "";
+      localStorage.removeItem("maxflix_hud_dx"); syncNativePreviewRect(); };
+  })();
   $("#tv-guide-close").onclick = () => setGuideHidden(true);
   $("#tv-guide-open").onclick = () => setGuideHidden(false);
   $("#tv-play").onclick = () => {
