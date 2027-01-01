@@ -1847,3 +1847,42 @@ html:not(.native-app) .home-arte{position:relative;display:block;width:min(780px
 html:not(.native-app) .home-arte img{width:100%;height:auto;display:block}
 html:not(.native-app) .home-arte-preco{position:absolute;left:2.2%;top:91.2%;width:31%;height:7.2%;display:flex;align-items:center;justify-content:center;color:#ffd400;font-weight:900;font-style:italic;font-size:4.9cqw;letter-spacing:-.02em;white-space:nowrap;line-height:1;text-shadow:0 2px 0 #7a2b00,0 0 14px #ff9d0066}
 @media(max-width:900px){html:not(.native-app) .home-arte-wrap{margin-top:16px}}
+
+/*v226 dono 01/01:HUD/guia/setinha transparentes nos apps (desktop+APK).
+  Video nativo fica atras da WebView e o backdrop-filter amostrava o
+  fundo preto, virando bloco opaco. So html.native-app imersivo: sem
+  blur, alfa baixo, texto legivel com sombra. Site no navegador igual.*/
+@media(min-width:901px){
+  html.native-app .tv-layout.tv-immersive .tv-guide{
+    background:linear-gradient(175deg,rgba(10,10,16,.16),rgba(8,8,14,.20));
+    border-color:rgba(255,255,255,.22);box-shadow:none;
+    backdrop-filter:none;-webkit-backdrop-filter:none;
+    text-shadow:0 1px 8px rgba(0,0,0,.85),0 0 2px rgba(0,0,0,.9)}
+  html.native-app .tv-layout.tv-immersive .tv-search,
+  html.native-app .tv-layout.tv-immersive .tv-guide select,
+  html.native-app .tv-layout.tv-immersive .tv-guides .chip{
+    background:rgba(255,255,255,.08);backdrop-filter:none;
+    -webkit-backdrop-filter:none}
+  html.native-app .tv-layout.tv-immersive .tv-guides .chip.on{
+    background:rgba(255,255,255,.92)}
+  html.native-app .tv-layout.tv-immersive .tv-row:hover{
+    background:rgba(255,255,255,.10)}
+  html.native-app .tv-layout.tv-immersive .tv-row.on{
+    background:linear-gradient(120deg,rgba(45,212,191,.20),rgba(255,255,255,.08));
+    box-shadow:none}
+  html.native-app .tv-layout.tv-immersive .tv-controls{
+    background:rgba(10,10,16,.14);border-color:rgba(255,255,255,.22);
+    box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;
+    text-shadow:0 1px 8px rgba(0,0,0,.85),0 0 2px rgba(0,0,0,.9)}
+  html.native-app .tv-layout.tv-immersive .tv-controls button{
+    background:rgba(255,255,255,.08)}
+  html.native-app .tv-layout.tv-immersive .tv-guide-arrow{
+    background:rgba(10,10,16,.16);border-color:rgba(255,255,255,.30);
+    box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;
+    text-shadow:0 1px 8px rgba(0,0,0,.9)}
+  html.native-app .tv-layout.tv-immersive .tv-guide-arrow:hover,
+  html.native-app .tv-layout.tv-immersive .tv-guide-arrow:focus-visible{
+    background:var(--red)}
+  html.native-app .tv-layout.tv-immersive .tv-info{
+    text-shadow:0 1px 10px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9)}
+}

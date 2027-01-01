@@ -3940,13 +3940,15 @@ function mountCatalog(kind) {
       setGuideHidden(false);
       changed = true;
     }
-    const active = document.activeElement;
-    const row = focusCurrent();
+    focusCurrent();
     if (changed) {
       requestAnimationFrame(syncNativePreviewRect);
       setTimeout(syncNativePreviewRect, 80);
     }
-    return changed || (!!row && active !== row);
+    // Guia ja aberta e fora do imersivo: nao consome o voltar so
+    // mudando o foco (dono 01/01 11:46, clicava varias vezes).
+    // Retorna false e o voltar segue uma vez so (sair do app).
+    return changed;
   };
   const backBtn = $("#tv-back");
   if (backBtn) backBtn.onclick = () => { backToGuide(); };
@@ -10871,6 +10873,21 @@ const remoteNav = (() => {
       // Ja estava na guia inicial: sinaliza sair do app num voltar
       // so, sem atravessar o historico de paginas (dono 01/01 01:18).
       return changed ? true : "exit";
+    }
+    // Apps (APK/desktop): voltar de tela interna cai direto na
+    // guia-mae num clique so, sem atravessar o historico de hashes
+    // pagina por pagina (dono 01/01 11:46). Site no navegador nao
+    // muda: Escape continua sem navegar.
+    if (nativePlayer()) {
+      const r = route();
+      const parent = {
+        filme: "filmes", serie: "series", plataforma: "plataformas",
+        assistir: routeParams().get("adulto") === "1" ? "adulto" : "videos",
+        checkout: "planos", cliente: "configuracoes",
+        revendedor: "revendedores",
+      }[r] || "tv";
+      location.hash = "#/" + parent;
+      return true;
     }
     return false;
   };
