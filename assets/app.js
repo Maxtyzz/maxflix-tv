@@ -525,11 +525,22 @@ const chargePrice = (p) => viaReseller() ? resellerPrice(p) : p.price_cents;
 async function loadRefPrices() {
   if (!viaReseller()) return;
   try {
-    const { data } = await supa.from("reseller_public_prices")
-      .select("code,prices").eq("code", refCode()).maybeSingle();
-    if (data?.prices) { refPrices = data.prices;
+    let data = null;
+    try {
+      ({ data } = await supa.from("reseller_public_prices")
+        .select("code,prices").eq("code", refCode()).maybeSingle());
+    } catch { /* CDN do Supabase fora: tenta REST direto abaixo */ }
+    if (!data?.prices && cfg.supabaseUrl && cfg.supabaseAnonKey) {
+      const r = await fetch(cfg.supabaseUrl +
+        "/rest/v1/reseller_public_prices?select=code,prices&code=eq." +
+        encodeURIComponent(refCode()),
+        { headers: { apikey: cfg.supabaseAnonKey,
+          Authorization: "Bearer " + cfg.supabaseAnonKey } });
+      if (r.ok) data = (await r.json())?.[0] || null;
+    }
+    if (data?.code === refCode() && data?.prices) { refPrices = data.prices;
       if (["inicio","planos","checkout","tv","revendedores"].includes(route())) render(); }
-  } catch { /* sem preços públicos: mostra o sugerido, servidor decide */ }
+  } catch { /* sem preços públicos: arte mostra o direto, servidor decide */ }
 }
 // Repasse do lucro: todo último dia do mês, no Pix cadastrado.
 const nextPayoutDate = (now = new Date()) =>
@@ -5017,6 +5028,16 @@ async function mountPlataforma(id) {
    trilhas em alta com capas limpas, plataformas, benefícios,
    planos e CTA final — feita para a pessoa querer assinar. Só metadado
    real da vitrine; assistir continua só na lista autorizada. */
+// v225 dono 01/01: arte com caixa de preco em branco; preco mensal
+// dinamico sobreposto. Com ?ref= valido e preco publico do revendedor
+// carregado do servidor (reseller_public_prices, mesma fonte dos
+// planos), mostra o preco que o revendedor colocou; sem revendedor,
+// codigo invalido ou consulta falhando, mostra o direto R$ 9,99.
+const artePrecoMensal = () => {
+  const p = FALLBACK_PLANS[0];
+  return viaReseller() && validRefPrice(p, refPrices[p.id])
+    ? Number(refPrices[p.id]) : p.price_cents;
+};
 function pageInicio() {
   const member = activeSub() || isAdmin();
   return `<section class="page home">
@@ -5051,6 +5072,10 @@ function pageInicio() {
   </div>
   <div class="home-body">
     ${nativePlayer() ? "" : `<div class="wrap home-planos-link"><a class="planos-blink" href="#/planos">Planos</a></div>`}
+    ${nativePlayer() ? "" : `<div class="wrap home-arte-wrap"><a class="home-arte" href="#/planos" aria-label="MaxFlix TV: TV, filmes, séries e animes, teste grátis de 1 hora, planos a partir de ${money(artePrecoMensal())} por mês. Ver planos.">
+      <img src="assets/arte-maxflix-preco.svg?v=20270101arte225" alt="Arte da MaxFlix TV com teste grátis de 1 hora e planos a partir de ${money(artePrecoMensal())} por mês" loading="lazy" decoding="async">
+      <span class="home-arte-preco" aria-hidden="true">${money(artePrecoMensal())} /mês</span>
+    </a></div>`}
     ${member ? "" : realScreenSection()}
     ${member ? "" : howItWorksSection()}
     ${member ? "" : titleSearchSection()}
