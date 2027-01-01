@@ -1,15 +1,15 @@
 {
   "atualizado_em": "2026-12-31",
   "apk": {
-    "version": "1.3.6",
-    "version_code": 21,
-    "file": "MaxFlix-TV-1.3.6.apk",
-    "size": 3919701,
-    "sha256": "d2851d0b21542c92d2c0747d839c86eef57aaa76dd9e6fc94a0ebec6b2d97d79",
-    "notes": "Previa na telinha com o mesmo link/player da tela cheia, TV imersiva com lista/menu por cima e capa real nos cards.",
+    "version": "1.3.7",
+    "version_code": 22,
+    "file": "MaxFlix-TV-1.3.7.apk",
+    "size": 3977120,
+    "sha256": "b8cb7afa830446186d0428352629fff6b7c68511109144621b56da76fdceb438",
+    "notes": "Correcao da abertura: a 1.3.6 fechava sozinha no celular. Mesma interface transparente do desktop (guia e HUD).",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.6.apk.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.7.apk.b64.part",
       "count": 16
     }
   },
