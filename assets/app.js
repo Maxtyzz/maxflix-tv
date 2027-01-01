@@ -4114,8 +4114,7 @@ function showcaseSection(kind) {
         <option value="pop">Mais populares</option><option value="rating">Melhor nota</option>
         <option value="year">Mais recentes</option><option value="title">Título A–Z</option></select></div>
     <div class="chips" id="show-chips"></div><div id="addon-catalog"></div>
-    <div id="show-body"><div class="rail">${'<div class="skeleton show-skel"></div>'.repeat(6)}</div></div>
-    ${tmdbAttribution()}
+    <div id="show-body"></div>
   </section>`;
 }
 async function mountShowcase(kind) {
@@ -4151,51 +4150,13 @@ async function mountShowcase(kind) {
   const rail = (title, list) => list.length
     ? `<h3 class="rail-title">${esc(title)}</h3><div class="rail show-rail">${list.map(showcaseCard).join("")}</div>` : "";
   function draw() {
-    if (!items.length && !searchResults) {
-      // Vitrine ainda carregando: não dizer "nada encontrado" pra quem
-      // já digitou; o resultado dos addons aparece acima daqui.
-      if (query) body.innerHTML = `<div class="panel"><h3>Pesquisando “${esc(query)}”…</h3>
-        <p class="muted">Resultados dos catálogos logo acima; a vitrine entra em seguida.</p></div>`;
-      return; }
-    const base = (searchResults || items).filter(i => titleKidsOk(i.genres)
-      && !isSlateHiddenTitle({ id: i.id, name: i.title,
-        type: i.type === "movie" ? "movie" : "series" }));
-    const filtered = sortItems(base.filter(i =>
-      (genre === "Todos" || (anime ? i.genres.includes("Animação") : i.genres.includes(genre))) &&
-      (!query || normTitle(i.title + " " + i.originalTitle).includes(normTitle(query)))));
-    if (!filtered.length) {
-      body.innerHTML = anime
-        ? `<div class="panel"><h3>Animes nos catálogos acima ☝️</h3>
-          <p class="muted">A vitrine não tem anime agora; os animes dos addons estão logo acima.</p></div>`
-        : genre !== "Todos" && !query
-        ? `<div class="panel"><h3>${esc(genre)} nos catálogos acima ☝️</h3>
-          <p class="muted">A vitrine não tem ${esc(genre)} agora; os títulos dos addons estão logo acima.</p></div>`
-        : query
-        ? `<div class="panel"><h3>Nada na vitrine para “${esc(query)}”</h3>
-          <p class="muted">Confira os resultados dos catálogos dos addons logo acima daqui.</p></div>`
-        : `<div class="panel"><h3>Nada encontrado</h3>
-          <p class="muted">Tente outro título ou limpe o filtro de gênero.</p></div>`; return; }
-    // Ordenação escolhida (nota/recentes/A–Z) vira grade única ordenada:
-    // antes ela só mexia no fim da página e parecia não funcionar.
-    if (query || genre !== "Todos" || searchResults || sort !== "pop") {
-      const sortLabel = { rating: "Melhor nota", year: "Mais recentes",
-        title: "Título A–Z", pop: "Mais populares" }[sort];
-      body.innerHTML = `<h3 class="rail-title">${query
-          ? `${filtered.length} título(s) na vitrine para “${esc(query)}”${sort === "year" ? " · lançamento: mais novo → mais antigo" : ""}`
-          : `${anime ? "Animes" : genre !== "Todos" ? genre : kind} · ${sortLabel} (${filtered.length})`}</h3>
-        <div class="show-grid">${filtered.map(showcaseCard).join("")}</div>`; return; }
-    const topRated = [...base].filter(i => i.rating).sort((a, b) => b.rating - a.rating).slice(0, 14);
-    const recent = [...base].filter(i => i.year).sort((a, b) => b.year - a.year).slice(0, 14);
-    const genreRails = genres.slice(1, 5).map(g =>
-      rail(g, base.filter(i => i.genres.includes(g)).slice(0, 14))).join("");
-    // Dono 31/12 21:49: "remove esses catalogos nao ta indo" --
-    // fileiras Em alta agora/Mais bem avaliados (vitrine TMDB sem
-    // fonte, Assistir dava "Fonte nao encontrada") REMOVIDAS de
-    // Filmes e Series. Fileiras de catalogo que tocam ficam.
-    body.innerHTML = rail("Lançamentos e recentes", recent)
-      + genreRails
-      + `<h3 class="rail-title">Todos os ${kind.toLowerCase()}</h3>
-         <div class="show-grid">${filtered.map(showcaseCard).join("")}</div>`;
+    // Dono 31/12 21:49-21:50: catalogo TMDB com estrelas REMOVIDO
+    // inteiro de Filmes e Series (Em alta, Mais bem avaliados,
+    // Lancamentos, generos e Todos -- sem fonte, nao tocava).
+    // Ficam so os catalogos/addons que tocam (ex. Iracemaflix),
+    // montados acima em #addon-catalog. Busca/genero seguem
+    // valendo para os addons.
+    body.innerHTML = "";
   }
   const bindChips = () => chipsEl.querySelectorAll("[data-genre]").forEach(ch => ch.onclick = () => {
     chipsEl.querySelectorAll("[data-genre]").forEach(x => x.classList.remove("on"));
