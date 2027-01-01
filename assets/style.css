@@ -1711,3 +1711,10 @@ html.remote-nav .game-card:focus-within{transform:scale(1.05)}
   .cine-detail.has-episodes .cine-info>.muted,
   .cine-detail.has-episodes .cine-info>.fine{order:8}
 }
+
+/* Cards clicaveis de verdade (dono 31/12 21:32: banners "Em alta
+   agora" nao abriam): imagem/badge nunca roubam o clique do card,
+   card fica acima de qualquer camada da trilha. */
+.show-card,.poster{position:relative;z-index:1;cursor:pointer}
+.show-card img,.poster img,.show-card .show-badge,.poster .lock{pointer-events:none}
+#addon-rails p.muted{position:relative;z-index:0}

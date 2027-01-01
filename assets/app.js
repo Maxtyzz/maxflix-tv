@@ -3309,7 +3309,7 @@ function mountCatalog(kind) {
     s.innerHTML = html || ""; s.hidden = !html;
     const info = $("#tv-info"); if (info) info.hidden = !!html || !current;
     const play = s.querySelector("[data-tv-play]");
-    if (play) play.onclick = () => current && playEntry(current);
+    if (play) play.onclick = () => current && goFullscreen(current);
   }
   function updateInfo(e) {
     $("#channel-now").textContent = e.display_name || e.name;
@@ -3343,10 +3343,39 @@ function mountCatalog(kind) {
       <p class="muted">${esc(e.category || "Canal ao vivo")}</p>
       <button class="btn" data-tv-play="1">▶ Assistir</button></div>`;
   }
-  function select(e, play) {
+  // Previa tocando na guia (dono 31/12 21:30): canal selecionado ja
+  // toca na telinha da direita enquanto navega na lista; Assistir ou
+  // clicar na previa abre tela cheia (player nativo no app). No
+  // celular em pe (sem previa) o toque continua abrindo o nativo.
+  let previewTimer = null;
+  function previewPlay(e) {
+    clearTimeout(previewTimer);
+    if (channelLocked(e)) { showState(idleState(e)); return; }
+    showState(loadingHTML(e));
+    // Troca rapida na lista: so o ultimo canal abre fonte (nao
+    // martela o servidor a cada clique/seta).
+    previewTimer = setTimeout(() => {
+      if (current?.uid === e.uid) playEntry(e, { preview: true });
+    }, 300);
+  }
+  function goFullscreen(e) {
+    if (!e) return;
+    clearTimeout(previewTimer);
+    if (channelLocked(e)) return playEntry(e);
+    if (nativePlayer() && !clientArea) {
+      stopPlayback(); // previa para: sem audio duplicado no nativo
+      playEntry(e);
+      return;
+    }
+    if (video.paused && !hls && !activeEmbed) playEntry(e, { preview: true });
+    else if (video.paused) video.play().catch(() => {});
+    const w = $("#tv-player-wrap");
+    if (!document.fullscreenElement) w?.requestFullscreen?.().catch?.(() => {});
+  }
+  function select(e, play, opts = {}) {
     if (!e) return;
     if (e.adult && !adultToken)
-      return openAdultPinModal(() => select(e, play));
+      return openAdultPinModal(() => select(e, play, opts));
     const changed = current?.uid !== e.uid;
     current = e; seq++;
     if (changed) { currentSourceId = null; updateSourceBtn(e); }
@@ -3363,7 +3392,9 @@ function mountCatalog(kind) {
     if (row) { row.classList.add("on");
       row.querySelector("[data-tv-uid]")?.setAttribute("aria-selected", "true");
       row.scrollIntoView({ block: "nearest" }); }
-    if (play) playEntry(e);
+    if (play && opts.fullscreen) playEntry(e);
+    else if (play && !nativeListOnly() && !clientArea) previewPlay(e);
+    else if (play) playEntry(e);
     else if (changed) { showState(idleState(e));
       if (!channelLocked(e)) prefetchChannel(e); }
   }
@@ -3373,7 +3404,8 @@ function mountCatalog(kind) {
         onerror="this.outerHTML='<div class=&quot;tv-loading-logo tv-loading-letter&quot;>${esc(((e.display_name || e.name) || "C")[0])}</div>'">`
       : `<div class="tv-loading-logo tv-loading-letter">${esc(((e.display_name || e.name) || "C")[0])}</div>`}
     <b>${esc(e.display_name || e.name)}</b><p class="muted">Carregando transmissão…${esc(extra)}</p></div>`;
-  async function playEntry(e, { startAfterId = null, wrap = false } = {}) {
+  async function playEntry(e, { startAfterId = null, wrap = false,
+      preview = false } = {}) {
     if (!e) return;
     if (e.adult && !adultToken)
       return openAdultPinModal(() => playEntry(e, { startAfterId, wrap }));
@@ -3402,14 +3434,15 @@ function mountCatalog(kind) {
         // sozinho para a próxima que funciona, sem fazer nada.
         const r = await playSources(video, clientArea
           ? { ...e.raw, max_height: 720 } : e.raw, {
-          maxHeight: clientArea ? 720 : 0, inline: clientArea,
+          maxHeight: clientArea ? 720 : 0,
+          inline: clientArea || preview,
           startAfterId, wrap, isCurrent: () => mySeq === seq,
           onAttempt: (idx, total) => {
             updateSourceBtn(e, idx, total);
             if (total > 1) showState(loadingHTML(e, ` fonte ${idx + 1}/${total}`));
           },
           onSwitch: (failedId) => {
-            if (mySeq === seq) playEntry(e, { startAfterId: failedId });
+            if (mySeq === seq) playEntry(e, { startAfterId: failedId, preview });
           },
         });
         if (mySeq !== seq || !r) return;
@@ -3514,7 +3547,7 @@ function mountCatalog(kind) {
   }
   const maybeSelectFirst = () => {
     if (filtered.length && video.paused && !hls &&
-        !filtered.some((e) => e.uid === current?.uid)) select(filtered[0], false);
+        !filtered.some((e) => e.uid === current?.uid)) select(filtered[0], true);
   };
   $("#cat-search").oninput = debounce((ev) => {
     query = normTv(ev.target.value); shownLimit = 200; draw(); maybeSelectFirst(); });
@@ -3535,7 +3568,8 @@ function mountCatalog(kind) {
     if (!video.src && !hls) return current && playEntry(current);
     video.paused ? video.play().catch(() => {}) : video.pause();
   };
-  video.onclick = () => $("#tv-play").click();
+  video.onclick = () => document.fullscreenElement
+    ? $("#tv-play").click() : current && goFullscreen(current);
   video.onplay = () => { $("#tv-play").textContent = "⏸"; };
   video.onpause = () => { $("#tv-play").textContent = "▶"; };
   $("#tv-vol").oninput = (ev) => {
@@ -3555,7 +3589,13 @@ function mountCatalog(kind) {
     const i = rows.indexOf(document.activeElement);
     if (i < 0) return;
     ev.preventDefault();
-    rows[(i + (ev.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
+    const row = rows[(i + (ev.key === "ArrowDown" ? 1 : -1)
+      + rows.length) % rows.length];
+    row?.focus();
+    // Setas trocam o canal selecionado e a previa acompanha tocando.
+    const e = entryOf(row?.dataset.tvUid);
+    if (e && e.uid !== current?.uid) { clientAuto = false;
+      stopClientRotate(); select(e, true); }
   });
   tvGuide = {
     // Aba esquerda do player nativo: canais da guia/filtro atual
@@ -3600,7 +3640,7 @@ function mountCatalog(kind) {
       entries.some((x) => !x.demo && String(x.id) === String(id)),
     playCatalog: (id) => {
       const e = entries.find((x) => !x.demo && String(x.id) === String(id));
-      if (e) select(e, true);
+      if (e) select(e, true, { fullscreen: true });
       else toast("Canal ainda carregando na guia. Tente de novo em instantes.");
     },
     // Troca direta no player nativo: acha o canal e sincroniza a guia
@@ -3658,7 +3698,7 @@ function mountCatalog(kind) {
     });
     if (current) updateInfo(current);
   }, 60000);
-  if (filtered[0]) select(filtered[0], false);
+  if (filtered[0]) select(filtered[0], true);
   // Enquanto a grade não chega, a guia fica vazia sincronizando —
   // sem canal demonstrativo segurando a tela (dono 31/12 16:34).
   { const n = $("#tv-load-note");
@@ -3699,9 +3739,9 @@ function mountCatalog(kind) {
     } else note.hidden = true;
     drawGuides(); draw();
     if (clientArea) startClientAuto();
-    else if (!current && filtered[0]) select(filtered[0], false);
+    else if (!current && filtered[0]) select(filtered[0], true);
     else if (query && filtered.length && current &&
-      !filtered.some((e) => e.uid === current.uid)) select(filtered[0], false);
+      !filtered.some((e) => e.uid === current.uid)) select(filtered[0], true);
     else if (current) updateInfo(current);
   })();
 }
@@ -4658,12 +4698,12 @@ function pageInicio() {
         <div><div class="eyebrow">Aplicativo</div><h2>Baixe o APK da MaxFlix</h2>
         <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p>
         <ol class="install-steps">
-          <li>Baixe o APK aqui do site (v1.3.4 · 4,0 MB)</li>
+          <li>Baixe o APK aqui do site (v1.3.5 · 4,0 MB)</li>
           <li>Toque no arquivo e permita instalar, se o Android pedir</li>
           <li>Abra o app e escolha <b>Celular</b> ou <b>TV</b></li>
         </ol>
         <p class="fine">Não quer instalar? Assista no navegador, sem baixar nada.</p></div>
-        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.4</button>
+        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.5</button>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
       <article class="home-quick-card home-quick-windows" data-app-download>
@@ -5037,7 +5077,7 @@ function trustSection() {
         <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
         simplesmente para — sem multa e sem pegadinha.</p></article>
       <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
-        <p>APK v1.3.4 para celular/TV e programa Windows v1.0.16, os dois com
+        <p>APK v1.3.5 para celular/TV e programa Windows v1.0.16, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
         <p>Dúvida ou problema de acesso? Fale com uma pessoa no <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a>,
@@ -5122,8 +5162,8 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.3.4.apk";
-const APK_SHA256 = "07749448d652d52ff4e6a4401b002826080eb19e381b75c8cfb938ee12091c76";
+const APK_FILE = "MaxFlix-TV-1.3.5.apk";
+const APK_SHA256 = "603404cfeb53eb5cb89fde2c2af9cf56e35c3cdf19a6ed1bfc80425c148687d3";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -5190,11 +5230,11 @@ function pageApps() {
     instalar é opcional, só pra quem prefere o app na tela inicial.</p>
     <a class="outline" href="#/cliente">Entrar na minha conta</a></div>
     <div class="steps install-grid">
-    <article><h3>Celular Android — APK v1.3.4 · 4,0 MB</h3>
+    <article><h3>Celular Android — APK v1.3.5 · 4,0 MB</h3>
     <button class="btn download-top" id="apk-btn">Baixar o APK · 4,0 MB</button>
     <ol class="install-steps">
       <li>Toque em <b>Baixar o APK</b> logo acima e espere baixar</li>
-      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.4.apk</b>)</li>
+      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.5.apk</b>)</li>
       <li>Se o Android pedir permissão de “instalar apps desconhecidos”, permita:
       é o aviso normal de aplicativo baixado fora da Play Store</li>
       <li>Abra o app e escolha <b>Celular</b> (tela em pé) na primeira abertura</li>
@@ -5202,8 +5242,8 @@ function pageApps() {
     </ol>
     <p>Quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro,
     sem voltar ao site baixar.</p>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.4.apk · versão 1.3.4 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
-    <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.4 · 4,0 MB</h3>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.5.apk · versão 1.3.5 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.5 · 4,0 MB</h3>
     <button class="btn download-top" id="apk-btn-tv">Baixar o APK · 4,0 MB</button>
     <ol class="install-steps">
       <li>Na TV, abra o navegador e entre neste site, na guia <b>Download</b></li>
@@ -5216,7 +5256,7 @@ function pageApps() {
     </ol>
     <p>Um APK só serve pro celular e pra TV: quem decide é a escolha
     <b>Celular</b> ou <b>TV</b> na primeira abertura.</p>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.4.apk · versão 1.3.4 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.5.apk · versão 1.3.5 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
     <article><h3>Windows 10/11 (PC) — v${WIN_VERSION} · ${WIN_SIZE}</h3>
     <a class="btn download-top" href="${WIN_URL}">Baixar para Windows · ${WIN_SIZE}</a>
     <ol class="install-steps">
@@ -5277,7 +5317,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem teste grátis de 1 hora sem cadastro: toque em Teste grátis e assista na hora. Cadastro só na hora de assinar."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador pelo navegador, a guia Download do site tem os aplicativos; dentro do app desktop/APK não precisa baixar nada. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.4) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.5) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço a partir do preço mínimo de cada plano (mensal a partir de R$ 16,65) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro aprovado na hora, sem esperar admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -6339,6 +6379,42 @@ function streamLangTier(st, anime = false) {
   if (other) return 0; // turco/hindi/japones cru etc.: fora
   return 5; // sem sinal de idioma (addon gringo): provavel ingles original, ultima reserva
 }
+/* Legenda PT buscada nas outras fontes do MESMO titulo/episodio
+   (dono 31/12 21:19: "tem uns que ja vem legenda ai nao precisa;
+   esse veio sem legenda ai precisa"). Fonte dublado PT ou que
+   declara "legendado" (legenda queimada/embutida na imagem) NAO
+   recebe faixa externa, pra nao duplicar. Fonte sem legenda
+   nenhuma (audio original/japones/ingles sem sinal PT) recebe a
+   faixa PT externa que outra fonte do mesmo episodio trouxe,
+   ligada por padrao. */
+function streamDeclaresPt(st) {
+  const txt = [st.name, st.title, st.description].filter(Boolean).join(" \n ");
+  const addon = String(st._addon || "");
+  const ptAudio = /🇧🇷|🇵🇹|dublado|portugu[eê]s|pt[-_ ]?br|[áa]udio\s*pt\b/i.test(txt)
+    || (BR_ADDON.test(addon) && /dual\s*[áa]udio/i.test(txt));
+  const ptBurned = /legendado|legenda[^\n]{0,24}(portugu|pt[-_ ]?br|\bpt\b)/i.test(txt);
+  return ptAudio || ptBurned;
+}
+function ptSubtitlePool(candidates) {
+  const seen = new Set(); const out = [];
+  for (const c of candidates || [])
+    for (const s of c.subtitles || []) {
+      if (!isPtLang(s.lang || s.language)) continue;
+      if (!/^https?:\/\//.test(s.url || "") || seen.has(s.url)) continue;
+      seen.add(s.url); out.push({ url: s.url, lang: "por" });
+    }
+  return out;
+}
+function subtitlesForSource(st, candidates) {
+  const own = [...(st.subtitles || [])]
+    .filter(s => /^https?:\/\//.test(s.url || ""))
+    .map(s => ({ url: s.url, lang: String(s.lang || s.language || "") }));
+  if (own.some(s => isPtLang(s.lang))) return own;
+  if (streamDeclaresPt(st)) return own; // queimada/dublado: nao duplicar
+  const pool = ptSubtitlePool(candidates)
+    .filter(s => !own.some(o => o.url === s.url));
+  return [...pool, ...own];
+}
 function streamQualityScore(st) {
   const txt = [st.name, st.title, st.description].filter(Boolean).join(" \n ");
   let q = 25; // sem resolucao declarada: meio-termo
@@ -6725,12 +6801,12 @@ function buildAddonNativePayload(candidates, meta, episode, watch = null) {
       // Legenda externa do addon, PT primeiro: fonte de reserva
       // em ingles/espanhol toca com legenda em portugues quando
       // o addon traz a faixa (dono 31/12 15:38).
-      subtitles: [...(c.subtitles || [])]
-        .filter(s => /^https?:\/\//.test(s.url || ""))
-        .sort((x, y) => (isPtLang(y.lang || y.language) ? 1 : 0)
-          - (isPtLang(x.lang || x.language) ? 1 : 0))
-        .map(s => ({ url: s.url,
-          lang: String(s.lang || s.language || "") })) })) };
+      // Faixa propria do addon + legenda PT buscada nas outras
+      // fontes do mesmo episodio quando esta nao tem legenda
+      // nenhuma (queimada/dublado nao duplica -- dono 31/12 21:19).
+      subtitles: subtitlesForSource(c, candidates)
+        .sort((x, y) => (isPtLang(y.lang) ? 1 : 0)
+          - (isPtLang(x.lang) ? 1 : 0)) })) };
 }
 /* Resolve proximo/anterior episodio do contexto atual (serie, anime
    e Hentai/Porn do +18 -- dono 31/12 18:52: "nao tem opcao de
@@ -6942,8 +7018,8 @@ function playStreamCandidates(box, streams,
     // Legenda externa PT do addon ligada por padrao: fonte de
     // reserva em ingles/espanhol toca legendada em portugues
     // quando o addon traz a faixa (dono 31/12 15:38).
-    const ptExtSub = (stream.subtitles || []).find(s =>
-      isPtLang(s.lang || s.language) && /^https?:\/\//.test(s.url || ""));
+    const ptExtSub = subtitlesForSource(stream, candidates).find(s =>
+      isPtLang(s.lang) && /^https?:\/\//.test(s.url || ""));
     if (ptExtSub) {
       const tr = document.createElement("track");
       tr.kind = "subtitles"; tr.srclang = "pt";
@@ -7179,7 +7255,11 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
   else if (genreMode) slot.innerHTML =
     `<h3 style="margin-top:36px">${esc(genreLabel)}</h3>
       <div id="addon-rails"><p class="muted">Carregando ${esc(genreLabel)}…</p></div>`;
-  let addons = (await loadAddons()).filter(a => a.enabled);
+  // Addon adulto nunca entra no catalogo geral (dono 31/12 21:32:
+  // aviso "Porn Tube: catalogo indisponivel" vazava na guia de
+  // Series acima dos banners; adulto so na area +18 com PIN).
+  let addons = (await loadAddons()).filter(a => a.enabled
+    && !isAdultAddonConfig(a));
   if (seq !== addonCatalogSeq || !slot.isConnected) return;
   // Pesquisando, entra a busca de títulos do Cinemeta (catálogo oficial
   // de metadados do Stremio, com busca própria): é ela que acha qualquer
@@ -9289,7 +9369,7 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
               ${meta.runtime ? `<span class="cine-badge">${esc(meta.runtime)}</span>` : ""}
               <span class="cine-badge cert">+18</span>
             </p>
-            ${(meta.genres || []).length ? `<p class="cine-genres">${esc(meta.genres.map(genrePt).join(" · "))}</p>` : ""}
+            ${(Array.isArray(meta.genres) ? meta.genres : [meta.genres].filter(Boolean)).length ? `<p class="cine-genres">${esc((Array.isArray(meta.genres) ? meta.genres : [meta.genres]).map(genrePt).join(" · "))}</p>` : ""}
             <div class="cine-actions">
               ${!videos.length
                 ? `<button class="cine-btn primary" data-adult-stream="${esc(id)}">▶ Assistir</button>` : ""}
