@@ -4133,7 +4133,7 @@ async function mountShowcase(kind) {
   let items = [], genres = animeGuide
     ? ["Todos", "Romance", "Comédia", "Aventura", "Ação", "Drama",
        "Fantasia", "Ficção e Fantasia", "Terror", "Mistério", "Suspense"]
-    : ["Todos", ...(type === "tv" ? ["Animes"] : [])];
+    : ["Todos"];
   let genre = "Todos", query = pendingSearch,
     sort = String(pendingSearch || "").trim().length >= 2 ? "year" : "pop",
     anime = animeGuide, searchResults = null, debounce = null, addonDebounce = null, searchAbort = null;
@@ -4230,7 +4230,7 @@ async function mountShowcase(kind) {
   if (!body.isConnected) return;
   // Guia de Animes dentro de Séries (pedido dele): chip próprio logo após
   // Todos; o conteúdo vem dos catálogos de animação/anime dos addons.
-  if (!animeGuide) genres = ["Todos", ...(type === "tv" && !kidsActive() ? ["Animes"] : []),
+  if (!animeGuide) genres = ["Todos",
     ...new Set(items.filter(i => titleKidsOk(i.genres)).flatMap(i => i.genres))]
     .filter(g => !kidsActive() || ["Todos","Animação","Família","Infantil","Aventura","Comédia","Fantasia"].includes(g))
     .slice(0, 15);
