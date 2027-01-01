@@ -557,6 +557,17 @@ async function loadPlans() {
   if (["inicio","planos","tv"].includes(route())) render();
 }
 const planById = (id) => plans.find(p => p.id === id) || FALLBACK_PLANS.find(p => p.id === id);
+// Conta com acesso ativo/vitalicio nao vai pra pagamento (dono
+// 31/12 21:37: Admin Vitalicio clicava QUERO ASSINAR e caia no
+// checkout). Vale pra qualquer assinante ativo; preco e fluxo de
+// quem nao assina intactos.
+const hasActiveAccess = () => isAdmin() || activeSub();
+const accessLabel = () => isAdmin() ||
+    (subscription?.expires_at &&
+     new Date(subscription.expires_at).getFullYear() > 2100)
+  ? "Você já tem acesso vitalício"
+  : "Você já tem acesso ativo até " +
+    new Date(subscription.expires_at).toLocaleDateString("pt-BR");
 function planCard(p) {
   const price = chargePrice(p);
   const per = Math.round(price / p.duration_months);
@@ -576,7 +587,10 @@ function planCard(p) {
       <li>Renovação manual, sem cobrança surpresa</li>
     </ul>
     ${entry && !viaReseller() ? `<p class="fine plan-pix-note">No Pix pelo Mercado Pago: pagou, o acesso libera sozinho em instantes, sem mandar comprovante. Cadastro só nesta hora, pra assinatura ficar na sua conta.</p>` : ""}
-    <button class="btn" data-plan="${esc(p.id)}">${entry && !viaReseller() ? "Quero 30 dias por R$ 9,99" : "QUERO ASSINAR"}</button></article>`;
+    ${hasActiveAccess()
+      ? `<p class="fine ok"><b>✅ ${accessLabel()}</b></p>
+         <button class="btn" disabled aria-disabled="true">Você já tem acesso</button>`
+      : `<button class="btn" data-plan="${esc(p.id)}">${entry && !viaReseller() ? "Quero 30 dias por R$ 9,99" : "QUERO ASSINAR"}</button>`}</article>`;
 }
 function bindPlans(root = document) {
   root.querySelectorAll("[data-plan]").forEach(b =>
@@ -586,7 +600,10 @@ function bindPlans(root = document) {
     card.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goCheckout(card.dataset.planCard); } };
   });
 }
-function goCheckout(planId) { location.hash = "#/checkout?plano=" + encodeURIComponent(planId); }
+function goCheckout(planId) {
+  if (hasActiveAccess()) { toast("✅ " + accessLabel() + ". Nada a pagar.");
+    location.hash = "#/tv"; return; }
+  location.hash = "#/checkout?plano=" + encodeURIComponent(planId); }
 const PAY_STATE_LABEL = { pending: "Aguardando pagamento", processing: "Em processamento",
   paid: "Aprovado", rejected: "Recusado", cancelled: "Cancelado", expired: "Expirado",
   refunded: "Estornado", contested: "Contestado" };
@@ -1203,7 +1220,11 @@ function isAdultChannel(i) {
    metadado, genero Adult/Hentai/Erotico, nome do titulo/catalogo/
    addon com hentai/porn/xxx/+18/onlyfans. Classificacao 18 sozinha
    NAO bloqueia (filme comum 18 continua normal). */
-const ADULT_META_RE = /(hentai|porn|xxx|onlyfans|pornhub|xvideos|redtube|brazzers|\+18|18\+|adultos?\b|adult\b|erotic|erotico|erótico)/i;
+// Inclui os addons adultos cadastrados pelo nome (Midnight, Porn
+// Tube, OnlyPorn, Hanime, JAV): sem "jav/midnight/hanime/onlyporn/
+// uncensored" aqui, a fileira "JAV - JAV Uncensored" vazava pra guia
+// Filmes fora da area +18 (print dono 31/12 21:35).
+const ADULT_META_RE = /(hentai|porn|xxx|onlyfans|pornhub|xvideos|redtube|brazzers|\+18|18\+|adultos?\b|adult\b|erotic|erotico|erótico|\bjav\b|midnight|hanime|onlyporn|uncensored)/i;
 const isAdultText = (t) => ADULT_META_RE.test(String(t || ""));
 function isAdultMeta(m, context = "") {
   if (!m) return false;
@@ -4264,8 +4285,10 @@ async function pageShowcaseDetail(type, id) {
           ${item.genres.length ? `<p class="cine-genres">${esc(item.genres.join(" · "))}</p>` : ""}
           <div class="cine-actions">${canWatch
             ? `<button class="cine-btn primary" id="show-watch" data-cat-id="${esc(auth.id)}">▶ Assistir</button>`
-            : isAdmin()
-              ? `<a class="cine-btn primary" href="#/${type === "movie" ? "filmes" : "series"}">▶ Assistir nos catálogos</a>`
+            : (isAdmin() || activeSub())
+              ? `<button class="cine-btn primary" id="show-addon-watch"
+                  data-title="${esc(item.originalTitle || item.title)}"
+                  data-year="${item.year || ""}" data-mtype="${type === "movie" ? "movie" : "series"}">▶ Assistir</button>`
               : auth
               ? `<a class="cine-btn primary" href="#/planos">▶ Assinar para assistir</a>`
               : `<a class="cine-btn" href="#/planos">Ver planos</a>`}
@@ -4274,7 +4297,7 @@ async function pageShowcaseDetail(type, id) {
             <a class="cine-btn" href="${back}">← Voltar</a></div>
           <p class="cine-overview" data-synopsis>${esc(item.overview || "Sinopse ainda não disponível em português.")}</p>
           <div id="cine-credits-slot"></div>
-          ${isAdmin() && !canWatch ? `<p class="muted">Admin vitalício: acesso liberado, sem pagamento. Escolha o título com capa nos catálogos da guia.</p>`
+          ${isAdmin() && !canWatch ? `<p class="muted">Admin vitalício: acesso liberado, sem pagamento. Assistir busca a fonte nos catálogos autorizados.</p>`
             : !auth ? `<p class="muted">Este título ainda não está na lista autorizada da MAXFLIX TV.</p>` : ""}
           <p class="fine">Ficha informativa TMDB nº ${esc(item.id)} · reprodução somente de conteúdo com distribuição autorizada.</p>
         </div>
@@ -4291,6 +4314,38 @@ async function pageShowcaseDetail(type, id) {
 function mountShowcaseDetail() {
   const b = $("#show-watch");
   if (b) b.onclick = () => playItem(b.dataset.catId);
+  // Card da vitrine (Em alta/Mais bem avaliados, selo Liberado) abre
+  // a ficha, mas o Assistir voltava pra guia sem tocar (dono 31/12
+  // 21:35). Agora Assistir acha o titulo nos addons autorizados
+  // (Cinemeta da o id IMDb) e abre a mesma ficha tocavel dos cards
+  // de catalogo, com episodios e fontes PT primeiro.
+  const aw = $("#show-addon-watch");
+  if (aw) aw.onclick = async () => {
+    aw.disabled = true; aw.textContent = "Buscando fonte…";
+    try {
+      const title = aw.dataset.title, year = aw.dataset.year;
+      const cat = await addonFetch(CINEMETA_SEARCH,
+        `/catalog/${aw.dataset.mtype}/top/search=${encodeURIComponent(title)}.json`,
+        null, 6000);
+      const hit = (cat.metas || []).find(x => /^tt\d+/.test(x.id || "")
+        && normTitle(x.name) === normTitle(title)
+        && (!year || String(x.releaseInfo || x.year || "").includes(year))
+        && !isAdultMeta(x));
+      if (!hit) { toast("Fonte não encontrada nos catálogos autorizados agora."); return; }
+      const addons = [CINEMETA_SEARCH,
+        ...(await loadAddons()).filter(x => x.enabled
+          && !isAdultAddonConfig(x))];
+      const fake = document.createElement("button");
+      fake.dataset.addonMeta =
+        `${CINEMETA_SEARCH.manifestUrl}|${aw.dataset.mtype}|${hit.id}`;
+      fake.title = hit.name || title;
+      const holder = document.createElement("div");
+      holder.appendChild(fake); document.body.appendChild(holder);
+      bindAddonMetaButtons(holder, addons);
+      fake.click(); holder.remove();
+    } catch { toast("Não deu para buscar a fonte agora. Tente de novo."); }
+    finally { aw.disabled = false; aw.textContent = "▶ Assistir"; }
+  };
   document.querySelector("[data-title-fav]")?.addEventListener("click", (e) =>
     toggleTitleMark("favs", e.currentTarget.dataset.markKey, e.currentTarget));
   document.querySelector("[data-title-watched]")?.addEventListener("click", (e) =>
@@ -4461,7 +4516,8 @@ async function platformTitles(platform) {
   // 2) Catálogos dos addons ativados identificados como a plataforma.
   const fromAddons = async () => {
     const items = []; const usedAddons = [];
-    const addons = (await loadAddons()).filter(a => a.enabled && !a.searchOnly);
+    const addons = (await loadAddons()).filter(a => a.enabled
+      && !a.searchOnly && !isAdultAddonConfig(a));
     await Promise.all(addons.map(async (a) => {
       try {
         // Sem "signal" aqui: variavel nao existia nesta funcao e o
@@ -4470,7 +4526,8 @@ async function platformTitles(platform) {
         const manifest = await addonManifest(a);
         const addonIsPlatform = platformMatches(platform,
           (a.name || "") + " " + (manifest.name || "") + " " + (manifest.id || ""));
-        if (isAdultText(adultAddonContext(a, manifest))) return;
+        if (manifest.behaviorHints?.adult === true ||
+            isAdultText(adultAddonContext(a, manifest))) return;
         const cats = (manifest.catalogs || []).filter(c =>
           !isAdultText(adultAddonContext(a, manifest, c)) &&
           (c.type === "movie" || c.type === "series") &&
@@ -5477,6 +5534,9 @@ function pageCheckout(params) {
     </div></div></section>`;
 }
 function mountCheckout(params) {
+  if (hasActiveAccess()) {
+    toast("✅ " + accessLabel() + ". Nada a pagar.");
+    location.hash = "#/tv"; return; }
   const p = planById(params.get("plano") || "mensal") || FALLBACK_PLANS[0];
   const price = chargePrice(p);
   let method = "pix";
@@ -7327,7 +7387,8 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
   await Promise.all(addons.map(async (a, ai) => {
     try {
       const manifest = await addonManifest(a);
-      if (isAdultText(adultAddonContext(a, manifest))) { done++; render(); return; }
+      if (manifest.behaviorHints?.adult === true ||
+          isAdultText(adultAddonContext(a, manifest))) { done++; render(); return; }
       const isAnimeCat = (c) => /anime|anima/i.test(String(c.id || "") + " " + String(c.name || ""));
       const hasAnimationGenre = (c) => (c.extra || []).some(e => e && e.name === "genre"
         && (e.options || []).includes("Animation"));
