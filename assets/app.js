@@ -1110,6 +1110,27 @@ const CAT_ART = { Infantil:["#f59e0b","#ef233c"], Esportes:["#16a34a","#065f46"]
   "Documentários":["#0ea5e9","#1e3a8a"], "Notícias":["#334155","#0f172a"],
   Entretenimento:["#EF233C","#7f1d2d"], "Música":["#8b5cf6","#4c1d95"],
   Internacional:["#0891b2","#164e63"], Filmes:["#EF233C","#450a0a"], "Séries":["#db2777","#500724"] };
+
+// Card sem capa nunca fica preto (dono 31/12 22:00, busca "rau"):
+// placeholder com gradiente + titulo atras da imagem; se a capa
+// falhar, tenta a alternativa (background/logo) e por fim revela
+// o placeholder bonito.
+const POSTER_GRADIENTS = [["#ef233c","#450a0a"],["#db2777","#500724"],
+  ["#8b5cf6","#4c1d95"],["#0ea5e9","#1e3a8a"],["#16a34a","#065f46"],
+  ["#f59e0b","#7c2d12"],["#0891b2","#164e63"],["#e11d48","#881337"]];
+function posterArt(title, ...urls) {
+  const t = String(title || "MaxFlix TV");
+  let h = 0; for (const c of t) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  const [a, b] = POSTER_GRADIENTS[h % POSTER_GRADIENTS.length];
+  const list = urls.filter(u => typeof u === "string" && /^https?:\/\//i.test(u));
+  const img = list.length ? `<img src="${esc(list[0])}"${
+    list[1] ? ` data-alt="${esc(list[1])}"` : ""} alt="Capa de ${esc(t)}"
+    loading="lazy" decoding="async"
+    onerror="this.dataset.alt?(this.src=this.dataset.alt,this.removeAttribute('data-alt')):this.remove()">` : "";
+  return `<div class="poster-art poster-fallback"
+    style="background:linear-gradient(155deg,${a},${b})">
+    <span>${esc(t)}<small>MAXFLIX TV</small></span>${img}</div>`;
+}
 function posterCard(title, sub, cat, locked = true, id = "") {
   const [a, b] = CAT_ART[cat] || CAT_ART.Entretenimento;
   return `<button class="poster" title="${esc(title)}" ${id ? `data-cat-id="${esc(id)}"` : `data-locked="1"`}>
@@ -6798,9 +6819,7 @@ function continueWatchingRail() {
     ${items.map(e => `<button class="poster" title="${esc(e.title || "")}"
       data-addon-meta="${esc(e.manifestUrl)}|${esc(e.type || "movie")}|${esc(e.metaId)}"
       data-resume-stream="${esc(e.streamId || e.metaId)}">
-      <div class="poster-art">${e.poster
-        ? `<img src="${esc(e.poster)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
-        : `<span>${esc(e.title || "")}</span>`}</div>
+      ${posterArt(e.title, e.poster)}
       <div class="poster-meta"><b>${esc(e.title || "Sem título")}</b>
       <small>${esc(e.label || "")} ${left(e)}</small></div>
       <span class="watch-bar"><i style="width:${e.dur ? Math.min(100, e.pos / e.dur * 100) : 0}%"></i></span>
@@ -7376,7 +7395,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
       return `<button class="poster" title="${esc(cleanName)}" data-addon-meta="${esc(a.manifestUrl)}|${esc(e.type)}|${esc(m.id)}"${
         alts.length ? ` data-alt-metas="${esc(encodeURIComponent(JSON.stringify(
           alts.map(x => ({ u: x.addon.manifestUrl, t: x.type, id: x.meta.id }))))) }"` : ""}>
-        <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="Capa de ${esc(cleanName)}" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(cleanName)}</span>`}</div>
+        ${posterArt(cleanName, m.poster, m.background, m.logo)}
         <div class="poster-meta"><b>${esc(cleanName || "Sem título")}</b>
         <small>${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}${variant ? " · " + variant : ""}</small></div>
         ${!a.searchOnly && addonBlockReason(a) ? '<span class="lock">🔒</span>' : ""}</button>`;
@@ -7467,7 +7486,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
         }
         sub[ci] = `<h4>${esc(a.name)}${searching ? "" : genreMode ? " · " + esc(genreLabel) : " · " + esc(c.name || c.id)}</h4><div class="${searching || genreMode ? "show-grid" : "rail"}">` +
           metas.map(m => `<button class="poster" title="${esc(m.name || "")}" data-addon-meta="${esc(a.manifestUrl)}|${esc(c.type)}|${esc(m.id)}">
-            <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="Capa de ${esc(m.name || "")}" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
+            ${posterArt(m.name, m.poster, m.background, m.logo)}
             <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
             <small>${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}</small></div>
             ${!a.searchOnly && addonBlockReason(a) ? '<span class="lock">🔒</span>' : ""}</button>`).join("") + "</div>";
@@ -9366,7 +9385,7 @@ async function mountAdultCatalog(box, prefetchedRails = null) {
     const railHtml = (x) =>
       `<h4>${esc(x.addon)} · ${esc(x.category)}</h4><div class="rail">` + x.metas.map(m =>
         `<button class="poster" title="${esc(m.name || "")}" data-adult-meta="${esc(x.addon_id)}|${esc(x.type)}|${esc(m.id)}">
-          <div class="poster-art">${m.poster ? `<img src="${esc(m.poster)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(m.name || "")}</span>`}</div>
+          ${posterArt(m.name, m.poster, m.background, m.logo)}
           <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
           <small>${esc(m.year || "")}${m.rating ? " · ★ " + esc(m.rating) : ""}</small></div>
         </button>`).join("") + "</div>";
@@ -9666,7 +9685,7 @@ async function mountAdultAdmin() {
 // no +18, só após maioridade + PIN (sessão adulta), nunca antes.
 function embedPoster(m, adult) {
   return `<button class="poster" title="${esc(m.title || "")}" data-embed-open="${esc(m.id)}" data-embed-adult="${adult ? "1" : ""}">
-    <div class="poster-art">${m.poster_url ? `<img src="${esc(m.poster_url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : `<span>${esc(m.title || "")}</span>`}</div>
+    ${posterArt(m.title, m.poster_url, m.backdrop_url, m.logo_url)}
     <div class="poster-meta"><b>${esc(m.title || "Sem título")}</b>
     <small>${esc(m.category || "Vídeos")}${m.provider ? " · " + esc(m.provider) : ""}</small></div></button>`;
 }

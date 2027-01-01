@@ -1718,3 +1718,8 @@ html.remote-nav .game-card:focus-within{transform:scale(1.05)}
 .show-card,.poster{position:relative;z-index:1;cursor:pointer}
 .show-card img,.poster img,.show-card .show-badge,.poster .lock{pointer-events:none}
 #addon-rails p.muted{position:relative;z-index:0}
+
+/* Placeholder de capa (dono 31/12 22:00): card sem foto nunca preto */
+.poster-fallback span{display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;height:100%;padding:18px;text-align:center}
+.poster-fallback span small{font-size:10px;letter-spacing:3px;opacity:.75;font-weight:800}
+.poster-fallback img{z-index:2}
