@@ -1842,3 +1842,43 @@ body[data-route="favoritos"] .footer{display:none!important}
  .home-hero-copy h1,.hero-copy h1{font-size:27px}
  .wrap{width:calc(100% - 22px)}
 }
+
+/* v211 (dono 01/01 00:28, prints circulados): cards do site no
+   celular compactos de verdade - plano, plataformas em 2 colunas e
+   beneficios enxutos. PC (>=901px) nao muda. */
+@media(max-width:900px){
+ .home .platforms-section{padding-top:24px}
+ .platform-grid{gap:10px}
+ .platform-card{flex:1 1 calc((100% - 10px)/2);max-width:calc((100% - 10px)/2);
+   min-height:64px;border-radius:14px;padding:10px 6px}
+ .platform-name{font-size:17px;letter-spacing:-.3px;text-align:center}
+ .home-benefits{grid-template-columns:1fr 1fr;gap:10px;margin-top:24px}
+ .home-benefits article{padding:14px 12px;border-radius:14px}
+ .benefit-ico{width:34px;height:34px;border-radius:10px;font-size:15px;margin-bottom:8px}
+ .home-benefits b{font-size:15px;line-height:1.25;display:block}
+ .home-benefits p{font-size:13px;line-height:1.45;margin-top:4px}
+ .home-plans{padding-top:24px}
+ .home-plans .plan-grid{margin-top:16px}
+ .plan-grid{gap:14px}
+ .plan{padding:18px 16px 16px;border-radius:16px}
+ .plan h3{font-size:14px;letter-spacing:1.6px;margin:2px 0 4px}
+ .plan .price{font-size:30px;line-height:1.1}
+ .plan p{margin:4px 0;font-size:14px}
+ .plan .per,.plan .save{font-size:13px}
+ .ribbon{top:-11px;font-size:11px;padding:4px 10px}
+ .plan-includes{margin:10px 0 12px;gap:5px}
+ .plan-includes li{font-size:13px;line-height:1.35;padding-left:19px}
+ .plan-pix-note{font-size:12.5px;line-height:1.45;margin:0 0 10px}
+ .plan .btn{min-height:48px;margin-top:10px;padding:12px 14px;font-size:15px}
+ .rail-head h2{font-size:22px}
+ .rail-head p{font-size:14px}
+ .home-rail{margin-top:24px}
+ .home-demo{padding-top:24px}
+ .home-final-cta{margin-top:22px;padding:24px 16px;border-radius:18px}
+ .home-final-cta h2{font-size:23px}
+}
+@media(max-width:380px){
+ .platform-name{font-size:15px}
+ .home-benefits b{font-size:14px}
+ .plan .price{font-size:27px}
+}
