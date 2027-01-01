@@ -1927,8 +1927,10 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
   // Embed oficial: iframe do fornecedor dentro da interface, sem
   // motor MSE/proxy/extensao. Falhou/bloqueou -> quem chamou troca
   // de fonte (a proxima pode ser HLS/DASH/MP4 normal).
-  if (detectStreamFormat(url, type) === "embed")
+  if (detectStreamFormat(url, type) === "embed") {
+    video._maxflixAttachAbort?.abort(); // tentativa anterior morre
     return mountEmbedPlayer(video, url, opts);
+  }
   destroyUniversalEngine();
   // Cada troca de canal/fonte registrava waiting/playing novos no
   // MESMO <video> sem remover os antigos: centenas de trocas =
@@ -2022,6 +2024,18 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
       reject(Object.assign(new Error("transmissao_indisponivel"),
         { diagnosis: diag, attempts, caps }));
     };
+    // Trocar de canal/fonte CANCELA esta tentativa: sem isto o abort
+    // so removia listeners e o motor antigo continuava tentando
+    // rotas/fontes e repintando a tela com o canal anterior
+    // ("Carregando... fonte 5/5" do Animal Planet com o Cartoon
+    // Network selecionado, 31/12 21:42).
+    attachAbort.signal.addEventListener("abort", () => {
+      if (settled) return; // ja tocando: quem trocou cuida da tela
+      settled = true;
+      clearTimeout(stallTimer); clearTimeout(blackTimer);
+      clearTimeout(deadline);
+      reject(Object.assign(new Error("cancelado"), { cancelled: true }));
+    }, { once: true });
     video.onplaying = ok;
     video.oncanplay = ok; // ok() so resolve com imagem andando (anti tela preta)
     // Autoplay: no desktop o play() depois da busca assincrona perde o
@@ -2101,6 +2115,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
 
     const startHls = (src, nextEngine) => {
       ensureHls().then(() => {
+        if (attachAbort.signal.aborted) return;
         if (!window.Hls?.isSupported()) return nextEngine(
           new Error("hls-unsupported"));
         destroyUniversalEngine();
@@ -2230,6 +2245,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
 
     const startShaka = (src, nextEngine) => {
       ensureShaka().then(async (shaka) => {
+        if (attachAbort.signal.aborted) return;
         try {
           shaka.polyfill?.installAll?.();
           if (!shaka.Player.isBrowserSupported())
@@ -2321,6 +2337,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
 
     const startMpegts = (src, nextEngine) => {
       ensureMpegts().then((mpegts) => {
+        if (attachAbort.signal.aborted) return;
         if (!mpegts?.isSupported?.())
           return nextEngine(new Error("mpegts-unsupported"));
         destroyUniversalEngine();
@@ -2417,6 +2434,7 @@ function attachPlayer(video, url, type, fallbackUrl, opts = {}) {
             opts.live ? 7000 : 14000)
         : Math.min(opts.timeoutMs || 30000, opts.live ? 8000 : 30000);
       const nextEngine = (err) => {
+        if (attachAbort.signal.aborted) return;
         if (settled) return fail(err);
         logAttempt(chain[Math.min(idx, chain.length - 1)], err);
         // TV rapido (30/12 22:45, History no PC): erro de rede na rota
@@ -2792,7 +2810,7 @@ window.MaxFlixNativeCategoryRequest = (cat) => {
 // (direto -> proxy -> próxima fonte) até uma tocar, sem o usuário
 // fazer nada. startAfterId = continuar depois da fonte que caiu;
 // wrap = botão manual de fonte volta para a primeira.
-async function playSources(video, item, { startAfterId = null, wrap = false, maxHeight = 0, inline = false,
+async function playSources(video, item, { startAfterId = null, wrap = false, maxHeight = 0, inline = false, preview = false,
     onAttempt = null, onSwitch = null, isCurrent = () => true } = {}) {
   const sources = orderedSources(item);
   let start = 0;
@@ -2825,7 +2843,10 @@ async function playSources(video, item, { startAfterId = null, wrap = false, max
     if (!isCurrent()) return null;
     onAttempt?.(idx, sources.length, src);
     try {
-      const d = await deliverMaterial(src.id);
+      // Entrega sem prazo travava o "Carregando..." pra sempre se o
+      // servidor nao respondesse: teto de 12s e troca de fonte.
+      const d = await withTimeout(deliverMaterial(src.id), 12000,
+        "entrega_timeout");
       if (!isCurrent()) return null;
       // Canal com incorporacao oficial: iframe direto do fornecedor,
       // sem proxy assinado nem extensao (nao e stream p/ buscar).
@@ -2868,7 +2889,7 @@ async function playSources(video, item, { startAfterId = null, wrap = false, max
         // servidor + primeiro fragmento): teto curto = fonte viva
         // declarada morta ("transmissão indisponível" com canal no ar).
         timeoutMs: item?.kind === "channel"
-          ? (sources.length > 1 ? 9000 : 12000)
+          ? (preview ? 7000 : sources.length > 1 ? 9000 : 12000)
           : (sources.length > 1 ? 20000 : 30000),
         onRoute: (route) => saveRoutePref(src.id, route),
         onFatal: () => { if (isCurrent()) onSwitch?.(src.id); },
@@ -2877,7 +2898,7 @@ async function playSources(video, item, { startAfterId = null, wrap = false, max
       saveSourcePref(item, src.id);
       return { index: idx, total: sources.length, source: src, name: d.name };
     } catch (e) { lastErr = e; deliveryCache.delete(String(src.id));
-      if (!isCurrent()) return null; }
+      if (e?.cancelled || !isCurrent()) return null; }
    }
    throw lastErr || new Error("sem_fonte");
   };
@@ -2886,7 +2907,7 @@ async function playSources(video, item, { startAfterId = null, wrap = false, max
   if (!isCurrent()) return null;
   try { return await attemptPass(order); }
   catch (firstErr) {
-    if (!isCurrent()) return null;
+    if (firstErr?.cancelled || !isCurrent()) return null;
     // A ponte apareceu no meio da falha (instalou/ativou agora): o
     // site refaz a tentativa sozinho ja pela extensao, sem F5 nem
     // clique em "Tentar de novo".
@@ -3456,9 +3477,10 @@ function mountCatalog(kind) {
         const r = await playSources(video, clientArea
           ? { ...e.raw, max_height: 720 } : e.raw, {
           maxHeight: clientArea ? 720 : 0,
-          inline: clientArea || preview,
+          inline: clientArea || preview, preview,
           startAfterId, wrap, isCurrent: () => mySeq === seq,
           onAttempt: (idx, total) => {
+            if (mySeq !== seq) return; // canal anterior nao pinta a tela
             updateSourceBtn(e, idx, total);
             if (total > 1) showState(loadingHTML(e, ` fonte ${idx + 1}/${total}`));
           },
@@ -4250,7 +4272,8 @@ async function mountShowcase(kind) {
     ensureCatalog().then(() => { if (body.isConnected) draw(); }).catch(() => {});
 }
 async function pageShowcaseDetail(type, id) {
-  let items = await tmdbItems(type);
+  let items = await withTimeout(tmdbItems(type), 5000, "tmdb_timeout")
+    .catch(() => tmdbCacheItems(type));
   let item = items.find(i => String(i.id) === String(id));
   if (!item && tmdbKey() && tmdbLicensed()) {
     try { item = tmdbNormalize(await tmdbFetch(`/${type}/${encodeURIComponent(id)}`), type); }
@@ -4261,8 +4284,10 @@ async function pageShowcaseDetail(type, id) {
     <div class="panel"><h3>Título não encontrado na vitrine</h3>
     <p class="muted">Ele pode ter saído do cache. Volte e escolha outro título.</p>
     <a class="btn" href="${back}">Ver ${type === "movie" ? "filmes" : "séries"}</a></div></section>`;
-  if ((activeSub() || isAdmin()) && !catalog.length) {
-    try { await ensureCatalog(); } catch { /* sem lista, sem Assistir */ } }
+  // Nao espera a grade inteira pra abrir a ficha: ela so decide se o
+  // Assistir usa a lista; sem ela, admin/assinante usa os addons.
+  if ((activeSub() || isAdmin()) && !catalog.length)
+    ensureCatalog().catch(() => {});
   const auth = authorizedItem(item);
   const canWatch = auth && (activeSub() || isAdmin());
   const similar = items.filter(i => i.id !== item.id &&
@@ -10296,8 +10321,17 @@ async function render() {
   else if (r === "series") { app.innerHTML = showcaseSection("Séries"); mountShowcase("Séries"); }
   else if (r === "plataformas") app.innerHTML = pagePlataformas();
   else if (r === "plataforma") { app.innerHTML = pagePlataforma(routeParams().get("id")); mountPlataforma(routeParams().get("id")); }
-  else if (r === "filme") { app.innerHTML = await pageShowcaseDetail("movie", routeParams().get("id")); mountShowcaseDetail(); }
-  else if (r === "serie") { app.innerHTML = await pageShowcaseDetail("tv", routeParams().get("id")); mountShowcaseDetail(); }
+  else if (r === "filme" || r === "serie") {
+    // Clique no card responde na hora (esqueleto), ficha entra atras;
+    // antes a tela ficava parada na guia enquanto buscava e parecia
+    // que o card nao abria (dono 31/12 21:42).
+    const type = r === "filme" ? "movie" : "tv", id = routeParams().get("id");
+    app.innerHTML = `<section class="page wrap section">
+      <div class="panel"><h3>Abrindo ficha…</h3>
+      <p class="muted">Carregando capa, sinopse e fontes.</p></div></section>`;
+    const html = await pageShowcaseDetail(type, id);
+    if (route() !== r || routeParams().get("id") !== id) return;
+    app.innerHTML = html; mountShowcaseDetail(); }
   else if (r === "planos") { app.innerHTML = pagePlanos(); bindPlans(); }
   else if (r === "como-funciona") app.innerHTML = pageComo();
   else if (r === "aplicativos" || r === "download") { app.innerHTML = pageApps();
