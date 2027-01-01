@@ -4957,8 +4957,10 @@ function pageInicio() {
       ${member ? "" : `<p class="home-hero-what">Você assiste <b>canais de TV ao vivo, filmes, séries e animes</b> da lista autorizada, com <b>guia de canais com busca</b> e <b>próximo episódio</b> nas séries — no celular, na TV e no computador, na mesma conta. Dá pra assistir no navegador, sem instalar nada.</p>`}
       <div class="hero-actions">
         ${member
-          ? `<a class="btn pulse-btn" href="#/canais">▶ Continuar assistindo</a>
+          ? (nativePlayer()
+            ? `<a class="btn pulse-btn" href="#/canais">▶ Continuar assistindo</a>
              <a class="outline glass-btn" href="#/filmes">Explorar catálogo</a>`
+            : `<a class="btn pulse-btn" href="#/download">↓ Baixar aplicativo</a>`)
           : `<button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
              <a class="outline glass-btn" id="home-hero-secondary" href="#/planos">Planos e pagamento</a>`}
       </div>
