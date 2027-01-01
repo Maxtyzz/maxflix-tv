@@ -4966,7 +4966,7 @@ function pageInicio() {
           <li>Entre com a mesma conta do site</li>
         </ol>
         <p class="fine">Não quer instalar? Assista no navegador, sem baixar nada.</p></div>
-        <div class="home-quick-actions"><a class="btn" href="${WIN_URL}">Baixar para Windows · ${WIN_SIZE}</a>
+        <div class="home-quick-actions"><button class="btn" id="home-win-btn">Baixar para Windows · ${WIN_SIZE}</button>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
       <article class="home-quick-card home-quick-pay">
@@ -5324,7 +5324,7 @@ function trustSection() {
         <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
         simplesmente para — sem multa e sem pegadinha.</p></article>
       <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
-        <p>APK v1.3.6 para celular/TV e programa Windows v1.0.16, os dois com
+        <p>APK v1.3.6 para celular/TV e programa Windows v1.0.20, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
         <p>Dúvida ou problema de acesso? Fale com uma pessoa no <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a>,
@@ -5438,10 +5438,48 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.16";
+const WIN_VERSION = "1.0.20";
 const WIN_SIZE = "132,2 MB";
-const WIN_SHA256 = "3fa9b5c117406368471419eb9e8073d8cba21196b45c734860059116967d1c9a";
+const WIN_SHA256 = "415d7299c2f271456bd7c9d3a286d4eaffcebb1a2973ff3e2d0a4dd87e84259c";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
+// Instalador Windows em partes no proprio site (release sem asset
+// travava o aviso de atualizacao, dono 31/12 22:39): monta igual
+// ao APK, sem depender de anexar na release.
+const WIN_PARTS = 337;
+async function downloadWin(btn) {
+  const label = btn ? btn.textContent : "";
+  try {
+    if (btn) btn.disabled = true;
+    const chunks = new Array(WIN_PARTS);
+    let done = 0;
+    const queue = Array.from({ length: WIN_PARTS }, (_, i) => i);
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      while (queue.length) {
+        const i = queue.shift();
+        const r = await fetch("downloads/MaxFlix-TV-1.0.20-Setup.exe.b64.part" +
+          String(i + 1).padStart(2, "0"), { cache: "no-cache" });
+        if (!r.ok) throw new Error("download indisponível (" + r.status + ")");
+        chunks[i] = await r.text();
+        if (btn) btn.textContent = `Baixando o Windows… ${Math.round(++done / WIN_PARTS * 100)}%`;
+      }
+    }));
+    const bin = atob(chunks.join("").replace(/\s+/g, ""));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes],
+      { type: "application/octet-stream" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = "MaxFlix-TV-Setup.exe";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    if (btn) btn.textContent = "Instalador baixado — abra o arquivo";
+  } catch (e) {
+    if (btn) btn.textContent = "Não baixou. Toque para tentar de novo";
+  } finally {
+    if (btn) setTimeout(() => { btn.disabled = false;
+      if (btn.textContent.startsWith("Baixando")) btn.textContent = label; }, 4000);
+  }
+}
 const EXT_SHA256 = "00a5fa0bfa84bfb9fde892115724f502f5ac1f28ddb093543c8dd744f40252e4";
 async function downloadExtension(btn) {
   const label = btn ? btn.textContent : "";
@@ -5505,7 +5543,7 @@ function pageApps() {
     <b>Celular</b> ou <b>TV</b> na primeira abertura.</p>
     <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.6.apk · versão 1.3.6 · 3,9 MB · SHA-256: ${APK_SHA256}</p></details></article>
     <article><h3>Windows 10/11 (PC) — v${WIN_VERSION} · ${WIN_SIZE}</h3>
-    <a class="btn download-top" href="${WIN_URL}">Baixar para Windows · ${WIN_SIZE}</a>
+    <button class="btn download-top" id="win-btn">Baixar para Windows · ${WIN_SIZE}</button>
     <ol class="install-steps">
       <li>Toque em <b>Baixar para Windows</b> logo acima e espere o instalador baixar</li>
       <li>Abra o arquivo <b>MaxFlix-TV-Setup.exe</b></li>
@@ -10703,6 +10741,8 @@ async function render() {
   else if (r === "aplicativos" || r === "download") { app.innerHTML = pageApps();
     const apk = $("#apk-btn"); if (apk) apk.onclick = () => downloadApk(apk);
     const apkTv = $("#apk-btn-tv"); if (apkTv) apkTv.onclick = () => downloadApk(apkTv);
+    const win = $("#win-btn"); if (win) win.onclick = () => downloadWin(win);
+    const homeWin = $("#home-win-btn"); if (homeWin) homeWin.onclick = () => downloadWin(homeWin);
     const ext = $("#ext-btn"); if (ext) ext.onclick = () => downloadExtension(ext);
     pingExtension(); // detecta na hora, sem recarregar a pagina
     document.addEventListener("maxflix-extension", () => {

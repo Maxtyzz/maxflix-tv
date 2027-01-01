@@ -14,14 +14,15 @@
     }
   },
   "windows": {
-    "version": "1.0.16",
+    "version": "1.0.20",
     "file": "MaxFlix-TV-Setup.exe",
-    "size": 132158568,
-    "sha256": "3fa9b5c117406368471419eb9e8073d8cba21196b45c734860059116967d1c9a",
-    "notes": "Versao de teste do aviso de atualizacao: confere ao abrir, de 5 em 5 minutos e ao voltar pro app.",
+    "size": 132163240,
+    "sha256": "415d7299c2f271456bd7c9d3a286d4eaffcebb1a2973ff3e2d0a4dd87e84259c",
+    "notes": "Guia e HUD transparentes, HUD deslocada pro lado sem botao de fonte, seta da lista sempre visivel e aviso de atualizacao de volta.",
     "download": {
-      "type": "url",
-      "url": "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe"
+      "type": "parts",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0.20-Setup.exe.b64.part",
+      "count": 337
     }
   }
 }
