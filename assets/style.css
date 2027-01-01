@@ -1891,3 +1891,11 @@ html:not(.native-app) .home-arte-preco{position:absolute;left:2.2%;top:91.2%;wid
   Fonte menor (4.9->4.0cqw) pra "R$ 16,99 /mes" nao sair nem quebrar,
   com folga nas bordas. So o preco da arte; resto intacto.*/
 html:not(.native-app) .home-arte-preco{left:3%;width:31.5%;font-size:4cqw;white-space:nowrap;overflow:visible;text-align:center}
+
+/*v228 dono 01/01:guia/HUD/setinha NATIVAS no desktop,desenhadas pelo
+  app sobre o mpv (nao sao da WebView2).No imersivo com guia nativa,
+  a guia/HUD web somem e so o menu superior fica na pagina.*/
+html.native-app body.tv-immersive.native-guide .tv-guide,
+html.native-app body.tv-immersive.native-guide .tv-controls,
+html.native-app body.tv-immersive.native-guide .tv-guide-open,
+html.native-app body.tv-immersive.native-guide .tv-info{display:none!important}

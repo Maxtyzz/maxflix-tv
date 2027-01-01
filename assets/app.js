@@ -3295,6 +3295,7 @@ function mountCatalog(kind) {
     }
     requestAnimationFrame(() => syncNativePreviewRect());
     setTimeout(() => syncNativePreviewRect(), 80);
+    sendNativeGuideState();
   };
   const toggleGuide = () => {
     setGuideHidden(!$("#tv-layout")?.classList.contains("guide-hidden"));
@@ -3338,6 +3339,62 @@ function mountCatalog(kind) {
   };
   const entryOf = (uid) => entries.find((e) => e.uid === uid);
   const isFav = (e) => favorites.has(e.uid);
+  // Guia/HUD NATIVAS no desktop (dono 01/01 11:58: guia nao e da
+  // WebView2, e desenhada pelo app sobre o mpv, igual a arquitetura
+  // de referencia). O site so manda o estado (canais ja filtrados,
+  // busca, categoria, favoritos) e recebe as acoes; quem desenha
+  // transparente sobre o video e o app. App antigo sem a ponte
+  // segue com a guia web de antes.
+  const nativeGuideBridge = () => {
+    const b = nativePlayer();
+    return b && typeof b.nativeGuideState === "function" ? b : null;
+  };
+  function sendNativeGuideState() {
+    const b = nativeGuideBridge();
+    if (!b || clientArea) return;
+    const layout = $("#tv-layout");
+    const immersive = !!layout?.classList.contains("tv-immersive");
+    document.body.classList.toggle("native-guide", immersive);
+    try {
+      b.nativeGuideState(JSON.stringify({
+        immersive,
+        guideHidden: !!layout?.classList.contains("guide-hidden"),
+        guide, guides: guides(), query: $("#cat-search")?.value || "",
+        count: filtered.length,
+        currentUid: current?.uid || "",
+        favCurrent: current ? isFav(current) : false,
+        volume: Number($("#tv-vol")?.value || 80),
+        entries: filtered.slice(0, 800).map((e) => ({
+          uid: e.uid, number: e.number || 0,
+          name: e.display_name || e.name,
+          logo: cleanLogoUrl(e.logo_url) || "",
+          sub: rowSub(e), fav: isFav(e),
+          current: current?.uid === e.uid,
+        })),
+      }));
+    } catch {}
+  }
+  window.__maxflixNativeGuideAction = (json) => {
+    let a; try { a = JSON.parse(json); } catch { return; }
+    if (!grid.isConnected) return;
+    if (a.kind === "select") { const e = entryOf(a.uid);
+      if (e) { clientAuto = false; stopClientRotate(); select(e, true); } }
+    else if (a.kind === "fav") toggleFav(entryOf(a.uid));
+    else if (a.kind === "favCurrent") toggleFav(current);
+    else if (a.kind === "guide") { guide = a.value; shownLimit = 200;
+      drawGuides(); draw(); maybeSelectFirst(); }
+    else if (a.kind === "search") { query = normTv(a.value || "");
+      const inp = $("#cat-search"); if (inp) inp.value = a.value || "";
+      shownLimit = 200; draw(); }
+    else if (a.kind === "back") backToGuide();
+    else if (a.kind === "prev") step(-1);
+    else if (a.kind === "next") step(1);
+    else if (a.kind === "pause") $("#tv-play")?.click();
+    else if (a.kind === "guideToggle") toggleGuide();
+    else if (a.kind === "fullscreen") { if (current) goFullscreen(current); }
+    else if (a.kind === "volume") { const v = $("#tv-vol");
+      if (v) { v.value = a.value; v.dispatchEvent(new Event("input")); } }
+  };
 
   // Antes da grade chegar a guia so tem os 2 demos: no lugar do
   // numero "2" (que parecia o total) entra circulo girando +
@@ -3444,6 +3501,7 @@ function mountCatalog(kind) {
     // 2222 canais com logo decodificado e derrubava a pagina (OOM).
     if (more) more.onclick = () => {
       shownLimit = Math.min(shownLimit + 200, 600); draw(); };
+    sendNativeGuideState();
   }
   function toggleFav(e) {
     if (!e) return;
@@ -3455,6 +3513,7 @@ function mountCatalog(kind) {
       if (b) { b.textContent = isFav(e) ? "★" : "☆";
         b.classList.toggle("on", isFav(e)); } }
     updateFavBtn();
+    sendNativeGuideState();
   }
   function updateSourceBtn(e, idx, total) {
     const b = $("#tv-source"); if (!b) return;
@@ -3538,11 +3597,14 @@ function mountCatalog(kind) {
         ? { x: c.x, y: c.y, w: c.width, h: c.height } : null;
     };
     const layout = $("#tv-layout");
+    const nativeGuide = typeof nativePlayer()?.nativeGuideState === "function";
     const clips = layout?.classList.contains("tv-immersive")
-      ? [clipOf(document.querySelector(".top")),
-         layout.classList.contains("guide-hidden")
-           ? clipOf($("#tv-guide-open")) : clipOf($("#tv-guide")),
-         clipOf(document.querySelector(".tv-controls"))].filter(Boolean)
+      ? (nativeGuide
+          ? [clipOf(document.querySelector(".top"))].filter(Boolean)
+          : [clipOf(document.querySelector(".top")),
+             layout.classList.contains("guide-hidden")
+               ? clipOf($("#tv-guide-open")) : clipOf($("#tv-guide")),
+             clipOf(document.querySelector(".tv-controls"))].filter(Boolean))
       : [];
     return { x: r.x, y: r.y, w: r.width, h: r.height,
       dpr: window.devicePixelRatio || 1, clips };
@@ -3633,6 +3695,7 @@ function mountCatalog(kind) {
       $("#tv-layout")?.classList.add("tv-immersive");
       document.body.classList.add("tv-immersive");
       requestAnimationFrame(syncNativePreviewRect);
+      sendNativeGuideState();
     }
     if (play && opts.fullscreen) playEntry(e);
     else if (play && !nativeListOnly() && !clientArea) previewPlay(e);
@@ -3941,6 +4004,7 @@ function mountCatalog(kind) {
       changed = true;
     }
     focusCurrent();
+    sendNativeGuideState();
     if (changed) {
       requestAnimationFrame(syncNativePreviewRect);
       setTimeout(syncNativePreviewRect, 80);

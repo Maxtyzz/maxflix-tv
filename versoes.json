@@ -1,27 +1,27 @@
 {
   "atualizado_em": "2027-01-01",
   "apk": {
-    "version": "1.4.1",
-    "version_code": 26,
-    "file": "MaxFlix-TV-1.4.1.apk",
-    "size": 3985312,
-    "sha256": "8941fed74f6d770e80e81e7a37644c9dc27235c0a75cd7aa11c8f3cc60a1fef0",
-    "notes": "Baixar filme e episodio para assistir offline na guia Baixados (so fonte com licenca, sem anuncio e sem marca d'agua), com apagar e cancelar.",
+    "version": "1.4.2",
+    "version_code": 27,
+    "file": "MaxFlix-TV-1.4.2.apk",
+    "size": 3989408,
+    "sha256": "ad98dfb56c5375621f3fb62454656696e5208c289feb5e16b9998eb68828176b",
+    "notes": "Guia, HUD e setinha NATIVAS transparentes sobre o video (desenhadas pelo app), busca/categoria/favoritos na guia nativa e paineis da tela cheia transparentes.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.4.1.apk.b64.part",
-      "count": 16
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.4.2.apk.b64.part",
+      "count": 17
     }
   },
   "windows": {
-    "version": "1.0.20",
+    "version": "1.0.21",
     "file": "MaxFlix-TV-Setup.exe",
-    "size": 132163240,
-    "sha256": "415d7299c2f271456bd7c9d3a286d4eaffcebb1a2973ff3e2d0a4dd87e84259c",
-    "notes": "Guia e HUD transparentes, HUD deslocada pro lado sem botao de fonte, seta da lista sempre visivel e aviso de atualizacao de volta.",
+    "size": 132166833,
+    "sha256": "97818b8943ce4e54d806c10e170d83f2c28cea9bf8b2ff1db18d61418d1e9319",
+    "notes": "Guia, HUD e setinha NATIVAS transparentes sobre o video (desenhadas pelo app, nao pela WebView), busca/categoria/favoritos na guia nativa e paineis da tela cheia transparentes.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0.20-Setup.exe.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0.21-Setup.exe.b64.part",
       "count": 337
     }
   }
