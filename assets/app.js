@@ -3463,6 +3463,12 @@ function mountCatalog(kind) {
   // clicar na previa abre tela cheia (player nativo no app). No
   // celular em pe (sem previa) o toque continua abrindo o nativo.
   let previewTimer = null;
+  // Modal (PIN +18 etc.) aberto: a previa NATIVA e uma superficie
+  // separada (mpv no desktop, SurfaceView no APK) que fica POR CIMA
+  // da WebView -- z-index nenhum do dialog passa dela (print dele
+  // 01/01 04:19, PIN atras do video). Entao modal aberto PARA a
+  // previa nativa (e pausa a web) e fechar retoma o canal atual.
+  let previewSuspendedByModal = false, webPreviewWasPlaying = false;
   // Previa nativa embutida (desktop/APK novos): MESMO payload, MESMO
   // link original direto e MESMO player da tela cheia, so que na
   // telinha (dono 31/12 22:04: "faz o link da mesma que abre a tela
@@ -3519,6 +3525,8 @@ function mountCatalog(kind) {
     }
   };
   function previewPlay(e) {
+    if (document.querySelector("#modal")?.open) {
+      previewSuspendedByModal = true; return; }
     clearTimeout(previewTimer);
     if (channelLocked(e)) { showState(idleState(e)); return; }
     showState(loadingHTML(e));
@@ -3592,6 +3600,10 @@ function mountCatalog(kind) {
   async function playEntry(e, { startAfterId = null, wrap = false,
       preview = false, previewRetried = false } = {}) {
     if (!e) return;
+    if (!preview) { // tela cheia: previa nao volta por cima depois
+      clearTimeout(previewTimer); previewTimer = null;
+      previewSuspendedByModal = false; webPreviewWasPlaying = false;
+    }
     if (e.adult && !adultToken)
       return openAdultPinModal(() => playEntry(e, { startAfterId, wrap }));
     if (current?.uid !== e.uid) { select(e, false); }
@@ -3932,6 +3944,27 @@ function mountCatalog(kind) {
     resumePreview: () => {
       if (current && !channelLocked(current) && !nativeListOnly())
         previewPlay(current);
+    },
+    // Chamado ANTES do dialog abrir (openModal): tira a superficie
+    // nativa da frente pra o PIN/modal aparecer por cima do video.
+    suspendPreviewForModal: () => {
+      if (nativePreviewUid || previewTimer) {
+        clearTimeout(previewTimer); previewTimer = null;
+        stopNativePreview();
+        previewSuspendedByModal = true;
+      }
+      if (!video.paused) { webPreviewWasPlaying = true; video.pause(); }
+    },
+    // Dialog fechou: retoma a previa do canal que estava tocando.
+    resumePreviewAfterModal: () => {
+      if (document.querySelector("#modal")?.open) return;
+      const wasNative = previewSuspendedByModal;
+      const wasWeb = webPreviewWasPlaying;
+      previewSuspendedByModal = false; webPreviewWasPlaying = false;
+      if (!current || channelLocked(current) || clientArea) return;
+      if (wasNative && !nativeListOnly()) previewPlay(current);
+      else if (wasWeb && (video.src || hls))
+        video.play().catch(() => {});
     },
     hasCatalog: (id) =>
       entries.some((x) => !x.demo && String(x.id) === String(id)),
@@ -9084,7 +9117,18 @@ async function mountClienteGrid() {
 }
 
 /* ---------- conta / modal (preservado) ---------- */
-function openModal(html) { $("#modal-body").innerHTML = html; const m = $("#modal");
+function openModal(html) {
+  // PIN/modal sempre por cima do video: no app a previa e nativa e
+  // cobre a WebView, entao ela para antes do dialog abrir e volta
+  // quando ele fecha (site/APK/desktop carregam este mesmo app.js).
+  try { tvGuide?.suspendPreviewForModal?.(); } catch {}
+  try { nativePlayer()?.stopPreview?.(); } catch {}
+  $("#modal-body").innerHTML = html; const m = $("#modal");
+  if (!m.dataset.previewResumeHook) {
+    m.dataset.previewResumeHook = "1";
+    m.addEventListener("close", () => {
+      try { tvGuide?.resumePreviewAfterModal?.(); } catch {} });
+  }
   if (!m.open) m.showModal(); }
 function openAccount(mode = "login") {
   if (user) { $("#modal").close(); location.hash = "#/cliente"; return; }
