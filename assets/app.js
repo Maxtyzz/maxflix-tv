@@ -4971,6 +4971,7 @@ function pageInicio() {
     <div class="home-hero-dots" id="home-hero-dots" role="tablist" aria-label="Destaques"></div>
   </div>
   <div class="home-body">
+    ${nativePlayer() ? "" : `<div class="wrap home-planos-link"><a href="#/planos">Planos</a></div>`}
     ${member ? "" : realScreenSection()}
     ${member ? "" : howItWorksSection()}
     ${member ? "" : titleSearchSection()}
