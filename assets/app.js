@@ -2889,7 +2889,7 @@ async function playSources(video, item, { startAfterId = null, wrap = false, max
         // servidor + primeiro fragmento): teto curto = fonte viva
         // declarada morta ("transmissão indisponível" com canal no ar).
         timeoutMs: item?.kind === "channel"
-          ? (preview ? 7000 : sources.length > 1 ? 9000 : 12000)
+          ? (sources.length > 1 ? 9000 : 12000)
           : (sources.length > 1 ? 20000 : 30000),
         onRoute: (route) => saveRoutePref(src.id, route),
         onFatal: () => { if (isCurrent()) onSwitch?.(src.id); },
@@ -3447,7 +3447,7 @@ function mountCatalog(kind) {
       : `<div class="tv-loading-logo tv-loading-letter">${esc(((e.display_name || e.name) || "C")[0])}</div>`}
     <b>${esc(e.display_name || e.name)}</b><p class="muted">Carregando transmissão…${esc(extra)}</p></div>`;
   async function playEntry(e, { startAfterId = null, wrap = false,
-      preview = false } = {}) {
+      preview = false, previewRetried = false } = {}) {
     if (!e) return;
     if (e.adult && !adultToken)
       return openAdultPinModal(() => playEntry(e, { startAfterId, wrap }));
@@ -3497,6 +3497,17 @@ function mountCatalog(kind) {
       $("#tv-play").textContent = activeEmbed || !video.paused ? "⏸" : "▶";
     } catch (err) {
       if (mySeq !== seq) return;
+      // Previa falhou mas o canal toca em tela cheia (21:46): a tela
+      // cheia era a segunda tentativa, ja com a sessao do provedor
+      // liberada. A previa faz essa segunda tentativa sozinha, uma
+      // vez, antes de declarar indisponivel.
+      if (preview && !previewRetried && !/adult_locked/.test(err?.message || "")) {
+        showState(loadingHTML(e));
+        await new Promise((r) => setTimeout(r, 1200));
+        if (mySeq === seq && current?.uid === e.uid)
+          return playEntry(e, { preview: true, previewRetried: true });
+        return;
+      }
       if (/adult_locked/.test(err?.message || "")) {
         lockAdult(true); deliveryCache.clear();
         return openAdultPinModal(() => playEntry(e));
