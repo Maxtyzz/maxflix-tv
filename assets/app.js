@@ -3100,7 +3100,6 @@ const tvLogoHTML = (e, cls) => `<span class="${cls}"><span>${esc(((e.display_nam
           </div>
         </div>
         <div class="tv-controls" id="tv-controls" aria-label="Controles do canal">
-          <button id="tv-hud-grip" aria-label="Arrastar controles para o lado" title="Arraste para o lado · duplo clique volta ao centro">⠿</button>
           <button id="tv-prev" aria-label="Canal anterior" title="Canal anterior">⏮</button>
           <button id="tv-play" aria-label="Assistir ou pausar" title="Assistir / pausar">▶</button>
           <button id="tv-next" aria-label="Próximo canal" title="Próximo canal">⏭</button>
@@ -3108,8 +3107,6 @@ const tvLogoHTML = (e, cls) => `<span class="${cls}"><span>${esc(((e.display_nam
           <button id="tv-fav" aria-label="Favoritar canal atual">☆ Favoritar</button>
           <label class="tv-vol" aria-label="Volume">🔊
             <input type="range" id="tv-vol" min="0" max="100" value="80"></label>
-          <button id="tv-source" aria-label="Trocar fonte do canal"
-            title="Trocar fonte (troca sozinho se uma cair)" hidden>⇄ Fonte 1/1</button>
           ${clientArea ? "" : '<button id="tv-full" aria-label="Tela cheia" style="margin-left:auto">⛶ Tela cheia</button>'}
         </div>
         <p class="fine tv-note">${isSub
@@ -3469,7 +3466,7 @@ function mountCatalog(kind) {
     const clips = layout?.classList.contains("tv-immersive")
       ? [clipOf(document.querySelector(".top")),
          layout.classList.contains("guide-hidden")
-           ? null : clipOf($("#tv-guide")),
+           ? clipOf($("#tv-guide-open")) : clipOf($("#tv-guide")),
          clipOf(document.querySelector(".tv-controls"))].filter(Boolean)
       : [];
     return { x: r.x, y: r.y, w: r.width, h: r.height,
@@ -3783,36 +3780,9 @@ function mountCatalog(kind) {
   $("#tv-prev").onclick = () => step(-1);
   $("#tv-next").onclick = () => step(1);
   $("#tv-fav").onclick = () => toggleFav(current);
-  $("#tv-source").onclick = () => {
-    if (current && !current.demo)
-      playEntry(current, { startAfterId: currentSourceId, wrap: true });
-  };
+  // Sem botao de fonte na HUD (dono 31/12 23:01): fonte nao
+  // aparece pro cliente e empurrava a tela cheia pra fora.
   $("#tv-toggle-guide").onclick = toggleGuide;
-  // HUD arrastavel pro lado (dono 31/12 22:38): alca na barra de
-  // controles, posicao lembrada no aparelho, duplo clique centra.
-  (() => {
-    const bar = $("#tv-controls"), grip = $("#tv-hud-grip");
-    if (!bar || !grip) return;
-    const clampDx = (dx) => Math.max(-(innerWidth / 2 - 90),
-      Math.min(innerWidth / 2 - 90, dx));
-    const applyDx = (dx) => { bar.style.left = `calc(50% + ${clampDx(dx)}px)`; };
-    let dx = Number(localStorage.getItem("maxflix_hud_dx") || 0) || 0;
-    if (dx) applyDx(dx);
-    grip.addEventListener("pointerdown", (ev) => {
-      ev.preventDefault(); grip.setPointerCapture(ev.pointerId);
-      const startX = ev.clientX, startDx = dx;
-      const move = (e2) => { dx = clampDx(startDx + e2.clientX - startX);
-        applyDx(dx); syncNativePreviewRect(); };
-      const up = () => { grip.removeEventListener("pointermove", move);
-        grip.removeEventListener("pointerup", up);
-        localStorage.setItem("maxflix_hud_dx", String(Math.round(dx)));
-        syncNativePreviewRect(); };
-      grip.addEventListener("pointermove", move);
-      grip.addEventListener("pointerup", up);
-    });
-    grip.ondblclick = () => { dx = 0; bar.style.left = "";
-      localStorage.removeItem("maxflix_hud_dx"); syncNativePreviewRect(); };
-  })();
   $("#tv-guide-close").onclick = () => setGuideHidden(true);
   $("#tv-guide-open").onclick = () => setGuideHidden(false);
   $("#tv-play").onclick = () => {
