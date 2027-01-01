@@ -1,15 +1,15 @@
 {
   "atualizado_em": "2027-01-01",
   "apk": {
-    "version": "1.4.4",
-    "version_code": 29,
-    "file": "MaxFlix-TV-1.4.4.apk",
+    "version": "1.4.5",
+    "version_code": 30,
+    "file": "MaxFlix-TV-1.4.5.apk",
     "size": 3989408,
-    "sha256": "7ebba5575b71e720fa8f89593ec1eb71edb811d55e1f97ff7ecf53b54a6eef76",
-    "notes": "Layout da TV refeito: seta de inicio e seta de canais separadas em pilulas transparentes, seta de esconder a guia, relogio sem bloco, sem barra branca no ao vivo.",
+    "sha256": "8044742d3030014944fb6834163db65a4ca10e7e72ac7e344620c45596447b92",
+    "notes": "Abrir/esconder a guia e voltar nao recarregam mais o canal: sem tela branca de carregando com o canal tocando, player nao empilha outro por cima.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.4.4.apk.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.4.5.apk.b64.part",
       "count": 17
     }
   },
