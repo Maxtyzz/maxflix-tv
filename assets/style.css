@@ -1831,3 +1831,12 @@ input[aria-invalid="true"]{border-color:#ef233c!important;outline:1px solid #ef2
 .mf-skel-line.w60{width:60%}.mf-skel-line.w80{width:80%}.mf-skel-line.w40{width:40%}
 @media(max-width:640px){.mf-skel-detail{flex-direction:column}.mf-skel-poster{width:150px}}
 @media(prefers-reduced-motion:reduce){.mf-pop{animation:none}button:active,a:active,.plan:active,.mf-pressed{transform:none}}
+
+/*v224 dono 01/01:Planos vermelho piscando tambem;PC do lado do Baixar aplicativo,celular embaixo do hero. So site,apps intactos*/
+html:not(.native-app) .planos-blink{background:linear-gradient(135deg,var(--red2),var(--red));color:#fff;border:1px solid #ff5a6e;animation:planosBlink 1.1s ease-in-out infinite}
+html:not(.native-app) .home-planos-link a.planos-blink{background:linear-gradient(135deg,var(--red2),var(--red));border-color:#ff5a6e}
+@keyframes planosBlink{0%,100%{box-shadow:0 8px 24px #ef233c44;filter:brightness(1)}50%{box-shadow:0 0 0 7px #ef233c33,0 10px 34px #ef233c99;filter:brightness(1.22)}}
+.hero-planos-btn{display:none}
+@media(min-width:901px){html:not(.native-app) .home-planos-link{display:none}html:not(.native-app) .hero-planos-btn{display:inline-flex}}
+@media(prefers-reduced-motion:reduce){html:not(.native-app) .planos-blink{animation:none}}
+@media(min-width:901px){html:not(.native-app) .home-hero .hero-actions{gap:10px;flex-wrap:nowrap}html:not(.native-app) .home-hero .hero-actions .btn,html:not(.native-app) .home-hero .hero-actions .glass-btn{padding:14px 22px;font-size:15px;white-space:nowrap}}

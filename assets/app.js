@@ -5037,9 +5037,11 @@ function pageInicio() {
           ? (nativePlayer()
             ? `<a class="btn pulse-btn" href="#/canais">▶ Continuar assistindo</a>
              <a class="outline glass-btn" href="#/filmes">Explorar catálogo</a>`
-            : `<a class="btn pulse-btn" href="#/download">↓ Baixar aplicativo</a>`)
+            : `<a class="btn pulse-btn" href="#/download">↓ Baixar aplicativo</a>
+             <a class="btn planos-blink hero-planos-btn" href="#/planos">Planos</a>`)
           : `<button class="btn pulse-btn" data-trial>▶ EXPERIMENTE 1 HORA GRÁTIS</button>
              <a class="outline glass-btn" id="home-hero-secondary" href="#/planos">Planos e pagamento</a>`}
+          ${!member && !nativePlayer() ? `<a class="btn planos-blink hero-planos-btn" href="#/planos">Planos</a>` : ""}
       </div>
       ${member ? "" : `<p class="hero-trust-strip">Pix via Mercado Pago <span>•</span> Liberação automática <span>•</span> Renovação manual <span>•</span> Android e Windows</p>`}
       ${member ? "" : `<div class="home-price-pill">A partir de <strong>${money(chargePrice(FALLBACK_PLANS[0]))}</strong>/mês
@@ -5048,7 +5050,7 @@ function pageInicio() {
     <div class="home-hero-dots" id="home-hero-dots" role="tablist" aria-label="Destaques"></div>
   </div>
   <div class="home-body">
-    ${nativePlayer() ? "" : `<div class="wrap home-planos-link"><a href="#/planos">Planos</a></div>`}
+    ${nativePlayer() ? "" : `<div class="wrap home-planos-link"><a class="planos-blink" href="#/planos">Planos</a></div>`}
     ${member ? "" : realScreenSection()}
     ${member ? "" : howItWorksSection()}
     ${member ? "" : titleSearchSection()}
