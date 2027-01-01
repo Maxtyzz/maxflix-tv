@@ -1,15 +1,15 @@
 {
   "atualizado_em": "2027-01-01",
   "apk": {
-    "version": "1.4.0",
-    "version_code": 25,
-    "file": "MaxFlix-TV-1.4.0.apk",
-    "size": 3981216,
-    "sha256": "f1d2438c9ae4252decb662ba3838fe87f2b9f442363d79c72f3d8981b3dca99e",
-    "notes": "Um voltar so (gesto, tecla ou seta) sai do canal direto pra guia inicial, sem clicar varias vezes.",
+    "version": "1.4.1",
+    "version_code": 26,
+    "file": "MaxFlix-TV-1.4.1.apk",
+    "size": 3985312,
+    "sha256": "8941fed74f6d770e80e81e7a37644c9dc27235c0a75cd7aa11c8f3cc60a1fef0",
+    "notes": "Baixar filme e episodio para assistir offline na guia Baixados (fonte que a licenca permite), com apagar e cancelar.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.4.0.apk.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.4.1.apk.b64.part",
       "count": 16
     }
   },

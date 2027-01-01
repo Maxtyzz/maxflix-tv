@@ -1283,7 +1283,7 @@ html.low-end .tv-controls{backdrop-filter:none}
    menu de baixo do celular fecha a grade em 5 itens. */
 .native-app [data-app-download]{display:none!important}
 @media(max-width:1023px){
-  .native-app .mobile-nav{grid-template-columns:repeat(7,1fr)}
+  .native-app .mobile-nav{grid-template-columns:repeat(8,1fr)}
 }
 @media(orientation:landscape) and (max-height:540px) and (max-width:1023px){
   .native-app .mobile-nav{grid-template-columns:1fr}
@@ -1794,3 +1794,16 @@ body[data-route="favoritos"] .footer{display:none!important}
 /*v215 dono 01/01:4 planos em quadrados 2x2 igual beneficios*/ @media(max-width:900px){.plan-grid{gap:10px} .plan{padding:16px 10px 12px;min-height:168px;display:flex;flex-direction:column;justify-content:center} .plan-includes{display:none} .plan .per{display:none} .plan .fine{display:none} .plan h3{font-size:12.5px;margin:2px 0 4px} .plan .price{font-size:25px} .plan p{font-size:12.5px;margin:3px 0 0} .plan .btn{margin-top:12px;min-height:44px}}
 
 /*v216 dono 01/01:so nome Planos embaixo do hero do site,clique vai pra guia de planos*/ .home-planos-link{margin-top:18px} .home-planos-link a{display:flex;align-items:center;justify-content:center;min-height:52px;padding:13px 18px;border-radius:14px;background:#ffffff0d;border:1px solid #ffffff1c;color:#fff;font-size:17px;font-weight:800;text-decoration:none} .home-planos-link a:hover,.home-planos-link a:focus-visible{background:#ffffff1a;border-color:#ef233c88} @media(max-width:900px){.home-planos-link{margin-top:14px} .home-planos-link a{min-height:50px;font-size:16px}}
+
+/*v220 dono 01/01:baixar filme/serie p/ assistir offline no app*/
+.episode-line{display:flex;gap:6px;align-items:stretch}
+.episode-line .episode-row{flex:1 1 auto;min-width:0}
+.episode-dl{flex:0 0 auto;width:46px;border-radius:12px;border:1px solid #ffffff1f;background:#ffffff0d;color:#fff;font-size:18px;cursor:pointer}
+.episode-dl:hover,.episode-dl:focus-visible{background:#ffffff1a;border-color:#ef233c88}
+.baixado-card{display:flex;gap:14px;align-items:center;padding:14px;margin-bottom:10px;border:1px solid #ffffff1c;border-radius:16px;background:#ffffff08}
+.baixado-card img{width:64px;aspect-ratio:2/3;object-fit:cover;border-radius:10px;flex:0 0 auto}
+.baixado-info{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px}
+.baixado-info b{font-size:16px}
+.baixado-info small{color:#b3b3b3;font-size:13px}
+.baixado-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:640px){.baixado-card{flex-wrap:wrap}.baixado-actions{width:100%}.baixado-actions .btn,.baixado-actions .outline{flex:1 1 0;min-height:46px}}

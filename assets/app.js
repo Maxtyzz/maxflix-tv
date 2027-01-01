@@ -931,6 +931,7 @@ function settingsMenuHTML() {
       <a class="outline" href="#/suporte">Perguntar ao Muse</a></p>`)}
     ${item("listas","☰","Listas e conteúdo","Favoritos, canais e o que você assiste", `
       <p class="settings-actions"><a class="outline" href="#/favoritos">★ Favoritos</a>
+      ${offlineCapable() ? '<a class="outline" href="#/baixados">⬇ Baixados</a>' : ""}
       <a class="outline" href="#/tv">TV ao vivo</a>
       <a class="outline" href="#/jogos">⚽ Jogos</a></p>
       ${isAdmin() ? '<p class="muted">Listas, addons e canais você gerencia no painel administrativo abaixo.</p>' : ""}`)}
@@ -2700,6 +2701,8 @@ function nativePlayer() {
   try { return window.MaxFlixNative?.isNative?.() ? window.MaxFlixNative : null; }
   catch { return null; }
 }
+if (nativePlayer()?.downloadOffline)
+  document.querySelectorAll("[data-native-downloads]").forEach(a => a.hidden = false);
 if (nativePlayer()) { document.documentElement.classList.add("native-app");
   document.querySelectorAll("[data-home-link]").forEach(a => a.href = "#/tv"); }
 // Celular no APK (30/12 20:11): a tela de TV abre igual a primeira
@@ -5363,7 +5366,7 @@ function trustSection() {
         <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
         simplesmente para — sem multa e sem pegadinha.</p></article>
       <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
-        <p>APK v1.4.0 para celular/TV e programa Windows v1.0.20, os dois com
+        <p>APK v1.4.1 para celular/TV e programa Windows v1.0.20, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
         <p>Dúvida ou problema de acesso? Fale com uma pessoa no <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a>,
@@ -5448,8 +5451,8 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.4.0.apk";
-const APK_SHA256 = "f1d2438c9ae4252decb662ba3838fe87f2b9f442363d79c72f3d8981b3dca99e";
+const APK_FILE = "MaxFlix-TV-1.4.1.apk";
+const APK_SHA256 = "8941fed74f6d770e80e81e7a37644c9dc27235c0a75cd7aa11c8f3cc60a1fef0";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -5554,11 +5557,11 @@ function pageApps() {
     instalar é opcional, só pra quem prefere o app na tela inicial.</p>
     <a class="outline" href="#/cliente">Entrar na minha conta</a></div>
     <div class="steps install-grid">
-    <article><h3>Celular Android — APK v1.4.0 · 4,0 MB</h3>
-    <button class="btn download-top" id="apk-btn">Baixar o APK v1.4.0 · 4,0 MB</button>
+    <article><h3>Celular Android — APK v1.4.1 · 4,0 MB</h3>
+    <button class="btn download-top" id="apk-btn">Baixar o APK v1.4.1 · 4,0 MB</button>
     <ol class="install-steps">
       <li>Toque em <b>Baixar o APK</b> logo acima e espere baixar</li>
-      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.4.0.apk</b>)</li>
+      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.4.1.apk</b>)</li>
       <li>Se o Android pedir permissão de “instalar apps desconhecidos”, permita:
       é o aviso normal de aplicativo baixado fora da Play Store</li>
       <li>Abra o app e escolha <b>Celular</b> (tela em pé) na primeira abertura</li>
@@ -5566,9 +5569,9 @@ function pageApps() {
     </ol>
     <p>Quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro,
     sem voltar ao site baixar.</p>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.4.0.apk · versão 1.4.0 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
-    <article><h3>TV Box / Smart TV Android — mesmo APK v1.4.0 · 4,0 MB</h3>
-    <button class="btn download-top" id="apk-btn-tv">Baixar o APK v1.4.0 · 4,0 MB</button>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.4.1.apk · versão 1.4.1 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <article><h3>TV Box / Smart TV Android — mesmo APK v1.4.1 · 4,0 MB</h3>
+    <button class="btn download-top" id="apk-btn-tv">Baixar o APK v1.4.1 · 4,0 MB</button>
     <ol class="install-steps">
       <li>Na TV, abra o navegador e entre neste site, na guia <b>Download</b></li>
       <li>Toque em <b>Baixar o APK</b> logo acima e depois toque no arquivo para instalar; permita “instalar apps
@@ -5580,7 +5583,7 @@ function pageApps() {
     </ol>
     <p>Um APK só serve pro celular e pra TV: quem decide é a escolha
     <b>Celular</b> ou <b>TV</b> na primeira abertura.</p>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.4.0.apk · versão 1.4.0 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.4.1.apk · versão 1.4.1 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
     <article><h3>Windows 10/11 (PC) — v${WIN_VERSION} · ${WIN_SIZE}</h3>
     <button class="btn download-top" id="win-btn">Baixar para Windows · ${WIN_SIZE}</button>
     <ol class="install-steps">
@@ -5641,7 +5644,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem teste grátis de 1 hora sem cadastro: toque em Teste grátis e assista na hora. Cadastro só na hora de assinar."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador pelo navegador, a guia Download do site tem os aplicativos; dentro do app desktop/APK não precisa baixar nada. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.4.0) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.4.1) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço a partir do preço mínimo de cada plano (mensal a partir de R$ 16,65) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro aprovado na hora, sem esperar admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -8157,6 +8160,8 @@ function bindAddonMetaButtons(rails, addons) {
             <div class="cine-actions">
               ${!reason && !videos.length
                 ? `<button class="cine-btn primary" data-addon-stream="${esc(m.id || id)}">▶ Assistir</button>` : ""}
+              ${!reason && !videos.length && offlineCapable() && addonDownloadAllowed(a)
+                ? `<button type="button" class="cine-btn ghost" data-offline-download="${esc(m.id || id)}">⬇ Baixar</button>` : ""}
               ${trailerUrl ? `<a class="cine-btn" href="${esc(trailerUrl)}" target="_blank" rel="noopener">🎬 Trailer</a>` : ""}
               <button type="button" class="cine-btn ghost ${titleMark("favs", mtype + ":" + (m.id || id)) ? "on" : ""}" data-title-fav>${titleMark("favs", mtype + ":" + (m.id || id)) ? "★ Favorito" : "☆ Favoritar"}</button>
               <button type="button" class="cine-btn ghost ${titleMark("watched", mtype + ":" + (m.id || id)) ? "on" : ""}" data-title-watched>${titleMark("watched", mtype + ":" + (m.id || id)) ? "✓ Já vi" : "○ Já vi"}</button>
@@ -8175,14 +8180,17 @@ function bindAddonMetaButtons(rails, addons) {
             ${(() => {
               // Temporadas de vidro: clica abre só os episódios dela,
               // clica de novo fecha; abrir outra fecha a anterior.
-              const epBtn = v => `<button class="episode-row" data-addon-stream="${esc(v.id)}" data-alt-ids="${esc(encodeURIComponent(JSON.stringify(v.altIds || [v.id])))}"
+              const epDl = v => (!reason && !epUpcoming(v) && offlineCapable() && addonDownloadAllowed(a))
+                ? `<button type="button" class="episode-dl" data-offline-download="${esc(v.id)}"
+                    aria-label="Baixar episódio para assistir offline" title="Baixar offline">⬇</button>` : "";
+              const epBtn = v => `<span class="episode-line"><button class="episode-row" data-addon-stream="${esc(v.id)}" data-alt-ids="${esc(encodeURIComponent(JSON.stringify(v.altIds || [v.id])))}"
                   data-ep-name="${esc(normTitle((v.title || v.name || "") + " " + (v.episode || "")))}"
                   ${reason || epUpcoming(v) ? "disabled" : ""}>
                 ${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
                   : `<span class="episode-thumb-fallback">▶</span>`}
                 <span class="episode-text"><b>${v.episode ? v.episode + ". " : ""}${esc(v.title || v.name || "Episódio")}</b>
                 <small>${esc(epDate(v))}${epUpcoming(v) ? ' <span class="upcoming-badge">EM BREVE</span>' : ""}</small></span>
-              </button>`;
+              </button>${epDl(v)}</span>`;
               const groups = seasons.map(sn => ({ label: `Temporada ${sn}`,
                 eps: videos.filter(v => v.season === sn)
                   .sort((x, y) => (x.episode || 0) - (y.episode || 0)) }));
@@ -8332,6 +8340,15 @@ function bindAddonMetaButtons(rails, addons) {
         pendingResumeStream = null;
         if (targetBtn) setTimeout(() => targetBtn.click(), 50);
       }
+      document.querySelectorAll("[data-offline-download]").forEach(btn =>
+        btn.onclick = (ev) => { ev.stopPropagation();
+          const v = videos.find(x => String(x.id) === String(btn.dataset.offlineDownload));
+          startOfflineDownload(btn, { fetchStreams,
+            streamId: btn.dataset.offlineDownload,
+            meta: { ...m, type: mtype }, mtype,
+            episodeLabel: v ? { season: v.season, episode: v.episode,
+              absolute: absoluteEpisodes(v.altIds || [v.id], v),
+              label: epLabel(v) } : null }); });
       document.querySelectorAll("[data-addon-stream]").forEach(btn => btn.onclick = async () => {
         const box = $("#addon-player-body");
         cinePlayer.hidden = false;
@@ -8366,6 +8383,111 @@ function bindAddonMetaButtons(rails, addons) {
       agora — o addon respondeu sem os dados deste título. Tente outro título ou volte daqui a pouco.</p></div>`); }
   });
 }
+
+/* ---------- download offline (dono 01/01 01:42) ----------
+   Botao Baixar SO aparece no aplicativo e SO em fonte de addon que o
+   admin marcou "downloadAllowed" (licenca permite baixar). Addon sem
+   a marca = sem botao, sem download, mesmo tocando normal. O arquivo
+   fica guardado no aparelho (pasta privada do app) e toca sem
+   internet na guia Baixados; apagar libera o espaco na hora. */
+const offlineCapable = () => !!nativePlayer()?.downloadOffline;
+const addonDownloadAllowed = (a) => !!a?.downloadAllowed && !addonBlockReason(a);
+function offlineList() {
+  try { return JSON.parse(nativePlayer()?.listDownloads?.() || "[]"); }
+  catch { return []; }
+}
+const fmtBytes = (n) => {
+  n = Number(n) || 0;
+  if (n >= 1e9) return (n / 1e9).toFixed(1).replace(".", ",") + " GB";
+  if (n >= 1e6) return Math.round(n / 1e6) + " MB";
+  if (n >= 1e3) return Math.round(n / 1e3) + " KB";
+  return n + " B";
+};
+async function startOfflineDownload(btn, { fetchStreams, streamId, meta, mtype, episodeLabel }) {
+  const bridge = nativePlayer();
+  if (!bridge?.downloadOffline) return toast("Baixar para assistir offline é no aplicativo.");
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = "⬇ Preparando…";
+  try {
+    const streams = await fetchStreams(streamId);
+    const ep = episodeLabel?.season ? episodeLabel : null;
+    const cand = streamCandidates(streams || [],
+      { anime: isAnimeMeta(meta), episode: ep })
+      .filter(c => detectStreamFormat(c.url, c.type) !== "embed"
+        && /\.(mp4|webm|mkv|m3u8)($|\?)/i.test(c.url));
+    if (!cand.length) {
+      toast("Esta fonte não permite baixar para assistir offline.");
+      return;
+    }
+    const c = cand[0];
+    const r = bridge.downloadOffline(JSON.stringify({
+      id: `${mtype}:${meta.id || meta.name}:${streamId}`,
+      title: meta.name || "Sem título",
+      label: episodeLabel?.label || "",
+      poster: meta.poster || "", type: mtype, url: c.url,
+      referer: c.behaviorHints?.proxyHeaders?.request?.Referer || "",
+      user_agent: c.behaviorHints?.proxyHeaders?.request?.["User-Agent"] || "",
+    }));
+    if (r === "done") toast("Já está baixado: veja na guia Baixados. ⬇");
+    else if (r === "downloading")
+      toast("Baixando… acompanhe na guia Baixados e assista sem internet. ⬇");
+    else toast("Não consegui começar o download agora.");
+  } catch { toast("Não consegui começar o download agora."); }
+  finally { btn.disabled = false; btn.textContent = old; }
+}
+function pageBaixados() {
+  return `<section class="page wrap section">
+    <div class="section-head"><div class="eyebrow">Sem internet</div>
+    <h2>⬇ Baixados</h2>
+    <p>Filmes e episódios guardados neste aparelho. Toque em Assistir
+    para ver sem internet; apagar libera o espaço na hora.</p></div>
+    <div id="baixados-list"><p class="muted">Carregando…</p></div></section>`;
+}
+function mountBaixados() {
+  const box = $("#baixados-list"); if (!box) return;
+  if (!offlineCapable()) {
+    box.innerHTML = `<p class="muted">Baixar para assistir offline é no
+      aplicativo MaxFlix TV. No site, baixe o aplicativo na guia Download.</p>`;
+    return;
+  }
+  const draw = () => {
+    if (route() !== "baixados" || !document.body.contains(box)) return;
+    const items = offlineList();
+    if (!items.length) {
+      box.innerHTML = `<p class="muted">Nada baixado ainda. Abra um filme
+        ou episódio e toque em <b>⬇ Baixar</b> quando a fonte permitir.</p>`;
+      return;
+    }
+    box.innerHTML = items.map(e => `<article class="baixado-card">
+      ${e.poster ? `<img src="${esc(e.poster)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+      <div class="baixado-info"><b>${esc(e.title || "Sem título")}</b>
+      ${e.label ? `<small>${esc(e.label)}</small>` : ""}
+      <small>${e.state === "done" ? "Pronto · " + fmtBytes(e.bytes)
+        : e.state === "downloading" ? "Baixando… " + (e.progress || 0) + "%"
+        : esc(e.error || "Não baixou. Toque em Baixar de novo na ficha.")}</small>
+      ${e.state === "downloading"
+        ? `<span class="watch-bar"><i style="width:${Math.min(100, e.progress || 0)}%"></i></span>` : ""}
+      </div>
+      <div class="baixado-actions">
+      ${e.state === "done"
+        ? `<button class="btn small" data-off-play="${esc(e.id)}">▶ Assistir</button>` : ""}
+      ${e.state === "downloading"
+        ? `<button class="outline small" data-off-cancel="${esc(e.id)}">Cancelar</button>` : ""}
+      <button class="outline small danger" data-off-del="${esc(e.id)}">Apagar</button>
+      </div></article>`).join("");
+    box.querySelectorAll("[data-off-play]").forEach(b => b.onclick = () => {
+      if (!nativePlayer()?.playOffline?.(b.dataset.offPlay))
+        toast("Arquivo não encontrado. Baixe de novo na ficha."); });
+    box.querySelectorAll("[data-off-cancel]").forEach(b => b.onclick = () => {
+      nativePlayer()?.cancelDownload?.(b.dataset.offCancel); draw(); });
+    box.querySelectorAll("[data-off-del]").forEach(b => b.onclick = () => {
+      nativePlayer()?.deleteDownload?.(b.dataset.offDel);
+      toast("Download apagado."); draw(); });
+    if (items.some(e => e.state === "downloading"))
+      setTimeout(draw, 2000);
+  };
+  draw();
+}
 async function mountAddonAdmin() {
   const box = $("#addon-list"); if (!box) return;
   const list = await loadAddons();
@@ -8383,6 +8505,7 @@ async function mountAddonAdmin() {
         ${FALLBACK_PLANS.map(p => `<label class="check"><input type="checkbox" data-addon-plan="${p.id}" ${(a.plans || []).includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}
       </fieldset>
       <label class="check"><input type="checkbox" data-addon-rights ${a.rightsConfirmed ? "checked" : ""}> Autorização comercial confirmada</label>
+      <label class="check"><input type="checkbox" data-addon-download ${a.downloadAllowed ? "checked" : ""}> Licença permite baixar offline (botão Baixar no app)</label>
       <p class="channel-actions">
         <button class="btn small" data-addon-toggle>${a.enabled ? "Desativar addon" : "Ativar addon"}</button>
         <button class="outline small" data-addon-save>Salvar permissões</button>
@@ -8395,6 +8518,7 @@ async function mountAddonAdmin() {
     const collect = () => { const list2 = [...addonsCache];
       list2[i] = { ...list2[i], blockReason: row.querySelector("[data-addon-block]").value.trim(),
         rightsConfirmed: row.querySelector("[data-addon-rights]").checked,
+        downloadAllowed: row.querySelector("[data-addon-download]").checked,
         plans: [...row.querySelectorAll("[data-addon-plan]:checked")].map(x => x.dataset.addonPlan) };
       return list2; };
     row.querySelector("[data-addon-toggle]").onclick = async () => {
@@ -8476,6 +8600,7 @@ function adminPanelHTML() {
       <label>URL do manifest<input name="manifest_url" type="url" required placeholder="https://.../manifest.json"></label>
       <label>Nome (opcional)<input name="addon_name" maxlength="80" placeholder="Ex.: FenixFlix"></label>
       <label class="check"><input type="checkbox" name="addon_rights"> Confirmo autorização para usar este addon comercialmente</label>
+      <label class="check"><input type="checkbox" name="addon_download"> Licença permite baixar offline (botão Baixar no app)</label>
       <button class="btn" style="margin-top:14px">Adicionar addon</button>
       <span class="muted" id="addon-status"></span></form>
       <div id="addon-list"><p class="muted">Carregando addons…</p></div>
@@ -8809,6 +8934,7 @@ async function mountCliente() {
         name = name || m.name || m.id || "Addon"; version = m.version || ""; validated = true; }
       catch { name = name || "Addon"; }
       return { name, version, manifestUrl, rightsConfirmed: f.get("addon_rights") === "on",
+        downloadAllowed: f.get("addon_download") === "on",
         enabled: true, plans: [], blockReason: "", availability: validated ? "online" : "unknown",
         lastCheckedAt: now, addedAt: now, _validated: validated };
     }));
@@ -10734,7 +10860,7 @@ const remoteNav = (() => {
 
 /* ---------- roteador SPA ---------- */
 const ROUTES = ["inicio","area-cliente","tv","canais","filmes","series","animes","download","favoritos","jogos","configuracoes","filme","serie","plataformas","plataforma","videos","assistir","planos","como-funciona",
-  "aplicativos","duvidas","suporte","revendedores","revendedor","cliente","checkout","teste","adulto","termos","privacidade","cancelamento"];
+  "aplicativos","baixados","duvidas","suporte","revendedores","revendedor","cliente","checkout","teste","adulto","termos","privacidade","cancelamento"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
   // Site (navegador): pagina inicial de volta, abre no Inicio.
@@ -10778,6 +10904,7 @@ async function render() {
     if (r === "favoritos") pendingTvGuide = "Favoritos";
     app.innerHTML = catalogSection("Canais"); mountCatalog("Canais"); }
   else if (r === "jogos") { app.innerHTML = pageJogos(); mountJogos(); }
+  else if (r === "baixados") { app.innerHTML = pageBaixados(); mountBaixados(); }
   else if (r === "filmes") { app.innerHTML = showcaseSection("Filmes"); mountShowcase("Filmes"); }
   else if (r === "series") { app.innerHTML = showcaseSection("Séries"); mountShowcase("Séries"); }
   else if (r === "animes") { app.innerHTML = showcaseSection("Animes"); mountShowcase("Animes"); }
@@ -10866,7 +10993,7 @@ $("#year").textContent = new Date().getFullYear();
 if (!location.hash) history.replaceState(null, "", nativePlayer() ? "#/tv" : "#/inicio");
 render();
 loadRefPrices();
-ensureMe().then(() => { if (!["inicio","cliente","configuracoes","revendedor","checkout","area-cliente","tv","canais","favoritos","jogos","download","filmes","series","animes","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) return;
+ensureMe().then(() => { if (!["inicio","cliente","configuracoes","revendedor","checkout","area-cliente","tv","canais","favoritos","jogos","baixados","download","filmes","series","animes","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) return;
   // Re-render inicial não apaga o que ele já digitou na busca enquanto o
   // perfil carregava: o texto volta pelo pendingSearch da guia nova.
   const typed = ($("#show-search")?.value || $("#cat-search")?.value || "").trim();
