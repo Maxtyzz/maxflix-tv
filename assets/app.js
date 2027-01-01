@@ -8384,14 +8384,19 @@ function bindAddonMetaButtons(rails, addons) {
   });
 }
 
-/* ---------- download offline (dono 01/01 01:42) ----------
-   Botao Baixar SO aparece no aplicativo e SO em fonte de addon que o
-   admin marcou "downloadAllowed" (licenca permite baixar). Addon sem
-   a marca = sem botao, sem download, mesmo tocando normal. O arquivo
-   fica guardado no aparelho (pasta privada do app) e toca sem
-   internet na guia Baixados; apagar libera o espaco na hora. */
+/* ---------- download offline (dono 01/01 01:42; regra 02:02) ----------
+   Botao Baixar SO aparece no aplicativo e SO em fonte de addon com
+   as TRES marcas do admin: "downloadAllowed" (licenca permite
+   baixar) + "downloadNoAds" (fonte sem anuncio) + "downloadNoWatermark"
+   (fonte sem marca d'agua). Faltou uma = sem botao, sem download,
+   mesmo tocando normal. Na escolha da fonte, streamCandidates ja
+   descarta marca d'agua/propaganda e aqui conferimos de novo.
+   O arquivo fica guardado no aparelho (pasta privada do app) e toca
+   sem internet na guia Baixados; apagar libera o espaco na hora. */
 const offlineCapable = () => !!nativePlayer()?.downloadOffline;
-const addonDownloadAllowed = (a) => !!a?.downloadAllowed && !addonBlockReason(a);
+const addonDownloadAllowed = (a) => !!a?.downloadAllowed
+  && !!a?.downloadNoAds && !!a?.downloadNoWatermark
+  && !addonBlockReason(a);
 function offlineList() {
   try { return JSON.parse(nativePlayer()?.listDownloads?.() || "[]"); }
   catch { return []; }
@@ -8414,9 +8419,10 @@ async function startOfflineDownload(btn, { fetchStreams, streamId, meta, mtype, 
     const cand = streamCandidates(streams || [],
       { anime: isAnimeMeta(meta), episode: ep })
       .filter(c => detectStreamFormat(c.url, c.type) !== "embed"
+        && !streamWatermarked(c) && !streamSlate(c)
         && /\.(mp4|webm|mkv|m3u8)($|\?)/i.test(c.url));
     if (!cand.length) {
-      toast("Esta fonte não permite baixar para assistir offline.");
+      toast("Esta fonte não permite baixar offline: só fonte com licença, sem anúncio e sem marca d'água.");
       return;
     }
     const c = cand[0];
@@ -8505,7 +8511,11 @@ async function mountAddonAdmin() {
         ${FALLBACK_PLANS.map(p => `<label class="check"><input type="checkbox" data-addon-plan="${p.id}" ${(a.plans || []).includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}
       </fieldset>
       <label class="check"><input type="checkbox" data-addon-rights ${a.rightsConfirmed ? "checked" : ""}> Autorização comercial confirmada</label>
-      <label class="check"><input type="checkbox" data-addon-download ${a.downloadAllowed ? "checked" : ""}> Licença permite baixar offline (botão Baixar no app)</label>
+      <fieldset class="plan-perms"><legend>Baixar offline no app (precisa das 3 marcas)</legend>
+        <label class="check"><input type="checkbox" data-addon-download ${a.downloadAllowed ? "checked" : ""}> Licença permite baixar offline</label>
+        <label class="check"><input type="checkbox" data-addon-download-noads ${a.downloadNoAds ? "checked" : ""}> Fonte sem anúncio</label>
+        <label class="check"><input type="checkbox" data-addon-download-nowatermark ${a.downloadNoWatermark ? "checked" : ""}> Fonte sem marca d'água</label>
+      </fieldset>
       <p class="channel-actions">
         <button class="btn small" data-addon-toggle>${a.enabled ? "Desativar addon" : "Ativar addon"}</button>
         <button class="outline small" data-addon-save>Salvar permissões</button>
@@ -8519,6 +8529,8 @@ async function mountAddonAdmin() {
       list2[i] = { ...list2[i], blockReason: row.querySelector("[data-addon-block]").value.trim(),
         rightsConfirmed: row.querySelector("[data-addon-rights]").checked,
         downloadAllowed: row.querySelector("[data-addon-download]").checked,
+        downloadNoAds: row.querySelector("[data-addon-download-noads]").checked,
+        downloadNoWatermark: row.querySelector("[data-addon-download-nowatermark]").checked,
         plans: [...row.querySelectorAll("[data-addon-plan]:checked")].map(x => x.dataset.addonPlan) };
       return list2; };
     row.querySelector("[data-addon-toggle]").onclick = async () => {
@@ -8600,7 +8612,11 @@ function adminPanelHTML() {
       <label>URL do manifest<input name="manifest_url" type="url" required placeholder="https://.../manifest.json"></label>
       <label>Nome (opcional)<input name="addon_name" maxlength="80" placeholder="Ex.: FenixFlix"></label>
       <label class="check"><input type="checkbox" name="addon_rights"> Confirmo autorização para usar este addon comercialmente</label>
-      <label class="check"><input type="checkbox" name="addon_download"> Licença permite baixar offline (botão Baixar no app)</label>
+      <fieldset class="plan-perms"><legend>Baixar offline no app (precisa das 3 marcas)</legend>
+      <label class="check"><input type="checkbox" name="addon_download"> Licença permite baixar offline</label>
+      <label class="check"><input type="checkbox" name="addon_download_noads"> Fonte sem anúncio</label>
+      <label class="check"><input type="checkbox" name="addon_download_nowatermark"> Fonte sem marca d'água</label>
+      </fieldset>
       <button class="btn" style="margin-top:14px">Adicionar addon</button>
       <span class="muted" id="addon-status"></span></form>
       <div id="addon-list"><p class="muted">Carregando addons…</p></div>
@@ -8935,6 +8951,8 @@ async function mountCliente() {
       catch { name = name || "Addon"; }
       return { name, version, manifestUrl, rightsConfirmed: f.get("addon_rights") === "on",
         downloadAllowed: f.get("addon_download") === "on",
+        downloadNoAds: f.get("addon_download_noads") === "on",
+        downloadNoWatermark: f.get("addon_download_nowatermark") === "on",
         enabled: true, plans: [], blockReason: "", availability: validated ? "online" : "unknown",
         lastCheckedAt: now, addedAt: now, _validated: validated };
     }));
