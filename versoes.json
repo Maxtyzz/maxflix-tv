@@ -1,15 +1,15 @@
 {
   "atualizado_em": "2026-12-31",
   "apk": {
-    "version": "1.3.5",
-    "version_code": 20,
-    "file": "MaxFlix-TV-1.3.5.apk",
-    "size": 3972949,
-    "sha256": "603404cfeb53eb5cb89fde2c2af9cf56e35c3cdf19a6ed1bfc80425c148687d3",
-    "notes": "Legenda em portugues: fonte sem legenda recebe a faixa PT do addon ligada por padrao e no menu; queimada nao duplica.",
+    "version": "1.3.6",
+    "version_code": 21,
+    "file": "MaxFlix-TV-1.3.6.apk",
+    "size": 3919701,
+    "sha256": "d2851d0b21542c92d2c0747d839c86eef57aaa76dd9e6fc94a0ebec6b2d97d79",
+    "notes": "Previa na telinha com o mesmo link/player da tela cheia, TV imersiva com lista/menu por cima e capa real nos cards.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.5.apk.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.3.6.apk.b64.part",
       "count": 16
     }
   },

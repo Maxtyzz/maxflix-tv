@@ -1122,11 +1122,11 @@ function posterArt(title, ...urls) {
   const t = String(title || "MaxFlix TV");
   let h = 0; for (const c of t) h = (h * 31 + c.codePointAt(0)) >>> 0;
   const [a, b] = POSTER_GRADIENTS[h % POSTER_GRADIENTS.length];
-  const list = urls.filter(u => typeof u === "string" && /^https?:\/\//i.test(u));
+  const list = [...new Set(urls.filter(u => typeof u === "string" && /^https?:\/\//i.test(u)))];
   const img = list.length ? `<img src="${esc(list[0])}"${
-    list[1] ? ` data-alt="${esc(list[1])}"` : ""} alt="Capa de ${esc(t)}"
+    list[1] ? ` data-alt="${esc(list[1])}" data-alts="${esc(encodeURIComponent(JSON.stringify(list.slice(1))))}"` : ""} alt="Capa de ${esc(t)}"
     loading="lazy" decoding="async"
-    onerror="this.dataset.alt?(this.src=this.dataset.alt,this.removeAttribute('data-alt')):this.remove()">` : "";
+    onerror="window.__maxflixPosterNext&&window.__maxflixPosterNext(this)">` : "";
   return `<div class="poster-art poster-fallback"
     style="background:linear-gradient(155deg,${a},${b})">
     <span>${esc(t)}<small>MAXFLIX TV</small></span>${img}</div>`;
@@ -2883,6 +2883,14 @@ async function playSources(video, item, { startAfterId = null, wrap = false, max
           name: d.name, embed: true };
       }
       let [firstUrl, fallbackUrl] = await routeOrder(d, src.id);
+      // Previa = mesmo link da tela cheia (dono 31/12 22:04/22:06):
+      // tela cheia nativa abre original_url DIRETO primeiro; a previa
+      // web tentava o proxy primeiro e nao abria (Cartoon Network).
+      // Agora previa tenta o link original primeiro, proxy de reserva.
+      if (preview && (d.original_url || d.url)) {
+        firstUrl = d.original_url || d.url;
+        fallbackUrl = [d.proxy_url, d.url].find(u => u && u !== firstUrl) || null;
+      }
       // Extensao do Chrome instalada: busca a fonte ORIGINAL direto
       // do PC primeiro (HTTP e HTTPS sem CORS, igual ao APK); o
       // proxy continua de reserva se a extensao nao conseguir.
@@ -2891,7 +2899,9 @@ async function playSources(video, item, { startAfterId = null, wrap = false, max
         ? (d.original_url || d.url || "") : "";
       const extensionUrl = extOriginal
         ? extOriginal.replace(/\.ts($|\?)/i, ".m3u8$1") : "";
-      let fallbackQueue = fallbackUrl ? [fallbackUrl] : [];
+      let fallbackQueue = preview
+        ? [...new Set([d.proxy_url, d.url].filter(u => u && u !== firstUrl))]
+        : fallbackUrl ? [fallbackUrl] : [];
       if (extensionUrl) {
         // Fila automatica: extensao (PC) -> proxy assinado -> direto
         // HTTPS no navegador. O cliente nao escolhe rota nenhuma.
@@ -3021,6 +3031,15 @@ function channelCard(i) {
    filtra) e canal com cadeado só mostra a oferta — a transmissão só
    é entregue para assinante ativo/admin pela Edge Function. */
 let tvGuide = null;
+if (typeof window !== "undefined" && !window.__maxflixPreviewRouteHook) {
+  window.__maxflixPreviewRouteHook = true;
+  window.addEventListener("hashchange", () => {
+    if (!/^#\/(tv|area-cliente)(\?|$)/.test(location.hash || "")) {
+      document.body.classList.remove("tv-immersive");
+      try { nativePlayer()?.stopPreview?.(); } catch {}
+    }
+  });
+}
 let pendingTvGuide = null;
 const normTv = (s) => String(s || "").toLowerCase().normalize("NFD")
   .replace(/[\u0300-\u036f]/g, "");
@@ -3169,6 +3188,9 @@ window.MaxFlixNativeResult = (r) => {
       (r.duration_ms || 0) / 1000);
   if (route() === "area-cliente")
     window.__maxflixClientNativeReturned = true;
+  // Voltou da tela cheia pra guia: a telinha retoma o canal atual
+  // pelo mesmo caminho nativo, sem ficar parada/preta.
+  if (route() === "tv") setTimeout(() => tvGuide?.resumePreview?.(), 350);
   if (r?.channel_id) { playChannelInline(r.channel_id); return; }
   // Voltou do player nativo (filme/serie/TV): fecha a caixa preta
   // "Tocando no player do app" e retorna limpo para a ficha, sem
@@ -3208,8 +3230,10 @@ function mountCatalog(kind) {
     if (open) { open.hidden = !hidden; open.setAttribute("aria-expanded", String(!hidden)); }
     if (close) close.setAttribute("aria-expanded", String(!hidden));
   };
-  const toggleGuide = () =>
+  const toggleGuide = () => {
     setGuideHidden(!$("#tv-layout")?.classList.contains("guide-hidden"));
+    requestAnimationFrame(syncNativePreviewRect);
+  };
   const favorites = tvFavorites();
   // Dono 31/12 16:34: demonstrativo fora da guia de vez, inclusive
   // enquanto sincroniza e na tela inicial (TV). Sem demonstracao
@@ -3387,6 +3411,7 @@ function mountCatalog(kind) {
     updateFavBtn();
   }
   function stopPlayback() {
+    stopNativePreview();
     destroyEmbedPlayer(); // trocar de canal mata o iframe anterior
     stopDemo(); demoStartedFor = -1;
     $("#tv-demo-count").hidden = true;
@@ -3411,6 +3436,56 @@ function mountCatalog(kind) {
   // clicar na previa abre tela cheia (player nativo no app). No
   // celular em pe (sem previa) o toque continua abrindo o nativo.
   let previewTimer = null;
+  // Previa nativa embutida (desktop/APK novos): MESMO payload, MESMO
+  // link original direto e MESMO player da tela cheia, so que na
+  // telinha (dono 31/12 22:04: "faz o link da mesma que abre a tela
+  // cheia"; 22:06: tocar igual, inclusive a tela branca de
+  // carregamento com a logo). App antigo sem a ponte segue na previa
+  // web, agora tambem com o link original primeiro.
+  let nativePreviewUid = null, nativePreviewFailedUid = null;
+  const nativePreviewBridge = () => {
+    const b = nativePlayer();
+    return b && typeof b.preview === "function" ? b : null;
+  };
+  const previewRect = () => {
+    const r = video.getBoundingClientRect();
+    const clipOf = (el) => {
+      if (!el) return null;
+      const c = el.getBoundingClientRect();
+      return c.width && c.height
+        ? { x: c.x, y: c.y, w: c.width, h: c.height } : null;
+    };
+    const layout = $("#tv-layout");
+    const clips = layout?.classList.contains("tv-immersive")
+      ? [clipOf(document.querySelector(".top")),
+         layout.classList.contains("guide-hidden")
+           ? null : clipOf($("#tv-guide")),
+         clipOf(document.querySelector(".tv-controls"))].filter(Boolean)
+      : [];
+    return { x: r.x, y: r.y, w: r.width, h: r.height,
+      dpr: window.devicePixelRatio || 1, clips };
+  };
+  function stopNativePreview() {
+    if (!nativePreviewUid) return;
+    nativePreviewUid = null;
+    try { nativePreviewBridge()?.stopPreview?.(); } catch {}
+  }
+  function syncNativePreviewRect() {
+    if (!nativePreviewUid) return;
+    try { nativePreviewBridge()?.previewRect?.(
+      JSON.stringify(previewRect())); } catch {}
+  }
+  window.addEventListener("resize", syncNativePreviewRect);
+  window.addEventListener("scroll", syncNativePreviewRect, true);
+  window.__maxflixPreviewExpand = () => current && goFullscreen(current);
+  window.__maxflixPreviewFailed = () => {
+    const uid = nativePreviewUid;
+    nativePreviewUid = null;
+    if (uid && current?.uid === uid) {
+      nativePreviewFailedUid = uid;
+      playEntry(current, { preview: true });
+    }
+  };
   function previewPlay(e) {
     clearTimeout(previewTimer);
     if (channelLocked(e)) { showState(idleState(e)); return; }
@@ -3426,6 +3501,13 @@ function mountCatalog(kind) {
     clearTimeout(previewTimer);
     if (channelLocked(e)) return playEntry(e);
     if (nativePlayer() && !clientArea) {
+      // Previa nativa tocando este canal: tela cheia e o MESMO
+      // player/link expandindo, sem reiniciar a transmissao.
+      if (nativePreviewUid === e.uid &&
+          typeof nativePlayer().expandPreview === "function") {
+        nativePreviewUid = null;
+        try { nativePlayer().expandPreview(); return; } catch {}
+      }
       stopPlayback(); // previa para: sem audio duplicado no nativo
       playEntry(e);
       return;
@@ -3455,6 +3537,14 @@ function mountCatalog(kind) {
     if (row) { row.classList.add("on");
       row.querySelector("[data-tv-uid]")?.setAttribute("aria-selected", "true");
       row.scrollIntoView({ block: "nearest" }); }
+    // TV imersiva (22:11): selecionar canal poe o video ao fundo
+    // ocupando a tela, lista/menu por cima. Celular em pe fora.
+    if (play && !clientArea &&
+        !matchMedia("(orientation: portrait) and (max-width: 900px)").matches) {
+      $("#tv-layout")?.classList.add("tv-immersive");
+      document.body.classList.add("tv-immersive");
+      requestAnimationFrame(syncNativePreviewRect);
+    }
     if (play && opts.fullscreen) playEntry(e);
     else if (play && !nativeListOnly() && !clientArea) previewPlay(e);
     else if (play) playEntry(e);
@@ -3491,6 +3581,46 @@ function mountCatalog(kind) {
     showState(loadingHTML(e));
     video.muted = $("#tv-vol").value == 0;
     video.volume = $("#tv-vol").value / 100;
+    const previewBridge = preview && !clientArea &&
+      nativePreviewFailedUid !== e.uid ? nativePreviewBridge() : null;
+    if (previewBridge) {
+      try {
+        const sources = orderedSources(e.raw);
+        let start = 0;
+        if (startAfterId != null) {
+          const i = sources.findIndex(x => String(x.id) === String(startAfterId));
+          start = i >= 0 ? i + 1 : 0;
+        }
+        const order = [];
+        for (let n = 0; n < sources.length; n++) {
+          const idx = start + n;
+          if (idx < sources.length) order.push(idx);
+          else if (wrap) order.push(idx - sources.length);
+        }
+        if (!order.length) throw new Error("sem_fonte");
+        const payload = await buildNativePayload(e.raw, sources, order);
+        if (mySeq !== seq || current?.uid !== e.uid) return;
+        payload.preview_rect = previewRect();
+        payload.volume = Number($("#tv-vol").value || 80);
+        nativePreviewUid = e.uid;
+        previewBridge.preview(JSON.stringify(payload));
+        currentSourceId = sources[order[0]].id;
+        updateSourceBtn(e, order[0], sources.length);
+        showState("");
+        $("#tv-play").textContent = "⏸";
+        return;
+      } catch (err) {
+        nativePreviewUid = null;
+        if (/embed_only/.test(err?.message || "")) {
+          nativePreviewFailedUid = e.uid; // so embed: previa web
+        } else if (mySeq === seq) {
+          showState(`<div><h3>Transmissão indisponível agora</h3>
+            <p class="muted">Este canal não respondeu. Tente de novo ou escolha outro na guia ao lado.</p>
+            <button class="btn" data-tv-play="1">Tentar de novo</button></div>`);
+          return;
+        } else return;
+      }
+    }
     try {
 
         // Fontes vinculadas: se uma não pegar (ou cair tocando), troca
@@ -3639,6 +3769,12 @@ function mountCatalog(kind) {
   $("#tv-guide-close").onclick = () => setGuideHidden(true);
   $("#tv-guide-open").onclick = () => setGuideHidden(false);
   $("#tv-play").onclick = () => {
+    if (nativePreviewUid) {
+      try { nativePreviewBridge()?.previewPauseToggle?.(); } catch {}
+      const b = $("#tv-play");
+      b.textContent = b.textContent === "⏸" ? "▶" : "⏸";
+      return;
+    }
     if (activeEmbed) return; // controles sao do player incorporado
     if (!video.src && !hls) return current && playEntry(current);
     video.paused ? video.play().catch(() => {}) : video.pause();
@@ -3648,7 +3784,10 @@ function mountCatalog(kind) {
   video.onplay = () => { $("#tv-play").textContent = "⏸"; };
   video.onpause = () => { $("#tv-play").textContent = "▶"; };
   $("#tv-vol").oninput = (ev) => {
-    video.volume = ev.target.value / 100; video.muted = ev.target.value == 0; };
+    video.volume = ev.target.value / 100; video.muted = ev.target.value == 0;
+    if (nativePreviewUid) try {
+      nativePreviewBridge()?.previewVolume?.(String(ev.target.value));
+    } catch {} };
   const fullBtn = $("#tv-full");
   if (fullBtn) fullBtn.onclick = () => {
     const w = $("#tv-player-wrap");
@@ -3710,6 +3849,10 @@ function mountCatalog(kind) {
         categories: [...new Set(pool.map((e) => e.category)
           .filter(Boolean))].sort(),
         channels_total: pool.length };
+    },
+    resumePreview: () => {
+      if (current && !channelLocked(current) && !nativeListOnly())
+        previewPlay(current);
     },
     hasCatalog: (id) =>
       entries.some((x) => !x.demo && String(x.id) === String(id)),
@@ -4785,12 +4928,12 @@ function pageInicio() {
         <div><div class="eyebrow">Aplicativo</div><h2>Baixe o APK da MaxFlix</h2>
         <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p>
         <ol class="install-steps">
-          <li>Baixe o APK aqui do site (v1.3.5 · 4,0 MB)</li>
+          <li>Baixe o APK aqui do site (v1.3.6 · 3,9 MB)</li>
           <li>Toque no arquivo e permita instalar, se o Android pedir</li>
           <li>Abra o app e escolha <b>Celular</b> ou <b>TV</b></li>
         </ol>
         <p class="fine">Não quer instalar? Assista no navegador, sem baixar nada.</p></div>
-        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.5</button>
+        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.6</button>
         <a class="outline" href="#/download">Como instalar</a></div>
       </article>
       <article class="home-quick-card home-quick-windows" data-app-download>
@@ -5164,7 +5307,7 @@ function trustSection() {
         <p>Renovação manual: nada cobra sozinho no seu cartão. Venceu e não renovou,
         simplesmente para — sem multa e sem pegadinha.</p></article>
       <article><span class="benefit-ico">↓</span><b>Aplicativos atualizados</b>
-        <p>APK v1.3.5 para celular/TV e programa Windows v1.0.16, os dois com
+        <p>APK v1.3.6 para celular/TV e programa Windows v1.0.16, os dois com
         atualização dentro do próprio aplicativo.</p></article>
       <article><span class="benefit-ico">✉</span><b>Suporte de verdade</b>
         <p>Dúvida ou problema de acesso? Fale com uma pessoa no <a href="https://wa.me/5584998427802?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20MaxFlix%20TV%20e%20preciso%20de%20ajuda." target="_blank" rel="noopener">WhatsApp</a>,
@@ -5249,8 +5392,8 @@ function pageComo() {
     <article><span class="step-icon">03</span><h3>Assista onde quiser</h3><p>Acesse sua conta no celular, computador e dispositivos compatíveis, com validade e renovação sob seu controle.</p></article>
     </div><p class="center" style="margin-top:30px"><a class="btn" href="#/canais">EXPERIMENTAR GRÁTIS</a> <a class="outline" href="#/planos">Ver planos</a></p></section>`;
 }
-const APK_FILE = "MaxFlix-TV-1.3.5.apk";
-const APK_SHA256 = "603404cfeb53eb5cb89fde2c2af9cf56e35c3cdf19a6ed1bfc80425c148687d3";
+const APK_FILE = "MaxFlix-TV-1.3.6.apk";
+const APK_SHA256 = "d2851d0b21542c92d2c0747d839c86eef57aaa76dd9e6fc94a0ebec6b2d97d79";
 async function downloadApk(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -5317,11 +5460,11 @@ function pageApps() {
     instalar é opcional, só pra quem prefere o app na tela inicial.</p>
     <a class="outline" href="#/cliente">Entrar na minha conta</a></div>
     <div class="steps install-grid">
-    <article><h3>Celular Android — APK v1.3.5 · 4,0 MB</h3>
-    <button class="btn download-top" id="apk-btn">Baixar o APK · 4,0 MB</button>
+    <article><h3>Celular Android — APK v1.3.6 · 3,9 MB</h3>
+    <button class="btn download-top" id="apk-btn">Baixar o APK · 3,9 MB</button>
     <ol class="install-steps">
       <li>Toque em <b>Baixar o APK</b> logo acima e espere baixar</li>
-      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.5.apk</b>)</li>
+      <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.6.apk</b>)</li>
       <li>Se o Android pedir permissão de “instalar apps desconhecidos”, permita:
       é o aviso normal de aplicativo baixado fora da Play Store</li>
       <li>Abra o app e escolha <b>Celular</b> (tela em pé) na primeira abertura</li>
@@ -5329,9 +5472,9 @@ function pageApps() {
     </ol>
     <p>Quando sair versão nova, o próprio aplicativo avisa e atualiza por dentro,
     sem voltar ao site baixar.</p>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.5.apk · versão 1.3.5 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
-    <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.5 · 4,0 MB</h3>
-    <button class="btn download-top" id="apk-btn-tv">Baixar o APK · 4,0 MB</button>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.6.apk · versão 1.3.6 · 3,9 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.6 · 3,9 MB</h3>
+    <button class="btn download-top" id="apk-btn-tv">Baixar o APK · 3,9 MB</button>
     <ol class="install-steps">
       <li>Na TV, abra o navegador e entre neste site, na guia <b>Download</b></li>
       <li>Toque em <b>Baixar o APK</b> logo acima e depois toque no arquivo para instalar; permita “instalar apps
@@ -5343,7 +5486,7 @@ function pageApps() {
     </ol>
     <p>Um APK só serve pro celular e pra TV: quem decide é a escolha
     <b>Celular</b> ou <b>TV</b> na primeira abertura.</p>
-    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.5.apk · versão 1.3.5 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
+    <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.6.apk · versão 1.3.6 · 3,9 MB · SHA-256: ${APK_SHA256}</p></details></article>
     <article><h3>Windows 10/11 (PC) — v${WIN_VERSION} · ${WIN_SIZE}</h3>
     <a class="btn download-top" href="${WIN_URL}">Baixar para Windows · ${WIN_SIZE}</a>
     <ol class="install-steps">
@@ -5404,7 +5547,7 @@ const SUPPORT_LOCAL = [
   [["teste","gratis","demonstracao","demo"], "Tem teste grátis de 1 hora sem cadastro: toque em Teste grátis e assista na hora. Cadastro só na hora de assinar."],
   [["senha","login","entrar","esqueci"], "Entre em Área do cliente com e-mail e senha do cadastro. Esqueceu a senha? Use recuperar na tela de entrar, com o mesmo e-mail da assinatura."],
   [["nao toca","travando","tela preta","sem som","indisponivel"], "Teste outro canal (se só um falha, ele pode estar fora do ar e substituímos pelo que funciona). No computador pelo navegador, a guia Download do site tem os aplicativos; dentro do app desktop/APK não precisa baixar nada. Persistindo, me diga canal e aparelho."],
-  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.5) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
+  [["instalar","aplicativo","android","iphone","smart tv"], "No site, na guia Download, tem o app Windows 10/11 com player libmpv (toca igual ao APK no PC), o APK Android+TV (v1.3.6) e também o app instalável: Android (Chrome) menu ⋮ → Instalar aplicativo; iPhone (Safari) Compartilhar → Adicionar à Tela de Início. Computador/TV com navegador: entrar no site com sua conta."],
   [["renovar","venceu","cancelar"], "Sem cobrança automática: venceu, pausa; você renova quando quiser em Planos."],
   [["revend","comissao"], "Na aba Revendedores: você define seu preço a partir do preço mínimo de cada plano (mensal a partir de R$ 16,65) no seu painel e fica com 40% de cada venda pelo seu link, 60% é da MaxFlix; seu saldo é repassado no Pix cadastrado todo último dia do mês. Cliente vira cliente MaxFlix. Cadastro aprovado na hora, sem esperar admin."],
   [["reembolso","estorno"], "Reembolso quem decide é o responsável: me diga e-mail, plano e motivo que deixo registrado para ele avaliar."],
@@ -7320,6 +7463,199 @@ const metaHasGenre = (m, wanted) => (m.genres || []).some(x =>
 const CINEMETA_SEARCH = { name: "Busca de títulos", searchOnly: true, enabled: true,
   rightsConfirmed: true, plans: [],
   manifestUrl: "https://v3-cinemeta.strem.io/manifest.json" };
+/* Capa de verdade nos cards (dono 31/12 22:03, busca "deadpool"):
+   muito titulo de addon/Cinemeta vem com poster metahub que responde
+   404 (fan film/obscuro) e o card caia no placeholder colorido.
+   Sem travar a grade: card renderiza na hora e, se a capa faltar ou
+   quebrar, busca capa real atras (Cinemeta meta pelo id IMDb ->
+   TMDB com chave licenciada -> TVMaze serie -> Kitsu anime ->
+   Wikipedia), com cache no aparelho e fila curta so p/ card visivel.
+   Placeholder colorido so como ultimo recurso. Adulto nunca entra
+   aqui (so catalogo geral Filmes/Series/Animes/busca). */
+const posterLookupCache = new Map();
+const posterLookupQueue = [];
+let posterLookupActive = 0;
+function posterCacheRead() {
+  try { return JSON.parse(localStorage.getItem("maxflix_poster_cache_v1") || "{}"); }
+  catch { return {}; }
+}
+function posterCacheWrite(key, url) {
+  try {
+    const c = posterCacheRead();
+    c[key] = { url: url || "", ts: Date.now() };
+    const keys = Object.keys(c);
+    if (keys.length > 600) keys.sort((a, b) => c[a].ts - c[b].ts)
+      .slice(0, keys.length - 600).forEach(k => delete c[k]);
+    localStorage.setItem("maxflix_poster_cache_v1", JSON.stringify(c));
+  } catch { /* cache e otimizacao */ }
+}
+window.__maxflixPosterNext = (img) => {
+  let alts = [];
+  try { alts = JSON.parse(decodeURIComponent(img.dataset.alts || "[]")); } catch {}
+  const next = alts.find(u => u && u !== img.src);
+  if (next) { img.dataset.alts = encodeURIComponent(
+      JSON.stringify(alts.filter(u => u !== next)));
+    img.src = next; return; }
+  const box = img.closest("[data-poster-lookup]");
+  img.remove();
+  if (box) queuePosterLookup(box);
+};
+function posterArtMeta(m, type, anime = false, extraUrls = []) {
+  const clean = String(m.name || "").replace(
+    /\s*[-–(]\s*(dublado|legendado|dual\s*áudio)[)]?\s*$/i, "");
+  const year = metaYear(m) || "";
+  const lookup = encodeURIComponent(JSON.stringify(
+    { id: String(m.id || ""), type, anime: !!anime, name: clean, year }));
+  return posterArt(clean, m.poster, m.background, m.logo, ...extraUrls)
+    .replace('<div class="poster-art poster-fallback"',
+      `<div class="poster-art poster-fallback" data-poster-lookup="${esc(lookup)}"`);
+}
+async function posterFetchJson(url, ms = 6000) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; } finally { clearTimeout(t); }
+}
+const posterUrlOk = (u) => typeof u === "string" && /^https?:\/\//i.test(u) ? u : "";
+async function findRealPoster({ id, type, anime, name, year }) {
+  const tt = /^tt\d+$/.test(id) ? id : "";
+  const tried = new Set();
+  const pick = (...urls) => urls.map(posterUrlOk).find(u => u && !tried.has(u)) || "";
+  // 1) Cinemeta meta pelo id IMDb: poster/background/logo reais
+  //    (background costuma vir da Amazon mesmo sem poster metahub).
+  if (tt) {
+    const d = await posterFetchJson(
+      `https://v3-cinemeta.strem.io/meta/${type === "movie" ? "movie" : "series"}/${tt}.json`);
+    const m = d?.meta || {};
+    // Poster metahub do catalogo ja quebrou neste card: so aceita
+    // metahub se for outro caminho (background/logo), nao o mesmo.
+    const found = pick(
+      m.poster && !/images\.metahub\.space\/poster\//.test(m.poster) ? m.poster : "",
+      m.background, m.logo,
+      m.poster);
+    if (found) return found;
+  }
+  // 2) TMDB (so com chave licenciada do admin, igual ao resto).
+  if (tmdbKey() && tmdbLicensed()) {
+    try {
+      if (tt) {
+        const d = await tmdbFetch(`/find/${tt}`, { external_source: "imdb_id" });
+        const hit = [...(d.movie_results || []), ...(d.tv_results || [])][0];
+        if (hit?.poster_path) return TMDB_IMG + "w342" + hit.poster_path;
+      }
+      const d = await tmdbFetch(type === "movie" ? "/search/movie" : "/search/tv",
+        { query: name, ...(year ? (type === "movie"
+          ? { primary_release_year: year } : { first_air_date_year: year }) : {}) });
+      const hit = (d.results || []).find(x => x.poster_path &&
+        normTitle(x.title || x.name) === normTitle(name)) ||
+        (d.results || []).find(x => x.poster_path &&
+          normTitle(x.original_title || x.original_name) === normTitle(name));
+      if (hit) return TMDB_IMG + "w342" + hit.poster_path;
+    } catch { /* segue pras outras fontes */ }
+  }
+  // 3) TVMaze (serie/anime): lookup por IMDb ou nome exato.
+  if (type !== "movie") {
+    const d = tt
+      ? await posterFetchJson(`https://api.tvmaze.com/lookup/shows?imdb=${tt}`)
+      : await posterFetchJson("https://api.tvmaze.com/singlesearch/shows?q=" +
+          encodeURIComponent(name));
+    const found = pick(d?.image?.original, d?.image?.medium);
+    if (found && (tt || normTitle(d.name) === normTitle(name))) return found;
+  }
+  // 4) Kitsu (anime): capa oficial, titulo tem que casar.
+  if (anime) {
+    const d = await posterFetchJson(
+      "https://kitsu.io/api/edge/anime?page[limit]=5&filter[text]=" +
+      encodeURIComponent(name));
+    for (const x of d?.data || []) {
+      const a = x.attributes || {};
+      const titles = [a.canonicalTitle, a.titles?.en, a.titles?.en_jp]
+        .filter(Boolean).map(normTitle);
+      if (!titles.includes(normTitle(name))) continue;
+      const found = pick(a.posterImage?.large, a.posterImage?.medium,
+        a.posterImage?.original, a.coverImage?.large);
+      if (found) return found;
+    }
+  }
+  // 5) Wikipedia pt -> en: miniatura da pagina do titulo exato.
+  for (const lang of ["pt", "en"]) {
+    const d = await posterFetchJson(`https://${lang}.wikipedia.org/w/api.php?` +
+      new URLSearchParams({ action: "query", format: "json", origin: "*",
+        generator: "search", gsrsearch: name, gsrlimit: "5",
+        prop: "pageimages", piprop: "thumbnail", pithumbsize: "500" }));
+    for (const page of Object.values(d?.query?.pages || {})) {
+      const base = normTitle(String(page.title || "")
+        .replace(/\s*\((filme|film|serie|series|anime)[^)]*\)\s*$/i, ""));
+      if (base === normTitle(name) && page.thumbnail?.source)
+        return page.thumbnail.source;
+    }
+  }
+  return "";
+}
+function queuePosterLookup(box) {
+  if (!box || box.dataset.posterDone) return;
+  box.dataset.posterDone = "1";
+  posterLookupQueue.push(box);
+  pumpPosterQueue();
+}
+function pumpPosterQueue() {
+  while (posterLookupActive < 4 && posterLookupQueue.length) {
+    const box = posterLookupQueue.shift();
+    if (!box.isConnected) continue;
+    posterLookupActive++;
+    enrichPoster(box).finally(() => {
+      posterLookupActive--; pumpPosterQueue(); });
+  }
+}
+async function enrichPoster(box) {
+  let info = null;
+  try { info = JSON.parse(decodeURIComponent(box.dataset.posterLookup)); }
+  catch { return; }
+  const key = `${info.type}|${info.id || normTitle(info.name)}|${info.year || ""}`;
+  let url = posterLookupCache.get(key);
+  if (url === undefined) {
+    const cached = posterCacheRead()[key];
+    const fresh = cached && Date.now() - cached.ts <
+      (cached.url ? 30 : 3) * 864e5;
+    if (fresh) url = cached.url;
+    else {
+      url = await findRealPoster(info).catch(() => "");
+      posterCacheWrite(key, url);
+    }
+    posterLookupCache.set(key, url);
+  }
+  if (!url || !box.isConnected || box.querySelector("img")) return;
+  const img = document.createElement("img");
+  img.alt = "Capa de " + info.name;
+  img.loading = "lazy"; img.decoding = "async";
+  img.onerror = () => img.remove();
+  img.src = url;
+  box.appendChild(img);
+}
+let posterObserver = null;
+function enhancePosterArt(root) {
+  const boxes = [...(root?.querySelectorAll?.("[data-poster-lookup]") || [])];
+  if (!boxes.length) return;
+  if (!("IntersectionObserver" in window)) {
+    boxes.forEach(b => { if (!b.querySelector("img")) queuePosterLookup(b); });
+    return;
+  }
+  posterObserver ||= new IntersectionObserver((entries) => {
+    entries.forEach(en => {
+      if (!en.isIntersecting) return;
+      posterObserver.unobserve(en.target);
+      const img = en.target.querySelector("img");
+      if (!img) queuePosterLookup(en.target);
+      else if (img.complete && !img.naturalWidth)
+        window.__maxflixPosterNext(img);
+      // img carregando: onerror cuida se quebrar.
+    });
+  }, { rootMargin: "400px" });
+  boxes.forEach(b => posterObserver.observe(b));
+}
 async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, genre = "Todos") {
   const slot = $("#addon-catalog"); if (!slot) return;
   const seq = ++addonCatalogSeq;
@@ -7395,7 +7731,8 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
       return `<button class="poster" title="${esc(cleanName)}" data-addon-meta="${esc(a.manifestUrl)}|${esc(e.type)}|${esc(m.id)}"${
         alts.length ? ` data-alt-metas="${esc(encodeURIComponent(JSON.stringify(
           alts.map(x => ({ u: x.addon.manifestUrl, t: x.type, id: x.meta.id }))))) }"` : ""}>
-        ${posterArt(cleanName, m.poster, m.background, m.logo)}
+        ${posterArtMeta(m, e.type, anime,
+          g.alts.flatMap(x => [x.meta.poster, x.meta.background, x.meta.logo]))}
         <div class="poster-meta"><b>${esc(cleanName || "Sem título")}</b>
         <small>${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}${variant ? " · " + variant : ""}</small></div>
         ${!a.searchOnly && addonBlockReason(a) ? '<span class="lock">🔒</span>' : ""}</button>`;
@@ -7412,6 +7749,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
         ? `<p class="muted">Nenhum título de ${esc(genreLabel)} encontrado nos addons agora.</p>`
         : "<p class='muted'>Nenhum catálogo de addon para esta guia.</p>");
     bindAddonMetaButtons(rails, addons);
+    enhancePosterArt(rails);
   };
   // Todos os addons ao mesmo tempo, resultado aparece conforme chega:
   // antes era um por vez e um addon lento/morto travava a busca inteira.
@@ -7486,7 +7824,7 @@ async function mountAddonCatalog(type, query = "", sort = "pop", anime = false, 
         }
         sub[ci] = `<h4>${esc(a.name)}${searching ? "" : genreMode ? " · " + esc(genreLabel) : " · " + esc(c.name || c.id)}</h4><div class="${searching || genreMode ? "show-grid" : "rail"}">` +
           metas.map(m => `<button class="poster" title="${esc(m.name || "")}" data-addon-meta="${esc(a.manifestUrl)}|${esc(c.type)}|${esc(m.id)}">
-            ${posterArt(m.name, m.poster, m.background, m.logo)}
+            ${posterArtMeta(m, c.type, anime)}
             <div class="poster-meta"><b>${esc(m.name || "Sem título")}</b>
             <small>${esc(m.releaseInfo || m.year || "")}${m.imdbRating ? " · ★ " + esc(m.imdbRating) : ""}</small></div>
             ${!a.searchOnly && addonBlockReason(a) ? '<span class="lock">🔒</span>' : ""}</button>`).join("") + "</div>";

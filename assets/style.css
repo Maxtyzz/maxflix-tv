@@ -880,6 +880,10 @@ html.low-end .tv-spinner{animation:tvspin .8s linear infinite!important}
 .tv-state{position:absolute;inset:0;z-index:4;display:grid;place-items:center;text-align:center;
   padding:28px;background:radial-gradient(760px 380px at 50% 38%,#ef233c2e,transparent 65%),
   linear-gradient(180deg,#07070f66,#07070fd9)}
+/* Carregamento da telinha igual ao da tela cheia (dono 31/12 22:06):
+   fundo BRANCO com a logo do canal no meio. Nao escurecer. */
+.tv-state:has(.tv-loading){background:#fff;color:#111}
+.tv-state:has(.tv-loading) .muted{color:#444}
 .tv-state[hidden]{display:none!important}
 .tv-state h3{font-family:Outfit,Inter,sans-serif;font-size:clamp(28px,4vw,46px);
   letter-spacing:-.8px;margin:0 0 8px;text-shadow:0 4px 26px #000}
@@ -1723,3 +1727,31 @@ html.remote-nav .game-card:focus-within{transform:scale(1.05)}
 .poster-fallback span{display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;height:100%;padding:18px;text-align:center}
 .poster-fallback span small{font-size:10px;letter-spacing:3px;opacity:.75;font-weight:800}
 .poster-fallback img{z-index:2}
+
+/* TV imersiva (dono 31/12 22:11, referencia so de comportamento):
+   canal selecionado toca ao fundo ocupando a tela, lista de canais
+   sobreposta a esquerda (some com L/setinha) e menu superior sempre
+   visivel pra trocar de guia sem sair do video. Tela cheia de
+   verdade so no botao. Celular em pe nao muda. */
+@media(min-width:901px){
+  body.tv-immersive{overflow:hidden}
+  body.tv-immersive .top{position:relative;z-index:60}
+  .tv-layout.tv-immersive{display:block}
+  .tv-layout.tv-immersive .tv-stage{position:fixed;inset:0;z-index:1;
+    display:block;height:auto}
+  .tv-layout.tv-immersive .tv-player-wrap{position:absolute;inset:0;
+    border-radius:0;border:0}
+  .tv-layout.tv-immersive .tv-player-wrap video{width:100%;height:100%;
+    max-height:none;object-fit:contain;background:#000}
+  .tv-layout.tv-immersive .tv-guide{position:fixed;left:14px;top:76px;
+    bottom:92px;z-index:40;width:min(392px,42vw);height:auto;
+    background:linear-gradient(175deg,#14141fd9,#0c0c13e6)}
+  .tv-layout.tv-immersive.guide-hidden .tv-guide{display:none}
+  .tv-layout.tv-immersive .tv-controls{position:fixed;left:50%;
+    transform:translateX(-50%);bottom:16px;z-index:45;margin:0;
+    max-width:min(920px,94vw)}
+  .tv-layout.tv-immersive .tv-note{display:none}
+  .tv-layout.tv-immersive .tv-info{left:auto;right:22px;bottom:92px}
+  .tv-layout.tv-immersive .tv-guide-open{position:fixed;left:0;top:50%;
+    z-index:41}
+}
