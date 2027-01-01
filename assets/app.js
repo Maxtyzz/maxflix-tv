@@ -4996,34 +4996,11 @@ function pageInicio() {
       Pagou no Pix, libera sozinho em instantes — sem mandar comprovante.</p>
     </div>
     <div class="wrap home-quick" aria-label="Download e pagamento">
-      <article class="home-quick-card home-quick-apk" data-app-download>
+      <article class="home-quick-card home-quick-download" data-app-download>
         <span class="home-quick-ico" aria-hidden="true">↓</span>
-        <div><div class="eyebrow">Aplicativo</div><h2>Baixe o APK da MaxFlix</h2>
-        <p>Um APK só para celular e Smart TV Android, com player nativo e a mesma conta do site.</p>
-        <ol class="install-steps">
-          <li>Baixe o APK aqui do site (v1.3.8 · 4,0 MB)</li>
-          <li>Toque no arquivo e permita instalar, se o Android pedir</li>
-          <li>Abra o app e escolha <b>Celular</b> ou <b>TV</b></li>
-        </ol>
-        <p class="fine">Não quer instalar? Assista no navegador, sem baixar nada.</p></div>
-        <div class="home-quick-actions"><button class="btn" id="home-apk-btn">Baixar o APK v1.3.8</button>
-        <a class="outline" href="#/download">Como instalar</a></div>
-      </article>
-      <article class="home-quick-card home-quick-windows" data-app-download>
-        <span class="home-quick-ico" aria-hidden="true">▣</span>
-        <div><div class="eyebrow">Aplicativo Windows</div><h2>Baixe a MaxFlix para PC</h2>
-        <p>Windows 10/11 v${WIN_VERSION} com player nativo: toca canal, filme e série direto do
-        computador, igual ao APK. Mesma conta do site — quem já assina não paga de novo.</p>
-        <ol class="install-steps">
-          <li>Baixe o instalador (${WIN_SIZE}) e abra o arquivo</li>
-          <li>Se o Windows mostrar “aplicativo não reconhecido”, é porque o programa
-          ainda não tem assinatura digital: toque em <b>Mais informações</b> e depois
-          em <b>Executar assim mesmo</b></li>
-          <li>Entre com a mesma conta do site</li>
-        </ol>
-        <p class="fine">Não quer instalar? Assista no navegador, sem baixar nada.</p></div>
-        <div class="home-quick-actions"><button class="btn" id="home-win-btn">Baixar para Windows · ${WIN_SIZE}</button>
-        <a class="outline" href="#/download">Como instalar</a></div>
+        <div><div class="eyebrow">Aplicativos</div><h2>Baixe na guia Download</h2>
+        <p>APK para celular/TV e programa para Windows ficam na guia Download, com o passo a passo de cada aparelho. Não quer instalar? Assista no navegador, sem baixar nada.</p></div>
+        <div class="home-quick-actions"><a class="btn" href="#/download">Ir para Download</a></div>
       </article>
       <article class="home-quick-card home-quick-pay">
         <span class="home-quick-ico" aria-hidden="true">◆</span>
@@ -5572,7 +5549,7 @@ function pageApps() {
     <a class="outline" href="#/cliente">Entrar na minha conta</a></div>
     <div class="steps install-grid">
     <article><h3>Celular Android — APK v1.3.8 · 4,0 MB</h3>
-    <button class="btn download-top" id="apk-btn">Baixar o APK · 4,0 MB</button>
+    <button class="btn download-top" id="apk-btn">Baixar o APK v1.3.8 · 4,0 MB</button>
     <ol class="install-steps">
       <li>Toque em <b>Baixar o APK</b> logo acima e espere baixar</li>
       <li>Toque no arquivo baixado (<b>MaxFlix-TV-1.3.8.apk</b>)</li>
@@ -5585,7 +5562,7 @@ function pageApps() {
     sem voltar ao site baixar.</p>
     <details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Arquivo MaxFlix-TV-1.3.8.apk · versão 1.3.8 · 4,0 MB · SHA-256: ${APK_SHA256}</p></details></article>
     <article><h3>TV Box / Smart TV Android — mesmo APK v1.3.8 · 4,0 MB</h3>
-    <button class="btn download-top" id="apk-btn-tv">Baixar o APK · 4,0 MB</button>
+    <button class="btn download-top" id="apk-btn-tv">Baixar o APK v1.3.8 · 4,0 MB</button>
     <ol class="install-steps">
       <li>Na TV, abra o navegador e entre neste site, na guia <b>Download</b></li>
       <li>Toque em <b>Baixar o APK</b> logo acima e depois toque no arquivo para instalar; permita “instalar apps
