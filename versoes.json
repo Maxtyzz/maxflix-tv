@@ -1,5 +1,5 @@
 {
-  "atualizado_em": "2027-01-01",
+  "atualizado_em": "2027-01-02",
   "apk": {
     "version": "1.4.5",
     "version_code": 30,
@@ -14,15 +14,15 @@
     }
   },
   "windows": {
-    "version": "1.0.24",
+    "version": "1.0.25",
     "file": "MaxFlix-TV-Setup.exe",
-    "size": 132167554,
-    "sha256": "243fe31010a4fad33d012a8e10a5b0d6be2705d81491e1d09038d23be4002714",
-    "notes": "Correcao da tela preta sem video e sem HUD na TV: overlay nativo com dono na janela principal, trazido pra frente sem roubar ativacao, HUD/guia visiveis antes da lista montar e carregando branco com logo ate o primeiro frame (nunca preto).",
+    "size": 165509577,
+    "sha256": "e82f4f952a20e1683b1d429f0989413a664b14fb5d8bc3cbaf9216ee19083d6d",
+    "notes": "Correcao da tela preta na TV: a TV ao vivo nao usa mais a janela de previa separada em tela cheia; abre no player principal (o mesmo da 1.0.21, com guia de canais, Inicio, setinha e HUD visiveis). Fechar a TV cai no Inicio, nunca em tela preta.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0.24-Setup.exe.b64.part",
-      "count": 337
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0.25-Setup.exe.b64.part",
+      "count": 421
     }
   }
 }
