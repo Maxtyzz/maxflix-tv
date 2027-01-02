@@ -14,15 +14,15 @@
     }
   },
   "windows": {
-    "version": "1.0",
-    "file": "MaxFlix-TV-1.0-Setup.exe",
-    "size": 82109815,
-    "sha256": "fc17b99a827ed527b31d9d98ea601bb3a832d5325794aea935305c2880c82dd8",
-    "notes": "Desktop refeito do zero e nativo (sem WebView): guia e controles sempre visiveis ao lado do video, nunca tela preta muda. Instalador apaga o desktop antigo e os dados dele; entrar de novo com a mesma conta.",
+    "version": "1.1",
+    "file": "MaxFlix-TV-1.1-Setup.exe",
+    "size": 82126984,
+    "sha256": "d38410dd8da6c40ab1e9563687665ff5a14a4d92be4825a6f52bba2b2729d839",
+    "notes": "Layout antigo refeito moderno: hero e fileiras de capas de filmes, séries e animes, TV abre sozinha tocando com guia transparente, barra superior escura, área +18 isolada com PIN. Leve e fluido, sem WebView.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0-Setup.exe.b64.part",
-      "count": 53
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.1-Setup.exe.b64.part",
+      "count": 55
     }
   }
 }
