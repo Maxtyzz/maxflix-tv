@@ -14,14 +14,14 @@
     }
   },
   "windows": {
-    "version": "1.0.23",
+    "version": "1.0.24",
     "file": "MaxFlix-TV-Setup.exe",
-    "size": 132167515,
-    "sha256": "e76ea68b3c6879674ff3befb82432bdf4e84b4e413e34621522c65cb13d5c7cc",
-    "notes": "Desktop abre no Inicio; guia/HUD/pilulas Inicio-Canais-Esconder e setinha sempre visiveis por cima do video (overlay nativo), Voltar/Inicio fixos no player. Sai da TV pra Filmes/Series pelo Inicio.",
+    "size": 132167554,
+    "sha256": "243fe31010a4fad33d012a8e10a5b0d6be2705d81491e1d09038d23be4002714",
+    "notes": "Correcao da tela preta sem video e sem HUD na TV: overlay nativo com dono na janela principal, trazido pra frente sem roubar ativacao, HUD/guia visiveis antes da lista montar e carregando branco com logo ate o primeiro frame (nunca preto).",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0.23-Setup.exe.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0.24-Setup.exe.b64.part",
       "count": 337
     }
   }
