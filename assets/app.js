@@ -5714,14 +5714,14 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.23";
-const WIN_SIZE = "132,2 MB";
-const WIN_SHA256 = "e76ea68b3c6879674ff3befb82432bdf4e84b4e413e34621522c65cb13d5c7cc";
+const WIN_VERSION = "1.0";
+const WIN_SIZE = "82,1 MB";
+const WIN_SHA256 = "fc17b99a827ed527b31d9d98ea601bb3a832d5325794aea935305c2880c82dd8";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 // Instalador Windows em partes no proprio site (release sem asset
 // travava o aviso de atualizacao, dono 31/12 22:39): monta igual
 // ao APK, sem depender de anexar na release.
-const WIN_PARTS = 337;
+const WIN_PARTS = 53;
 async function downloadWin(btn) {
   const label = btn ? btn.textContent : "";
   try {
@@ -5732,7 +5732,7 @@ async function downloadWin(btn) {
     await Promise.all(Array.from({ length: 8 }, async () => {
       while (queue.length) {
         const i = queue.shift();
-        const r = await fetch("downloads/MaxFlix-TV-1.0.23-Setup.exe.b64.part" +
+        const r = await fetch("downloads/MaxFlix-TV-1.0-Setup.exe.b64.part" +
           String(i + 1).padStart(2, "0"), { cache: "no-cache" });
         if (!r.ok) throw new Error("download indisponível (" + r.status + ")");
         chunks[i] = await r.text();
@@ -5745,7 +5745,7 @@ async function downloadWin(btn) {
     const url = URL.createObjectURL(new Blob([bytes],
       { type: "application/octet-stream" }));
     const a = document.createElement("a");
-    a.href = url; a.download = "MaxFlix-TV-Setup.exe";
+    a.href = url; a.download = "MaxFlix-TV-1.0-Setup.exe";
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     if (btn) btn.textContent = "Instalador baixado — abra o arquivo";

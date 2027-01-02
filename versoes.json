@@ -14,15 +14,15 @@
     }
   },
   "windows": {
-    "version": "1.0.27",
-    "file": "MaxFlix-TV-Setup.exe",
-    "size": 165498871,
-    "sha256": "554a1a1a9094e01a7ce0aaf96e8cc86072e6b68f5ddb3b66e789208e0a544041",
-    "notes": "Tela preta corrigida na raiz: a guia fica visivel sincronizando e so some quando o app confirma que a tela nativa abriu; se falhar, a guia volta com saida. Versao no titulo da janela.",
+    "version": "1.0",
+    "file": "MaxFlix-TV-1.0-Setup.exe",
+    "size": 82109815,
+    "sha256": "fc17b99a827ed527b31d9d98ea601bb3a832d5325794aea935305c2880c82dd8",
+    "notes": "Desktop refeito do zero e nativo (sem WebView): guia e controles sempre visiveis ao lado do video, nunca tela preta muda. Instalador apaga o desktop antigo e os dados dele; entrar de novo com a mesma conta.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0.27-Setup.exe.b64.part",
-      "count": 421
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0-Setup.exe.b64.part",
+      "count": 53
     }
   }
 }
