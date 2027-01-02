@@ -2758,6 +2758,12 @@ if (nativePlayer()) { document.documentElement.classList.add("native-app");
 // foto dele -- so a lista de canais, sem o preview/controles acima
 // (segunda foto) e sem a seta na borda. Tocar num canal abre o
 // player nativo deitado; no navegador do celular o preview fica.
+// Desktop 1.0.22+: a parte da TV e NATIVA (guia/HUD/pilulas
+// desenhadas pelo app, igual ao celular aprovado), nao WebView.
+// App antigo sem nativeTv segue na guia web de antes.
+const nativeDesktopTv = () => {
+  try { return nativePlayer()?.nativeTv?.() === true; } catch { return false; }
+};
 const nativeListOnly = () => !!nativePlayer() &&
   matchMedia("(orientation: portrait) and (max-width: 900px)").matches;
 // Lista de canais que vai JUNTO pro player nativo (aba esquerda do
@@ -3087,7 +3093,7 @@ if (typeof window !== "undefined" && !window.__maxflixPreviewRouteHook) {
   window.__maxflixPreviewRouteHook = true;
   window.addEventListener("hashchange", () => {
     if (!/^#\/(tv|area-cliente)(\?|$)/.test(location.hash || "")) {
-      document.body.classList.remove("tv-immersive");
+      document.body.classList.remove("tv-immersive", "native-tv");
       try { nativePlayer()?.stopPreview?.(); } catch {}
     }
   });
@@ -3353,7 +3359,8 @@ function mountCatalog(kind) {
     const b = nativeGuideBridge();
     if (!b || clientArea) return;
     const layout = $("#tv-layout");
-    const immersive = !!layout?.classList.contains("tv-immersive");
+    const immersive = nativeDesktopTv() ||
+      !!layout?.classList.contains("tv-immersive");
     document.body.classList.toggle("native-guide", immersive);
     try {
       b.nativeGuideState(JSON.stringify({
@@ -3386,6 +3393,11 @@ function mountCatalog(kind) {
     else if (a.kind === "search") { query = normTv(a.value || "");
       const inp = $("#cat-search"); if (inp) inp.value = a.value || "";
       shownLimit = 200; draw(); }
+    else if (a.kind === "home" || (a.kind === "back" && nativeDesktopTv())) {
+      stopNativePreview();
+      document.body.classList.remove("tv-immersive", "native-tv");
+      location.hash = "#/inicio";
+    }
     else if (a.kind === "back") backToGuide();
     else if (a.kind === "prev") step(-1);
     else if (a.kind === "next") step(1);
@@ -3589,6 +3601,9 @@ function mountCatalog(kind) {
     return b && typeof b.preview === "function" ? b : null;
   };
   const previewRect = () => {
+    if (nativeDesktopTv() && !clientArea)
+      return { x: 0, y: 0, w: innerWidth, h: innerHeight,
+        dpr: window.devicePixelRatio || 1, clips: [] };
     const r = video.getBoundingClientRect();
     const clipOf = (el) => {
       if (!el) return null;
@@ -4005,7 +4020,7 @@ function mountCatalog(kind) {
       setGuideHidden(false);
       changed = true;
     }
-    if (layout.classList.contains("tv-immersive")) {
+    if (layout.classList.contains("tv-immersive") && !nativeDesktopTv()) {
       layout.classList.remove("tv-immersive");
       document.body.classList.remove("tv-immersive");
       setGuideHidden(false);
@@ -4133,6 +4148,10 @@ function mountCatalog(kind) {
     document.addEventListener("keydown", (ev) => tvGuide?.key(ev));
   }
 
+  if (nativeDesktopTv() && !clientArea) {
+    $("#tv-layout")?.classList.add("tv-immersive");
+    document.body.classList.add("tv-immersive", "native-tv");
+  }
   drawGuides(); draw();
   // EPG vira com o relogio: a cada minuto a linha "Agora:" e o
   // preview passam pro programa seguinte sem recarregar a guia.

@@ -1899,3 +1899,7 @@ html.native-app body.tv-immersive.native-guide .tv-guide,
 html.native-app body.tv-immersive.native-guide .tv-controls,
 html.native-app body.tv-immersive.native-guide .tv-guide-open,
 html.native-app body.tv-immersive.native-guide .tv-info{display:none!important}
+
+/*v232 desktop 1.0.22:TV nativa sem WebView (guia/HUD/pilulas do app,igual celular);menu web some so nessa tela e so no app novo.*/
+body.native-tv .top{display:none!important}
+body.native-tv .tv-guide,body.native-tv .tv-controls,body.native-tv .tv-info,body.native-tv .tv-note{display:none!important}
