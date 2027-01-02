@@ -12,7 +12,7 @@ O site dentro do APK atualiza sozinho — planos, pagamento Pix/cartão e catál
 os mesmos daqui, sem baixar de novo. Sua conta e assinatura são as mesmas do site.</p></div>
 <p class="center"><button class="btn" id="apk">Baixar o APK v1.4.5 · 4,0 MB</button>
 <button class="btn" id="install" hidden>Instalar o app</button>
-<button class="btn" id="win">Baixar para Windows 10/11 · v1.0.22 · 132,2 MB</button>
+<button class="btn" id="win">Baixar para Windows 10/11 · v1.0.23 · 132,2 MB</button>
 <a class="outline" href="index.html">Abrir o site</a></p>
 <div class="faq">
 <details open><summary>Tem iPhone ou Smart TV? Assista direto no navegador, sem instalar</summary><p>Abra este site no navegador do iPhone ou da Smart TV, mesmo sem Android. Faça o teste grátis de 1 hora, sem cadastro e, depois de assinar, entre com a mesma conta no navegador do aparelho. Não precisa baixar aplicativo nenhum.</p></details>
@@ -29,13 +29,13 @@ os mesmos daqui, sem baixar de novo. Sua conta e assinatura são as mesmas do si
 <li>Se o navegador da TV não baixar, baixe no celular e passe o arquivo pra TV por pendrive, depois abra o arquivo na TV</li>
 <li>Abra o app e escolha <b>TV</b> (tela deitada, menu no topo)</li>
 <li>Entre com a mesma conta do site e assista com o controle</li></ol></details>
-<details open><summary>Windows 10/11 — v1.0.22 · 132,2 MB</summary><ol class="install-steps">
+<details open><summary>Windows 10/11 — v1.0.23 · 132,2 MB</summary><ol class="install-steps">
 <li>Toque em <b>Baixar para Windows</b> acima e espere o instalador baixar</li>
 <li>Abra o arquivo <b>MaxFlix-TV-Setup.exe</b></li>
 <li>Se o Windows mostrar “aplicativo não reconhecido” (SmartScreen), não é vírus: é porque o programa ainda não tem assinatura digital. Toque em <b>Mais informações</b> e depois em <b>Executar assim mesmo</b></li>
 <li>Conclua a instalação (não pede administrador e não precisa do VLC: o player já vai embutido)</li>
 <li>Abra a MaxFlix TV e entre com a mesma conta do site</li></ol>
-<details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Instalador MaxFlix-TV-Setup.exe · versão 1.0.22 · 132,2 MB · SHA-256: cebf7dc4bde07c939faf21105686225f970c571580f401214e830c4989cdca36</p></details></details>
+<details class="tech-details"><summary>Detalhes técnicos</summary><p class="fine">Instalador MaxFlix-TV-Setup.exe · versão 1.0.23 · 132,2 MB · SHA-256: e76ea68b3c6879674ff3befb82432bdf4e84b4e413e34621522c65cb13d5c7cc</p></details></details>
 <details><summary>Android sem APK (Chrome)</summary><p>Toque em <b>Instalar o app</b> acima. Se o botão não aparecer, abra o menu ⋮ do Chrome e toque em <b>Instalar aplicativo</b> / <b>Adicionar à tela inicial</b>.</p></details>
 <details><summary>iPhone (Safari)</summary><p>Toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p></details>
 </div></main>
@@ -75,7 +75,7 @@ document.querySelector("#win").onclick = async (ev) => {
     await Promise.all(Array.from({ length: 8 }, async () => {
       while (queue.length) {
         const i = queue.shift();
-        const r = await fetch("downloads/MaxFlix-TV-1.0.22-Setup.exe.b64.part" +
+        const r = await fetch("downloads/MaxFlix-TV-1.0.23-Setup.exe.b64.part" +
           String(i + 1).padStart(2, "0"), { cache: "no-cache" });
         if (!r.ok) throw new Error(r.status);
         chunks[i] = await r.text();

@@ -1903,3 +1903,9 @@ html.native-app body.tv-immersive.native-guide .tv-info{display:none!important}
 /*v232 desktop 1.0.22:TV nativa sem WebView (guia/HUD/pilulas do app,igual celular);menu web some so nessa tela e so no app novo.*/
 body.native-tv .top{display:none!important}
 body.native-tv .tv-guide,body.native-tv .tv-controls,body.native-tv .tv-info,body.native-tv .tv-note{display:none!important}
+
+/* v233 desktop: Inicio visivel no menu (abre no Inicio, dono 01/01 23:02);
+   APK segue sem Inicio e abrindo na TV. */
+html.native-windows #main-nav [data-route="inicio"],
+html.native-windows .mobile-nav [data-route="inicio"]{display:flex!important}
+html.native-windows .top-nav [data-route="inicio"]{display:inline-flex!important}

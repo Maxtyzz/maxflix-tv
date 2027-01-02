@@ -14,14 +14,14 @@
     }
   },
   "windows": {
-    "version": "1.0.22",
+    "version": "1.0.23",
     "file": "MaxFlix-TV-Setup.exe",
-    "size": 132167300,
-    "sha256": "cebf7dc4bde07c939faf21105686225f970c571580f401214e830c4989cdca36",
-    "notes": "Parte da TV NATIVA sem WebView, igual ao celular: guia de canais, busca, categorias, favoritos, HUD e pilulas Inicio/Canais/Esconder desenhados pelo app sobre o video. Site, servidor, planos e conta intactos.",
+    "size": 132167515,
+    "sha256": "e76ea68b3c6879674ff3befb82432bdf4e84b4e413e34621522c65cb13d5c7cc",
+    "notes": "Desktop abre no Inicio; guia/HUD/pilulas Inicio-Canais-Esconder e setinha sempre visiveis por cima do video (overlay nativo), Voltar/Inicio fixos no player. Sai da TV pra Filmes/Series pelo Inicio.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0.22-Setup.exe.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0.23-Setup.exe.b64.part",
       "count": 337
     }
   }

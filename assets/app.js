@@ -2752,8 +2752,16 @@ function nativePlayer() {
 }
 if (nativePlayer()?.downloadOffline)
   document.querySelectorAll("[data-native-downloads]").forEach(a => a.hidden = false);
+const nativeWindows = () => {
+  try { return nativePlayer()?.platform?.() === "windows"; }
+  catch { return false; }
+};
 if (nativePlayer()) { document.documentElement.classList.add("native-app");
-  document.querySelectorAll("[data-home-link]").forEach(a => a.href = "#/tv"); }
+  if (nativeWindows()) document.documentElement.classList.add("native-windows");
+  // Desktop abre no Inicio (dono 01/01 23:02: abria direto na TV e
+  // nao dava pra sair pra Filmes/Series). APK segue abrindo na TV.
+  if (!nativeWindows())
+    document.querySelectorAll("[data-home-link]").forEach(a => a.href = "#/tv"); }
 // Celular no APK (30/12 20:11): a tela de TV abre igual a primeira
 // foto dele -- so a lista de canais, sem o preview/controles acima
 // (segunda foto) e sem a seta na borda. Tocar num canal abre o
@@ -3252,7 +3260,12 @@ window.MaxFlixNativeResult = (r) => {
   if (["tv", "canais", "favoritos"].includes(route())) {
     // Um passo so: guia visivel, fora do imersivo, foco no canal.
     tvGuide?.backToGuide?.();
-    setTimeout(() => tvGuide?.resumePreview?.(), 350);
+    // So retoma a previa se continuar na TV: clicou em Inicio no
+    // player, a previa nao pode renascer por cima do Inicio.
+    setTimeout(() => {
+      if (["tv", "canais", "favoritos"].includes(route()))
+        tvGuide?.resumePreview?.();
+    }, 350);
   }
   if (r?.channel_id) { playChannelInline(r.channel_id); return; }
   // Voltou do player nativo (filme/serie/TV): fecha a caixa preta
@@ -4080,7 +4093,8 @@ function mountCatalog(kind) {
         channels_total: pool.length };
     },
     resumePreview: () => {
-      if (current && !channelLocked(current) && !nativeListOnly())
+      if (current && !channelLocked(current) && !nativeListOnly() &&
+          ["tv", "canais", "favoritos"].includes(route()))
         previewPlay(current);
     },
     // Chamado ANTES do dialog abrir (openModal): tira a superficie
@@ -5671,9 +5685,9 @@ async function downloadApk(btn) {
   }
 }
 const EXT_FILE = "MaxFlix-Extensao-Chrome-1.1.0.zip";
-const WIN_VERSION = "1.0.20";
+const WIN_VERSION = "1.0.23";
 const WIN_SIZE = "132,2 MB";
-const WIN_SHA256 = "415d7299c2f271456bd7c9d3a286d4eaffcebb1a2973ff3e2d0a4dd87e84259c";
+const WIN_SHA256 = "e76ea68b3c6879674ff3befb82432bdf4e84b4e413e34621522c65cb13d5c7cc";
 const WIN_URL = "https://github.com/Maxtyzz/maxflix-tv/releases/latest/download/MaxFlix-TV-Setup.exe";
 // Instalador Windows em partes no proprio site (release sem asset
 // travava o aviso de atualizacao, dono 31/12 22:39): monta igual
@@ -5689,7 +5703,7 @@ async function downloadWin(btn) {
     await Promise.all(Array.from({ length: 8 }, async () => {
       while (queue.length) {
         const i = queue.shift();
-        const r = await fetch("downloads/MaxFlix-TV-1.0.20-Setup.exe.b64.part" +
+        const r = await fetch("downloads/MaxFlix-TV-1.0.23-Setup.exe.b64.part" +
           String(i + 1).padStart(2, "0"), { cache: "no-cache" });
         if (!r.ok) throw new Error("download indisponível (" + r.status + ")");
         chunks[i] = await r.text();
@@ -11105,11 +11119,14 @@ const ROUTES = ["inicio","area-cliente","tv","canais","filmes","series","animes"
   "aplicativos","baixados","duvidas","suporte","revendedores","revendedor","cliente","checkout","teste","adulto","termos","privacidade","cancelamento"];
 function route() {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
-  // Site (navegador): pagina inicial de volta, abre no Inicio.
+  // Site (navegador) e desktop Windows: abre no Inicio, com menu
+  // pra TV/Filmes/Series (dono 01/01 23:02/23:03).
   // APK (ponte nativa): sem tela inicial, abre direto na TV --
   // mesmo se o hash vier #/inicio.
   // Download de aplicativo so no site (pedido 31/12 01:49): dentro
   // do desktop/APK a guia some e a rota cai na TV.
+  if (nativeWindows())
+    return (ROUTES.includes(h) && !["download","aplicativos"].includes(h)) ? h : "inicio";
   if (nativePlayer()) return (ROUTES.includes(h) && !["inicio","download","aplicativos"].includes(h)) ? h : "tv";
   return ROUTES.includes(h) ? h : "inicio";
 }
@@ -11235,7 +11252,8 @@ $("#top-search")?.addEventListener("submit", (e) => { e.preventDefault();
   const dest = ["canais", "series", "animes"].includes(route()) ? route() : "filmes";
   if (route() === dest) render(); else location.hash = "#/" + dest; });
 $("#year").textContent = new Date().getFullYear();
-if (!location.hash) history.replaceState(null, "", nativePlayer() ? "#/tv" : "#/inicio");
+if (!location.hash) history.replaceState(null, "",
+  nativePlayer() && !nativeWindows() ? "#/tv" : "#/inicio");
 render();
 loadRefPrices();
 ensureMe().then(() => { if (!["inicio","cliente","configuracoes","revendedor","checkout","area-cliente","tv","canais","favoritos","jogos","baixados","download","filmes","series","animes","filme","serie","plataformas","plataforma","adulto","videos","assistir"].includes(route())) return;
