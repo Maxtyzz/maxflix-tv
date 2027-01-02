@@ -14,14 +14,14 @@
     }
   },
   "windows": {
-    "version": "1.0.26",
+    "version": "1.0.27",
     "file": "MaxFlix-TV-Setup.exe",
-    "size": 165498503,
-    "sha256": "46715324ff01ae9b051a91e5655551f9a9aa5720f47aa96a9cc74fe55942e9ff",
-    "notes": "Tela de TV refeita do zero: guia de canais a esquerda, video no meio, Inicio/titulo/relogio em cima e controles embaixo, tudo na mesma janela sem nada por cima do video. Apagada a janela de previa e o overlay transparente que deixavam a TV preta.",
+    "size": 165498871,
+    "sha256": "554a1a1a9094e01a7ce0aaf96e8cc86072e6b68f5ddb3b66e789208e0a544041",
+    "notes": "Tela preta corrigida na raiz: a guia fica visivel sincronizando e so some quando o app confirma que a tela nativa abriu; se falhar, a guia volta com saida. Versao no titulo da janela.",
     "download": {
       "type": "parts",
-      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0.26-Setup.exe.b64.part",
+      "base": "https://maxtyzz.github.io/maxflix-tv/downloads/MaxFlix-TV-1.0.27-Setup.exe.b64.part",
       "count": 421
     }
   }

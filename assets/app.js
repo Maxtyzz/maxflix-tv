@@ -2807,7 +2807,10 @@ async function buildNativePayload(item, sources, order) {
   const pending = order.map(async (idx) => {
     try { return await deliverMaterial(sources[idx].id); } catch { return null; }
   });
-  const first = await pending[0];
+  // Sem teto, a primeira entrega pendurada segurava a tela pra
+  // sempre (fn nao tem timeout). 12s e cai pras reservas/erro visivel.
+  const first = await withTimeout(pending[0], 12000, "entrega_timeout")
+    .catch(() => null);
   const rest = await Promise.race([
     Promise.all(pending.slice(1)),
     new Promise((r) => setTimeout(() => r(null), 2500))]);
@@ -2823,7 +2826,8 @@ async function buildNativePayload(item, sources, order) {
     proxy_url: d.proxy_url || "", type: d.type || "", proxied: !!d.proxied,
     referer: d.referer || src?.referer || "",
     user_agent: d.user_agent || src?.user_agent || "" }));
-  if (!list.length) throw new Error("embed_only");
+  if (!list.length)
+    throw new Error(deliveries.some(Boolean) ? "embed_only" : "sem_fonte_entregue");
   const chans = item?.kind === "channel" ? nativeChannelWindow(item) : [];
   const cur = chans.find((c) => c.current) || {};
   const hm = (d) => { try { return new Date(d).toLocaleTimeString("pt-BR",
@@ -3650,12 +3654,25 @@ function mountCatalog(kind) {
   window.addEventListener("resize", syncNativePreviewRect);
   window.addEventListener("scroll", syncNativePreviewRect, true);
   window.__maxflixPreviewExpand = () => current && goFullscreen(current);
-  let nativePreviewAckTimer = null;
+  let nativePreviewAckTimer = null, nativeTvOpenedTimer = null;
   window.__maxflixPreviewPlaying = () => {
     clearTimeout(nativePreviewAckTimer); nativePreviewAckTimer = null;
   };
+  // App confirmou que a tela nativa abriu (1.0.27+): so agora a
+  // interface web some atras dela.
+  window.__maxflixNativeTvOpened = () => {
+    clearTimeout(nativeTvOpenedTimer); nativeTvOpenedTimer = null;
+    if (!nativeDesktopTv() || clientArea) return;
+    $("#tv-layout")?.classList.add("tv-immersive");
+    document.body.classList.add("tv-immersive", "native-tv");
+  };
   window.__maxflixPreviewFailed = () => {
     clearTimeout(nativePreviewAckTimer); nativePreviewAckTimer = null;
+    clearTimeout(nativeTvOpenedTimer); nativeTvOpenedTimer = null;
+    // Falhou: interface web volta inteira (guia/controles/menu),
+    // nunca tela preta sem saida.
+    document.body.classList.remove("tv-immersive", "native-tv", "native-guide");
+    $("#tv-layout")?.classList.remove("tv-immersive");
     const uid = nativePreviewUid;
     nativePreviewUid = null;
     if (uid && current?.uid === uid) {
@@ -3796,6 +3813,15 @@ function mountCatalog(kind) {
         payload.volume = Number($("#tv-vol").value || 80);
         nativePreviewUid = e.uid;
         previewBridge.preview(JSON.stringify(payload));
+        // Desktop: se o app nao confirmar a tela nativa em 8s, a
+        // guia web volta e a previa web assume -- sem preto eterno.
+        if (nativeDesktopTv() && !clientArea) {
+          clearTimeout(nativeTvOpenedTimer);
+          nativeTvOpenedTimer = setTimeout(() => {
+            if (nativePreviewUid === e.uid && current?.uid === e.uid)
+              window.__maxflixPreviewFailed();
+          }, 8000);
+        }
         // Sem confirmacao de reproducao em 25s, nao fica branco
         // infinito: cai pra previa web (prova dele 22:31).
         clearTimeout(nativePreviewAckTimer);
@@ -4162,10 +4188,13 @@ function mountCatalog(kind) {
     document.addEventListener("keydown", (ev) => tvGuide?.key(ev));
   }
 
-  if (nativeDesktopTv() && !clientArea) {
-    $("#tv-layout")?.classList.add("tv-immersive");
-    document.body.classList.add("tv-immersive", "native-tv");
-  }
+  // v237 (tela preta 1.0.22-1.0.26): NAO esconder menu/guia/controles
+  // ao entrar na TV. O site escondia tudo (native-tv) antes do
+  // catalogo chegar e antes do app confirmar a tela nativa: qualquer
+  // demora/falha na grade ou na entrega virava tela preta muda, sem
+  // saida, em TODAS as versoes -- nao era overlay. Agora a guia web
+  // fica visivel sincronizando/carregando e so some quando o app
+  // confirma que a tela nativa abriu (__maxflixNativeTvOpened).
   drawGuides(); draw();
   // EPG vira com o relogio: a cada minuto a linha "Agora:" e o
   // preview passam pro programa seguinte sem recarregar a guia.
